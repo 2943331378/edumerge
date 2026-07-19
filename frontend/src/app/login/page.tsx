@@ -37,12 +37,12 @@ function TypeWriter({ texts }: { texts: string[] }) {
 
 /* ─── 6 步流程图标 ─── */
 const STEPS = [
-  { icon: FileText, label: "大纲", c: "text-blue-400", bg: "bg-blue-500/10", ring: "ring-blue-500/20" },
-  { icon: NotebookText, label: "笔记", c: "text-violet-400", bg: "bg-violet-500/10", ring: "ring-violet-500/20" },
-  { icon: GitFork, label: "导图", c: "text-emerald-400", bg: "bg-emerald-500/10", ring: "ring-emerald-500/20" },
-  { icon: Layers, label: "闪卡", c: "text-amber-400", bg: "bg-amber-500/10", ring: "ring-amber-500/20" },
-  { icon: HelpCircle, label: "测验", c: "text-rose-400", bg: "bg-rose-500/10", ring: "ring-rose-500/20" },
-  { icon: BookOpen, label: "日志", c: "text-cyan-400", bg: "bg-cyan-500/10", ring: "ring-cyan-500/20" },
+  { icon: FileText, label: "大纲", c: "text-primary", bg: "bg-primary/10", ring: "ring-primary/20" },
+  { icon: NotebookText, label: "笔记", c: "text-amber-400", bg: "bg-amber-500/10", ring: "ring-amber-500/20" },
+  { icon: GitFork, label: "导图", c: "text-rose-400", bg: "bg-rose-500/10", ring: "ring-rose-500/20" },
+  { icon: Layers, label: "闪卡", c: "text-teal-400", bg: "bg-teal-500/10", ring: "ring-teal-500/20" },
+  { icon: HelpCircle, label: "测验", c: "text-violet-400", bg: "bg-violet-500/10", ring: "ring-violet-500/20" },
+  { icon: BookOpen, label: "日志", c: "text-emerald-400", bg: "bg-emerald-500/10", ring: "ring-emerald-500/20" },
 ];
 
 export default function LoginPage() {
@@ -127,7 +127,7 @@ export default function LoginPage() {
                 style={{ animationDelay: `${i * 80}ms` }}
               >
                 <s.icon className={cn("h-3.5 w-3.5", s.c)} />
-                <span className="text-[11px] font-medium text-foreground/80">{s.label}</span>
+                <span className="text-xs font-medium text-foreground/80">{s.label}</span>
               </div>
             ))}
           </div>
@@ -141,7 +141,7 @@ export default function LoginPage() {
                 </div>
               ))}
             </div>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               <span className="text-foreground font-medium">128+</span> 位学习者在使用
             </p>
           </div>
@@ -234,7 +234,7 @@ export default function LoginPage() {
                   onChange={(e) => setRememberMe(e.target.checked)}
                   className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary/20"
                 />
-                <span className="text-[11px] text-muted-foreground group-hover:text-foreground transition-colors">记住登录</span>
+                <span className="text-xs text-muted-foreground group-hover:text-foreground transition-colors">记住登录</span>
               </label>
 
               {/* Submit */}
