@@ -8,7 +8,12 @@ import {
   MessageSquare, ArrowRight,
 } from "lucide-react";
 
-const TOUR_KEY = "edumerge_onboarding_done";
+const TOUR_KEY_PREFIX = "edumerge_onboarding_done";
+
+/** 按用户隔离的 localStorage key */
+function tourKey(userId?: number | null): string {
+  return userId ? `${TOUR_KEY_PREFIX}_${userId}` : TOUR_KEY_PREFIX;
+}
 
 interface TourStep {
   id: number;
@@ -94,9 +99,11 @@ const TOUR_STEPS: TourStep[] = [
 interface Props {
   open: boolean;
   onClose: () => void;
+  /** 当前用户 ID，用于按用户隔离引导状态 */
+  userId?: number | null;
 }
 
-export function OnboardingTour({ open, onClose }: Props) {
+export function OnboardingTour({ open, onClose, userId }: Props) {
   const [step, setStep] = useState(0);
   const [exiting, setExiting] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -106,7 +113,7 @@ export function OnboardingTour({ open, onClose }: Props) {
   const isFirst = step === 0;
 
   const finish = () => {
-    localStorage.setItem(TOUR_KEY, "1");
+    localStorage.setItem(tourKey(userId), "1");
     setExiting(true);
     setTimeout(onClose, 250);
   };
@@ -310,13 +317,13 @@ export function OnboardingTour({ open, onClose }: Props) {
   );
 }
 
-/** Check if onboarding has been completed */
-export function isOnboardingDone(): boolean {
+/** Check if onboarding has been completed for this user */
+export function isOnboardingDone(userId?: number | null): boolean {
   if (typeof window === "undefined") return true;
-  return localStorage.getItem(TOUR_KEY) === "1";
+  return localStorage.getItem(tourKey(userId)) === "1";
 }
 
 /** Reset onboarding (for testing or "show help" feature) */
-export function resetOnboarding(): void {
-  localStorage.removeItem(TOUR_KEY);
+export function resetOnboarding(userId?: number | null): void {
+  localStorage.removeItem(tourKey(userId));
 }

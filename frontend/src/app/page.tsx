@@ -430,13 +430,13 @@ export default function HomePage() {
     };
   }, []);
 
-  // Onboarding tour — show on first login
+  // Onboarding tour — show on first login (per-user)
   const [tourOpen, setTourOpen] = useState(false);
   useEffect(() => {
-    if (!auth.loading && auth.token && !isOnboardingDone()) {
+    if (!auth.loading && auth.token && !isOnboardingDone(auth.user?.id)) {
       setTourOpen(true);
     }
-  }, [auth.loading, auth.token]);
+  }, [auth.loading, auth.token, auth.user?.id]);
 
   // Derive current session's state from cache
   const activeCache = activeSession ? sessionCache.get(activeSession.id) : undefined;
@@ -1164,7 +1164,7 @@ export default function HomePage() {
       />
 
       {/* Onboarding tour — first-time user guide */}
-      <OnboardingTour open={tourOpen} onClose={() => setTourOpen(false)} />
+      <OnboardingTour open={tourOpen} onClose={() => setTourOpen(false)} userId={auth.user?.id} />
 
       {/* Keyboard shortcuts help overlay */}
       <ShortcutsHelp open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
