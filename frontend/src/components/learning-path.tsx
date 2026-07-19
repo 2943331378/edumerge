@@ -18,15 +18,13 @@ interface LearningPathProps {
 }
 
 /**
- * 学习路径 — 章节标签式步骤导航
+ * 学习路径 — 精简章节标签
  *
- * 设计方向：精装书章节标签 / Chapter Tabs
- * - 每个步骤是一枚独立的「标签」，顶部色条指示完成状态
- * - 已完成：青柠色条 + 对勾，表示"已掌握"
- * - 进行中：赤陶色条 + 辉光，表示"正在加工"
- * - 待完成：弱色虚线，表示"尚未抵达"
- * - 标签之间用细线连接，完成区段为实线、待完成区段为虚线
- * - 折叠态保留紧凑药丸（空间节省方案，已足够好）
+ * 设计方向：书的章节目录 / Chapter Spine
+ * - 每个步骤是一条横向标签条：图标 + 编号.标签
+ * - 状态通过图标容器底部色条传达（完成=青柠, 当前=赤陶辉光, 待定=弱灰）
+ * - 标签间用细连接线串联
+ * - 折叠态：紧凑药丸（空间节省）
  */
 export function LearningPath({ steps, currentStep, completedSteps, onStepClick }: LearningPathProps) {
   const [collapsed, setCollapsed] = useState(true);
@@ -34,9 +32,7 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
   const currentStepDef = steps.find((s) => s.id === currentStep);
   const CurrentIcon = currentStepDef?.icon;
 
-  // ═══════════════════════════════════════════
-  // 折叠态 — 紧凑药丸（保留现有设计，已打磨到位）
-  // ═══════════════════════════════════════════
+  // ═══ 折叠态 — 紧凑药丸 ═══
   if (collapsed) {
     const completedCount = steps.filter((s) => completedSteps.has(s.id)).length;
     return (
@@ -53,7 +49,6 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
           <span className="text-xs font-medium text-foreground/70 group-hover:text-foreground transition-colors">
             {currentStepDef?.label ?? ""}
           </span>
-          {/* Progress dots */}
           <span className="inline-flex items-center gap-0.5">
             {steps.map((s) => (
               <span
@@ -78,13 +73,11 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
     );
   }
 
-  // ═══════════════════════════════════════════
-  // 展开态 — 章节标签
-  // ═══════════════════════════════════════════
+  // ═══ 展开态 — 精简章节标签 ═══
   return (
-    <nav className="relative flex items-center justify-center gap-0 px-4 md:px-8 py-3 md:py-4 overflow-x-auto animate-in fade-in slide-in-from-top-1 duration-300 ease-in-out">
-      {/* Ambient spine line — 淡色横贯线，作为标签的「装订线」 */}
-      <div className="absolute inset-x-8 md:inset-x-16 top-[calc(50%+2px)] -translate-y-1/2 h-px bg-gradient-to-r from-transparent via-border/40 to-transparent" />
+    <nav className="relative flex items-center justify-center gap-0 px-4 md:px-8 py-2 md:py-2.5 overflow-x-auto animate-in fade-in slide-in-from-top-1 duration-200 ease-out">
+      {/* Ambient spine — 标签下方淡色横贯装订线 */}
+      <div className="absolute inset-x-8 md:inset-x-16 bottom-2 h-px bg-gradient-to-r from-transparent via-border/30 to-transparent" />
 
       {steps.map((step, idx) => {
         const isCompleted = completedSteps.has(step.id);
@@ -98,84 +91,82 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
               type="button"
               onClick={() => onStepClick(step.id)}
               className={cn(
-                "relative flex flex-col items-center gap-1 md:gap-1.5 group transition-all duration-300 cursor-pointer",
-                "min-w-[52px] md:min-w-[64px] min-h-[44px]",
-                "px-2 py-1.5 rounded-xl",
-                // Active: 微抬 + 暖底
-                isActive && "-mt-1 bg-primary/5 ring-1 ring-primary/10",
-                // Hover for pending
-                !isActive && !isCompleted && "hover:bg-muted/40",
+                "relative flex items-center gap-2 md:gap-2.5 px-2.5 py-1.5 rounded-lg",
+                "min-w-[44px] min-h-[44px]",
+                "transition-all duration-300 cursor-pointer group",
+                isActive
+                  ? "bg-primary/5 ring-1 ring-primary/15"
+                  : isCompleted
+                    ? "hover:bg-lime-500/5"
+                    : "hover:bg-muted/50",
               )}
               aria-label={`步骤 ${step.id}：${step.label}${isCompleted ? '（已完成）' : isActive ? '（进行中）' : ''}`}
               aria-current={isActive ? "step" : undefined}
             >
-              {/* ── 顶部色条 — 章节标签的核心标识 ── */}
-              <div
-                className={cn(
-                  "h-[3px] rounded-full transition-all duration-500 ease-out",
-                  isCompleted
-                    ? "w-8 md:w-10 bg-lime-500/60"
-                    : isActive
-                      ? cn("w-9 md:w-11 bg-primary shadow-[0_0_10px] shadow-primary/40", "animate-tab-glow")
-                      : "w-5 md:w-7 bg-muted-foreground/12 group-hover:bg-muted-foreground/20 group-hover:w-6 md:group-hover:w-8",
-                )}
-              />
-
-              {/* ── 图标 — 替代圆形的方形标签 ── */}
-              <div
-                className={cn(
-                  "flex h-9 w-9 md:h-10 md:w-10 items-center justify-center rounded-lg transition-all duration-300",
-                  isCompleted && "bg-lime-500/10 text-lime-600 dark:text-lime-400",
-                  isActive && "bg-primary/10 text-primary shadow-[0_0_18px_-6px] shadow-primary/40",
-                  !isCompleted && !isActive && "text-muted-foreground/25 group-hover:text-muted-foreground/45 group-hover:bg-muted/50",
-                )}
-              >
-                {isCompleted ? (
-                  <Check className="h-[18px] w-[18px] md:h-5 md:w-5" strokeWidth={2.5} />
-                ) : (
-                  <step.icon className="h-[18px] w-[18px] md:h-5 md:w-5 transition-colors" />
-                )}
+              {/* ── 图标容器 — 底部色条替代顶部色条，更紧凑 ── */}
+              <div className="relative flex flex-col items-center shrink-0">
+                <div
+                  className={cn(
+                    "flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg transition-all duration-300",
+                    isCompleted && "bg-lime-500/10 text-lime-600 dark:text-lime-400",
+                    isActive && "bg-primary/10 text-primary shadow-[0_0_14px_-4px] shadow-primary/30",
+                    !isCompleted && !isActive && "text-muted-foreground/35 group-hover:text-muted-foreground/55 group-hover:bg-muted/40",
+                  )}
+                >
+                  {isCompleted ? (
+                    <Check className="h-4 w-4 md:h-[18px] md:w-[18px]" strokeWidth={2.5} />
+                  ) : (
+                    <step.icon className="h-4 w-4 md:h-[18px] md:w-[18px] transition-colors" />
+                  )}
+                </div>
+                {/* ── 底部状态条 — 3px 高，紧贴图标下方 ── */}
+                <div
+                  className={cn(
+                    "h-[3px] rounded-full mt-1 transition-all duration-500 ease-out",
+                    isCompleted
+                      ? "w-6 md:w-7 bg-lime-500/50"
+                      : isActive
+                        ? cn("w-6 md:w-7 bg-primary shadow-[0_0_8px] shadow-primary/30", "animate-tab-glow")
+                        : "w-4 md:w-5 bg-muted-foreground/12 group-hover:bg-muted-foreground/20",
+                  )}
+                />
               </div>
 
-              {/* ── 标签文字 ── */}
-              <span
-                className={cn(
-                  "text-xs font-medium transition-colors whitespace-nowrap",
-                  isActive && "text-foreground",
-                  isCompleted && "text-lime-700/80 dark:text-lime-500/80",
-                  !isActive && !isCompleted && "text-muted-foreground/35 group-hover:text-muted-foreground/60",
-                )}
-              >
-                {step.label}
-              </span>
-
-              {/* ── 步骤编号 — 微小、低对比度 ── */}
-              <span
-                className={cn(
-                  "text-[10px] tabular-nums font-medium",
-                  isActive ? "text-primary/50" : isCompleted ? "text-lime-600/40" : "text-muted-foreground/20",
-                )}
-              >
-                {step.id}
-              </span>
+              {/* ── 编号 + 标签 — 合并为一行 ── */}
+              <div className="flex flex-col min-w-0">
+                <span
+                  className={cn(
+                    "text-xs font-medium transition-colors whitespace-nowrap leading-tight",
+                    isActive && "text-foreground",
+                    isCompleted && "text-lime-700/80 dark:text-lime-500/80",
+                    !isActive && !isCompleted && "text-muted-foreground/45 group-hover:text-muted-foreground/70",
+                  )}
+                >
+                  {step.label}
+                </span>
+                <span
+                  className={cn(
+                    "text-[10px] tabular-nums font-medium leading-tight",
+                    isActive ? "text-primary/50" : isCompleted ? "text-lime-600/40" : "text-muted-foreground/25",
+                  )}
+                >
+                  步骤 {step.id}
+                </span>
+              </div>
             </button>
 
-            {/* ── 标签间连接 ── */}
+            {/* ── 步骤间连接 ── */}
             {idx < steps.length - 1 && (
-              <div className="flex items-center shrink-0 px-0.5 md:px-1 relative z-10">
-                {/* 实线：已完成 → 已完成 */}
-                {isCompleted && nextCompleted && (
-                  <div className="w-6 sm:w-8 md:w-12 h-px bg-lime-500/40 rounded-full" />
+              <div
+                className={cn(
+                  "shrink-0 mx-0.5 md:mx-1 h-px transition-all duration-500",
+                  isCompleted && nextCompleted
+                    ? "w-4 sm:w-6 md:w-8 bg-lime-500/40"
+                    : isCompleted && !nextCompleted
+                      ? "w-4 sm:w-6 md:w-8 bg-gradient-to-r from-lime-500/40 to-muted-foreground/12"
+                      : "w-4 sm:w-6 md:w-8 bg-muted-foreground/10",
                 )}
-                {/* 渐变：已完成 → 进行中/待完成 */}
-                {isCompleted && !nextCompleted && (
-                  <div className="w-6 sm:w-8 md:w-12 h-px rounded-full bg-gradient-to-r from-lime-500/40 via-lime-500/20 to-muted-foreground/10" />
-                )}
-                {/* 虚线：进行中/待完成之间 */}
-                {!isCompleted && (
-                  <div className="w-6 sm:w-8 md:w-12 h-px rounded-full bg-muted-foreground/10" />
-                )}
-              </div>
+              />
             )}
           </div>
         );
