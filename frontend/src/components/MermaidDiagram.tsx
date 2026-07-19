@@ -8,19 +8,42 @@ let currentTheme: string | null = null;
 
 const CLOSE: Record<string, string> = { '[': ']', '{': '}', '(': ')' };
 
+/** 匹配节点 ID：英文+数字+下划线+CJK+日文假名+韩文 */
+const ID_CHAR = /[\w一-鿿぀-ゟ゠-ヿ가-힯]/;
+
 /** 修复 LLM 生成的 mermaid 中常见的语法错误 */
 function sanitizeMermaid(raw: string): string {
   // ── 0. 全角括号 → 半角 ──
   let code = raw.replace(/（/g, '(').replace(/）/g, ')');
+
+  // ── 0.5 中文节点 ID → 拼音/英文短 ID ──
+  // Mermaid 不支持非 ASCII 节点 ID，将中文 ID 替换为 node_N
+  const idMap = new Map<string, string>();
+  let idCounter = 0;
+  code = code.replace(/^(\s*)([A-Za-z_][\w]*)(\s*\[)/gm, (match, prefix, id, bracket) => {
+    // 这个是正常英文 ID，保留
+    return match;
+  });
+  // 替换行首的中文节点 ID: 如 "概念A[" → "node_0["
+  code = code.replace(/(^|\n\s*)([一-鿿぀-ゟ゠-ヿ가-힯][\w一-鿿぀-ゟ゠-ヿ가-힯]*)(\s*[\[\{\(])/gm, (_m, prefix, id, bracket) => {
+    if (!idMap.has(id)) idMap.set(id, `node_${idCounter++}`);
+    return prefix + idMap.get(id) + bracket;
+  });
+  // 替换边引用中的中文 ID: 如 "概念A --> 概念B"
+  if (idMap.size > 0) {
+    for (const [cn, en] of idMap) {
+      code = code.replace(new RegExp(cn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), en);
+    }
+  }
 
   // ── 1. 节点文本: 逐字符匹配，正确处理嵌套括号 ──
   const chars = [...code];
   const parts: string[] = [];
   let i = 0;
   while (i < chars.length) {
-    if (/\w/.test(chars[i])) {
+    if (ID_CHAR.test(chars[i])) {
       let id = '';
-      while (i < chars.length && /\w/.test(chars[i])) { id += chars[i]; i++; }
+      while (i < chars.length && ID_CHAR.test(chars[i])) { id += chars[i]; i++; }
       if (i < chars.length && (chars[i] === '[' || chars[i] === '{' || chars[i] === '(')) {
         const open = chars[i];
         const expectedClose = CLOSE[open];
@@ -59,14 +82,28 @@ function sanitizeMermaid(raw: string): string {
   // ── 3. 边标签: 剥离引号，转义方括号、尖括号、括号 ──
   code = code.replace(/\|([^|]*)\|/g, (_m, inner: string) => {
     let t = inner.replace(/"/g, '');
-    t = t.replace(/[[\]]/g, (c) => (c === '[' ? '#91;' : '#93;'));
-    t = t.replace(/[<>]/g, (c) => (c === '<' ? '#lt;' : '#gt;'));
-    t = t.replace(/[()]/g, (c) => (c === '(' ? '&lpar;' : '&rpar;'));
+    t = t.replace(/[[\]]/g, (c: string) => (c === '[' ? '#91;' : '#93;'));
+    t = t.replace(/[<>]/g, (c: string) => (c === '<' ? '#lt;' : '#gt;'));
+    t = t.replace(/[()]/g, (c: string) => (c === '(' ? '&lpar;' : '&rpar;'));
     return '|' + t + '|';
   });
 
   // ── 4. 注释行清理尖括号 ──
   code = code.replace(/^(\s*%%.*)$/gm, (line) => line.replace(/[<>]/g, ''));
+
+  // ── 5. 确保图表声明在首行（LLM 有时在前面加空行或文字） ──
+  const lines = code.split('\n');
+  const firstDiagramLine = lines.findIndex((l) =>
+    /^\s*(graph|flowchart|sequenceDiagram|classDiagram|stateDiagram|gantt|pie|erDiagram|journey|mindmap|block-beta|sankey-beta|timeline|xychart-beta|radar-beta)/i.test(l)
+  );
+  if (firstDiagramLine > 0) {
+    // 检查前面的行是否都是空行或注释
+    const before = lines.slice(0, firstDiagramLine);
+    if (before.every((l) => l.trim() === '' || l.trim().startsWith('%%'))) {
+      code = lines.slice(firstDiagramLine).join('\n');
+    }
+  }
+
   return code;
 }
 
@@ -119,12 +156,14 @@ export function MermaidDiagram({ code }: Props) {
 
   if (error) {
     return (
-      <div className="my-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400">
-        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-        <span>图表渲染失败</span>
-        <details className="ml-auto cursor-pointer text-[11px] opacity-60">
-          <summary>详情</summary>
-          <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap">{error}</pre>
+      <div className="my-4 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30">
+        <div className="flex items-center gap-2 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span>图表渲染失败</span>
+        </div>
+        <details className="px-3 pb-2">
+          <summary className="cursor-pointer text-[11px] text-amber-600/60 dark:text-amber-400/60">查看源码</summary>
+          <pre className="mt-1 max-h-32 overflow-auto rounded bg-amber-100/50 dark:bg-amber-900/20 p-2 text-[11px] text-amber-800/80 dark:text-amber-300/70 whitespace-pre-wrap font-mono">{code.trim()}</pre>
         </details>
       </div>
     );

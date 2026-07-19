@@ -54,8 +54,9 @@ public class DocumentController {
     }
 
     @GetMapping
-    public Result<List<DocumentResponse>> list() {
-        return Result.success(DtoMapper.toResponseList(documentService.listByUserId(SecurityUtils.getCurrentUserId())));
+    public Result<List<DocumentResponse>> list(@RequestParam(defaultValue = "false") boolean includeArchived) {
+        return Result.success(DtoMapper.toResponseList(
+                documentService.listByUserId(SecurityUtils.getCurrentUserId(), includeArchived)));
     }
 
     @GetMapping("/{docId}/chunks")
@@ -74,6 +75,13 @@ public class DocumentController {
         }
         documentService.rename(id, title.trim());
         return Result.success("已重命名", null);
+    }
+
+    @PutMapping("/{id}/archive")
+    public Result<Boolean> archive(@PathVariable Long id) {
+        documentService.verifyOwnership(id);
+        boolean archived = documentService.toggleArchive(id);
+        return Result.success(archived ? "文档已归档" : "文档已取消归档", archived);
     }
 
     @DeleteMapping("/{id}")

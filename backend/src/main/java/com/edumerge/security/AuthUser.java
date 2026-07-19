@@ -12,4 +12,9 @@ import lombok.Getter;
 public class AuthUser {
     private Long userId;
     private String username;
+    private String role;
+
+    public boolean isAdmin() {
+        return "ADMIN".equals(role);
+    }
 }

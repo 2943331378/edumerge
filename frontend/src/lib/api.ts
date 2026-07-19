@@ -131,6 +131,7 @@ export interface SessionRecord {
   vectorCount: number | null;
   pageCount: number | null;
   folderId: number | null;
+  archived?: number;
   createdAt: string;
 }
 
@@ -153,10 +154,15 @@ export interface DocRecord {
   status: string;
   chunkCount: number;
   vectorCount: number;
+  archived?: number;
 }
 
 export async function listDocuments(): Promise<DocRecord[]> {
   return request<DocRecord[]>("/documents");
+}
+
+export async function toggleArchiveDocument(id: number): Promise<boolean> {
+  return request<boolean>(`/documents/${id}/archive`, { method: "PUT" });
 }
 
 export interface UploadResult {
@@ -382,6 +388,7 @@ export interface MindMapRecord {
   docId: number;
   title: string;
   content: string;
+  nodeData?: string;
   createdAt: string;
 }
 
@@ -939,6 +946,32 @@ export async function getLearnerDashboard(): Promise<LearnerDashboardResponse> {
   return request<LearnerDashboardResponse>("/stats/learner");
 }
 
+// ===== 每日复习回顾 =====
+
+export interface RecapStats {
+  totalQuizzes: number;
+  correctQuizzes: number;
+  totalFlashcards: number;
+  qualityDistribution: Record<number, number>;
+  weakConcepts: Array<{
+    conceptId: number;
+    conceptName: string;
+    wrongCount: number;
+    errorPattern: string;
+  }>;
+}
+
+export interface RecapResponse {
+  stats: RecapStats;
+  recapText: string | null;
+  actionSuggestion: string | null;
+  recapDate: string;
+}
+
+export async function getRecap(): Promise<RecapResponse> {
+  return request<RecapResponse>("/stats/recap");
+}
+
 // ===== FlowNote 持续学习日志 =====
 
 export interface FlowNoteItem {
@@ -1103,4 +1136,125 @@ export async function moveDocumentToFolder(docId: number, folderId: number | nul
     method: "PUT",
     body: JSON.stringify({ folderId }),
   });
+}
+
+// ===== 管理员端 (Admin) =====
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  displayName?: string;
+  email: string;
+  role: string;
+  status: number;
+  docCount: number;
+  lastUploadDate?: string;
+  recentQuizAttempts: number;
+  recentFlashcardReviews: number;
+  activityLevel: "active" | "uploaded" | "none";
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AdminActivityEvent {
+  type: "upload" | "quiz" | "flashcard" | "chat";
+  userId: number;
+  username: string;
+  description: string;
+  time?: string;
+}
+
+export async function listAdminUsers(): Promise<AdminUser[]> {
+  return request<AdminUser[]>("/admin/users");
+}
+
+export async function listAdminActivity(): Promise<AdminActivityEvent[]> {
+  return request<AdminActivityEvent[]>("/admin/activity");
+}
+
+export async function updateUserRole(id: number, role: string): Promise<void> {
+  return request<void>(`/admin/users/${id}/role`, {
+    method: "PUT",
+    body: JSON.stringify({ role }),
+  });
+}
+
+export async function toggleUserStatus(id: number, status: number): Promise<void> {
+  return request<void>(`/admin/users/${id}/status`, {
+    method: "PUT",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export interface AdminDocument {
+  id: number;
+  fileName: string;
+  title: string;
+  fileType: string;
+  fileSize: number;
+  status: string;
+  chunkCount?: number;
+  userId: number;
+  username: string;
+  displayName?: string;
+  createdAt?: string;
+}
+
+export interface UserDetail {
+  id: number;
+  username: string;
+  displayName?: string;
+  email: string;
+  role: string;
+  status: number;
+  createdAt?: string;
+  documents: { docId: number; fileName: string; title: string; fileType: string; fileSize: number; status: string; createdAt?: string }[];
+  recentQuizAttempts: number;
+  recentFlashcardReviews: number;
+  recentChatExchanges: number;
+}
+
+export interface AiUsageItem {
+  userId: number;
+  username: string;
+  displayName?: string;
+  totalFlashcards: number;
+  totalQuizzes: number;
+  totalMindMaps: number;
+  totalStudyNotes: number;
+  totalChatExchanges: number;
+}
+
+export interface StorageInfo {
+  uploadDirSize: number;
+  uploadDirSizeFormatted: string;
+  totalDisk?: string;
+  freeDisk?: string;
+  usedDisk?: string;
+  perUser: { userId: number; username: string; displayName?: string; totalSize: number; fileCount: number }[];
+}
+
+export async function listAdminDocuments(): Promise<AdminDocument[]> {
+  return request<AdminDocument[]>("/admin/documents");
+}
+
+export async function getUserDetail(id: number): Promise<UserDetail> {
+  return request<UserDetail>(`/admin/users/${id}/detail`);
+}
+
+export async function getAiUsage(): Promise<AiUsageItem[]> {
+  return request<AiUsageItem[]>("/admin/ai-usage");
+}
+
+export async function getStorageInfo(): Promise<StorageInfo> {
+  return request<StorageInfo>("/admin/storage");
+}
+
+export async function exportUsersCsv(): Promise<Blob> {
+  const token = getStoredToken();
+  const res = await fetch(`${BASE}/admin/users/export`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) throw new Error("导出失败");
+  return res.blob();
 }

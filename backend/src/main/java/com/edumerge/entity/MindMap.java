@@ -22,6 +22,9 @@ public class MindMap {
     private Long deckId;
     private String content;
 
+    /** JSON: [{heading, technique, code, mistake, examRef}] */
+    private String nodeData;
+
     @TableLogic
     private Integer deleted;
 

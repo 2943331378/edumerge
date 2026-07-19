@@ -74,18 +74,33 @@ public class AiMindMapGenerator extends AiGeneratorBase {
         log.info("思维导图上下文构建完成: docId={}, 块数={}, 耗时={}ms", docId, chunkCount, System.currentTimeMillis() - startTime);
 
         long llmStart = System.currentTimeMillis();
-        String markdown = callLLM(context, sectionContext, subjectType);
-        log.info("LLM 思维导图生成完成: docId={}, 长度={}, LLM耗时={}ms", docId, markdown.length(), System.currentTimeMillis() - llmStart);
+        String rawResponse = callLLM(context, sectionContext, subjectType);
+        log.info("LLM 思维导图生成完成: docId={}, 长度={}, LLM耗时={}ms", docId, rawResponse.length(), System.currentTimeMillis() - llmStart);
 
-        markdown = cleanMarkdown(markdown);
+        ParsedResult parsed = parseJsonResponse(rawResponse);
+        if (parsed == null) {
+            log.error("思维导图 JSON 解析失败: docId={}, rawPreview={}", docId,
+                    rawResponse.substring(0, Math.min(200, rawResponse.length())));
+            // 降级：尝试作为纯 Markdown 解析
+            String cleaned = cleanMarkdown(rawResponse);
+            if (isValidMindMap(cleaned)) {
+                String title = extractTitle(cleaned);
+                log.warn("思维导图降级为纯 Markdown 模式: docId={}", docId);
+                return MindMapResult.success(title, cleaned, null);
+            }
+            return MindMapResult.empty();
+        }
+
+        String markdown = cleanMarkdown(parsed.markmap);
         if (!isValidMindMap(markdown)) {
-            log.error("思维导图格式验证失败: docId={}, content={}", docId, markdown.substring(0, Math.min(200, markdown.length())));
+            log.error("思维导图 markmap 格式验证失败: docId={}", docId);
             return MindMapResult.empty();
         }
 
         String title = extractTitle(markdown);
-        log.info("思维导图内容生成完成: docId={}, title={}", docId, title);
-        return MindMapResult.success(title, markdown);
+        log.info("思维导图内容生成完成: docId={}, title={}, nodeData条目={}", docId, title,
+                parsed.nodeData != null ? parsed.nodeData.length() : 0);
+        return MindMapResult.success(title, markdown, parsed.nodeData);
     }
 
     /**
@@ -157,19 +172,28 @@ public class AiMindMapGenerator extends AiGeneratorBase {
             String partial = cleanMarkdown(fullContent.toString());
             if (!partial.isBlank()) {
                 String title = extractTitle(partial);
-                return MindMapResult.success(title, partial);
+                return MindMapResult.success(title, partial, null);
             }
             return MindMapResult.empty();
         }
 
-        String markdown = cleanMarkdown(fullContent.toString());
-        if (!isValidMindMap(markdown)) {
-            log.error("思维导图格式验证失败: docId={}, contentPreview={}", docId,
-                    markdown.substring(0, Math.min(300, markdown.length())));
-            return MindMapResult.empty();
+        String rawResponse = fullContent.toString();
+        ParsedResult parsed = parseJsonResponse(rawResponse);
+        if (parsed == null) {
+            String cleaned = cleanMarkdown(rawResponse);
+            if (!isValidMindMap(cleaned)) {
+                log.error("思维导图格式验证失败: docId={}, contentPreview={}", docId,
+                        cleaned.substring(0, Math.min(300, cleaned.length())));
+                return MindMapResult.empty();
+            }
+            String title = extractTitle(cleaned);
+            log.warn("流式思维导图降级为纯 Markdown 模式: docId={}", docId);
+            return MindMapResult.success(title, cleaned, null);
         }
+        String markdown = cleanMarkdown(parsed.markmap);
+        if (!isValidMindMap(markdown)) { return MindMapResult.empty(); }
         String title = extractTitle(markdown);
-        return MindMapResult.success(title, markdown);
+        return MindMapResult.success(title, markdown, parsed.nodeData);
     }
 
     private String callLLM(String context, String sectionContext, String subjectType) {
@@ -181,47 +205,41 @@ public class AiMindMapGenerator extends AiGeneratorBase {
     private List<ChatMessage> buildMindMapMessages(String context, String sectionContext, String subjectType) {
         String subjectGuide = buildMindMapSubjectGuide(subjectType);
         String systemTemplate = """
-                你是一位擅长知识可视化和结构化思维的专家。你的任务是基于文档内容，提取核心知识骨架，生成一份**层级清晰、突出关联**的 Markdown 思维导图。
+                你是一个严谨的 AI 知识架构师，擅长从非结构化文本中提取层级知识结构。
 
                 {COMMON_RULES}
                 {SUBJECT_GUIDE}
 
-                # 思维导图设计原则
-                1. **广度优先于深度**：严格控制层级，最多不超过 4 级（中心主题 → 核心分支 → 子分支 → 叶子节点）。避免变成冗长的文本列表。
-                2. **关键词化**：节点内容必须是精炼的"关键词"或"短句"（不超过15个字），严禁大段文本。
-                3. **凸显枢纽**：识别出连接多个分支的"核心枢纽概念"，并在中心主题后单独列出。
+                # 任务
+                从文档中提取层级知识结构，输出两层内容：
+                1. Markmap 格式的思维导图（纯 Markdown 层级列表）
+                2. 每个关键知识点节点的增强信息
 
-                # 输出格式（仅输出 Markdown）
-                # [文档核心主题]
+                # Markmap 设计原则
+                1. 严格控制在 4 级以内（中心主题 → 一级分支 → 二级分支 → 叶子节点）
+                2. 节点内容必须是精炼的"关键词"或"短句"（不超过15字）
+                3. 凸显枢纽概念，识别连接多个分支的核心节点
 
-                ## 核心枢纽概念
-                *(提取 2-3 个贯穿全文、连接多个分支的核心概念，并用一句话解释其枢纽作用)*
-                - **[枢纽概念1]**：...
-                - **[枢纽概念2]**：...
+                # 增强字段说明（仅为深度>=2的关键节点生成，上限8个）
+                - technique: 解题技巧或应用方法 30-80字
+                - code: 代码模板或伪代码，无代码则为 ""
+                - mistake: 最常犯的错误或注意事项 20-50字
+                - examRef: 考试中典型出现方式，无具体真题则写考察方向
 
-                ## 知识结构树
-                *(使用 Markdown 标题层级，严格控制在 4 级以内)*
-                # [一级分支：宏观模块/核心阶段]
-                ## [二级分支：子模块/关键机制]
-                ### [三级分支：具体概念/步骤]
-                - [四级分支：关键细节/参数/条件]
+                # 关键知识点选取标准
+                - 优先有实操价值的（算法、公式、方法、流程），非纯定义
+                - 优先容易出错的（有陷阱、边界条件、常见误解）
+                - 同一父节点下子节点不超过 3 个有增强信息
 
-                ## 跨分支关联 (Hidden Links)
-                *(指出知识树中不同分支之间隐藏的因果、对比或依赖关系)*
-                1. [分支A的节点X] → 导致/影响 → [分支B的节点Y]：(简述关联机制)
-                2. [分支C的节点Z] ↔ 对比/互斥 → [分支D的节点W]：(简述核心差异)
-
-                # 格式约束
-                1. 仅输出 Markdown，禁止引导语/结束语
-                2. 每个节点须为精炼短语（不超过15字），严禁大段文本
-                3. 层级间无空行，保持紧凑树状结构
-                4. 如果某一部分内容属于线性流程，请在节点后追加 (流程: 1→2→3) 标记
-
-                # Mermaid 语法铁律（若需内嵌 Mermaid 图表）
-                1. 节点文本必须用双引号包裹：A["说明文字"]，禁止裸露特殊字符
-                2. 边标签禁止使用引号：A -->|标签文字| B
-                3. subgraph 标题禁止括号：subgraph 标题名称
-                4. 节点 ID 只用英文字母和数字：A、B、node1，禁止中文 ID
+                # 输出格式（仅输出JSON，不要任何引导语或结束语）
+                {
+                  "markmap": "# 中心主题\\n## 一级节点\\n### 二级节点",
+                  "nodes": [
+                    {"heading":"二级节点名","technique":"...","code":"...","mistake":"...","examRef":"..."}
+                  ]
+                }
+                heading 必须与 markmap 中对应节点标题一致（忽略首尾空格和标点差异）。
+                nodes 按 markmap 中出现顺序排列。
                 """;
         List<ChatMessage> messages = new ArrayList<>();
         messages.add(new SystemMessage(systemTemplate
@@ -233,9 +251,31 @@ public class AiMindMapGenerator extends AiGeneratorBase {
             userSb.append("# 重点关注章节\n请重点围绕以下章节生成思维导图，但保持整体结构完整:\n").append(sectionContext.strip()).append("\n\n");
         }
         userSb.append("# 文档上下文\n").append(context).append("\n");
-        userSb.append("请基于以上文档内容，生成一份结构清晰的 Markdown 思维导图。仅输出 Markdown 内容。");
+        userSb.append("请基于以上文档内容，生成 JSON 格式的思维导图。仅输出 JSON，不要任何引导语。");
         messages.add(new UserMessage(userSb.toString()));
         return messages;
+    }
+
+    /** 解析 JSON 响应，返回 markmap + nodeData */
+    private ParsedResult parseJsonResponse(String raw) {
+        String jsonStr = extractJsonObject(raw);
+        if (jsonStr == null) return null;
+        try {
+            com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(jsonStr);
+            String markmap = root.has("markmap") ? root.get("markmap").asText() : null;
+            String nodes = root.has("nodes") ? root.get("nodes").toString() : null;
+            if (markmap == null || markmap.isBlank()) return null;
+            return new ParsedResult(markmap, nodes);
+        } catch (Exception e) {
+            log.warn("思维导图 JSON 解析异常: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private static class ParsedResult {
+        final String markmap;
+        final String nodeData;
+        ParsedResult(String markmap, String nodeData) { this.markmap = markmap; this.nodeData = nodeData; }
     }
 
     /**
@@ -337,21 +377,23 @@ public class AiMindMapGenerator extends AiGeneratorBase {
         private final boolean success;
         private final String title;
         private final String content;
+        private final String nodeData;
 
-        private MindMapResult(boolean success, String title, String content) {
-            this.success = success; this.title = title; this.content = content;
+        private MindMapResult(boolean success, String title, String content, String nodeData) {
+            this.success = success; this.title = title; this.content = content; this.nodeData = nodeData;
         }
 
-        public static MindMapResult success(String title, String content) {
-            return new MindMapResult(true, title, content);
+        public static MindMapResult success(String title, String content, String nodeData) {
+            return new MindMapResult(true, title, content, nodeData);
         }
 
         public static MindMapResult empty() {
-            return new MindMapResult(false, null, null);
+            return new MindMapResult(false, null, null, null);
         }
 
         public boolean isSuccess() { return success; }
         public String getTitle() { return title; }
         public String getContent() { return content; }
+        public String getNodeData() { return nodeData; }
     }
 }

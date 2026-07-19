@@ -37,6 +37,11 @@ public class AiQuizGenerator extends AiGeneratorBase {
 
     /** 根据文档内容自动生成测试题 (并行分批生成, 总耗时减半) */
     public List<Quiz> generate(Long docId, Long userId, String docUuid, List<String> existingQuestions, String sectionContext, Integer startChunk, Integer endChunk) {
+        return generate(docId, userId, docUuid, existingQuestions, sectionContext, startChunk, endChunk, null);
+    }
+
+    /** concept-scoped 重载: 为特定概念生成测试题, conceptId 标注到 quizzes 表 */
+    public List<Quiz> generate(Long docId, Long userId, String docUuid, List<String> existingQuestions, String sectionContext, Integer startChunk, Integer endChunk, Long conceptId) {
         String context;
         List<EmbeddingMatch<TextSegment>> matches;
         if (startChunk != null && endChunk != null) {
@@ -73,7 +78,7 @@ public class AiQuizGenerator extends AiGeneratorBase {
 
         String deckTitle = extractDeckTitle(llmResponse);
         Long deckId = cardDeckService.create(docId, "QUIZ", deckTitle).getId();
-        return parseAndSave(llmResponse, docId, userId, deckId, m);
+        return parseAndSave(llmResponse, docId, userId, deckId, m, conceptId);
     }
 
     private String buildExistingHint(List<String> existingQuestions) {
@@ -100,8 +105,16 @@ public class AiQuizGenerator extends AiGeneratorBase {
                 生成{TOTAL}道测试题：{SINGLE}道选择题（4选项）+ {FILL}道填空题（____标记，答案2-8字）。
 
                 # 命题与干扰项构建策略
-                1. **题干设计**：多使用"以下说法错误的是"、"在X条件下，最合适的方案是"、"导致Y现象的根本原因是"。
-                2. **干扰项（Distractors）构建铁律**：
+                1. **题干设计**：多使用"在X条件下，最合适的方案是"、"导致Y现象的根本原因是"、"以下关于X的说法，正确的是"。
+                2. **"选错误的"题型专项规则**：若使用"以下说法错误的是"作为题干——
+                   3 个选项必须是文档中确实出现的正确陈述（逐句对标文档，不得有偏差）。
+                   1 个选项必须是对文档中某个正确事实的**故意改写**，使其成为错误陈述。构造方法：
+                   · **反转结论**：文档说"A 会导致 B"，改写为"A 不会导致 B"。
+                   · **替换关键条件**：文档说"在 X 条件下 Y 成立"，改写为"在任何条件下 Y 都成立"。
+                   · **混淆关系**：文档说"X 是 Y 的必要条件"，改写为"X 是 Y 的充分条件"。
+                   · **篡改数据**：文档说"该算法时间复杂度为 O(n log n)"，改写为"O(n²)"。
+                   explanation 中必须逐一标注：哪 3 个选项符合文档原文（附依据），哪个选项故意改错了（附正确版本）。
+                3. **干扰项（Distractors）构建铁律**：
                    - **概念混淆**：使用与正确答案相似但本质不同的概念。
                    - **条件缺失**：选项本身在某种特定条件下是对的，但在题干给定的前提下是错的。
                    - **因果倒置**：将原因和结果颠倒。
@@ -126,6 +139,7 @@ public class AiQuizGenerator extends AiGeneratorBase {
                 - ❌ 严禁选项之间存在明显的包含或互斥关系
                 - ❌ 严禁在题干中泄露答案的暗示
                 - ❌ 禁止元数据问题（章节归属、页码等）
+                - ❌ 严禁"选错误的"题目的 4 个选项全部符合文档原文 —— 必须有且仅有一个选项被故意改错
 
                 # 输出格式（仅输出JSON）
                 {"deckTitle":"10字以内主题","quizzes":[
@@ -202,7 +216,7 @@ public class AiQuizGenerator extends AiGeneratorBase {
     }
 
     private List<Quiz> parseAndSave(String llmResponse, Long docId, Long userId,
-                                     Long deckId, List<EmbeddingMatch<TextSegment>> matches) {
+                                     Long deckId, List<EmbeddingMatch<TextSegment>> matches, Long conceptId) {
         List<Quiz> quizzes = new ArrayList<>();
         try {
             String json = extractJsonObject(llmResponse);
@@ -231,7 +245,8 @@ public class AiQuizGenerator extends AiGeneratorBase {
                 quizzes.add(Quiz.builder().docId(docId).deckId(deckId).userId(userId).question(q)
                         .options(optionsJson).answer(answer).explanation(explanation)
                         .sourceSegment(src).quizType(isFillBlank ? "FILL_BLANK" : "SINGLE")
-                        .difficulty("application".equals(difficulty) ? 4 : 2).status("ACTIVE").build());
+                        .difficulty("application".equals(difficulty) ? 4 : 2).status("ACTIVE")
+                        .conceptId(conceptId).build());
             }
             if (!quizzes.isEmpty()) {
                 quizMapper.insert(quizzes, 50);

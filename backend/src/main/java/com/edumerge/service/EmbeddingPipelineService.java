@@ -62,16 +62,22 @@ public class EmbeddingPipelineService {
     }
 
     /**
-     * 切块 + 元数据入库 + 向量化 + Milvus 存储
+     * 切块 + 元数据入库 + 向量化 + Milvus 存储 + 大纲生成
      *
      * @param doc        MySQL 文档实体（已持久化）
      * @param documentId Milvus 文档 UUID
      * @param text       已提取的文本内容
      * @param filePath   文件路径（用于日志和按扩展名判断切分策略）
      * @param pageCount  提取的页数/幻灯片数
-     * @return 向量化的切块数量
+     * @return 完成后返回向量化的切块数量（含大纲生成完成）
      */
-    public int processAndEmbed(Document doc, String documentId, String text, String filePath, int pageCount) {
+    public CompletableFuture<Integer> processAndEmbed(Document doc, String documentId, String text, String filePath, int pageCount) {
+        return CompletableFuture.supplyAsync(() -> {
+            return doProcessAndEmbed(doc, documentId, text, filePath, pageCount);
+        }, documentTaskExecutor);
+    }
+
+    private int doProcessAndEmbed(Document doc, String documentId, String text, String filePath, int pageCount) {
         long pipelineStart = System.currentTimeMillis();
 
         // 1. 切块 — PPT 按幻灯片边界切分，其他格式递归切分
@@ -119,11 +125,11 @@ public class EmbeddingPipelineService {
             enrichedSegments.add(TextSegment.from(segments.get(i).text(), meta));
         }
 
-        // 4. 异步触发大纲生成
+        // 4. 异步触发大纲生成（跟踪 future，等待完成后才标记文档完成）
         final Long outlineDocId = doc.getId();
         final Long outlineUserId = doc.getUserId();
         final int outlineChunkCount = enrichedSegments.size();
-        CompletableFuture.runAsync(() -> {
+        CompletableFuture<Void> outlineFuture = CompletableFuture.runAsync(() -> {
             try {
                 outlineGenerator.generateAndSave(outlineDocId, outlineUserId, outlineChunkCount);
                 log.info("文档大纲生成完成: docId={}", outlineDocId);
@@ -167,6 +173,13 @@ public class EmbeddingPipelineService {
                 new LambdaUpdateWrapper<DocumentChunk>()
                         .eq(DocumentChunk::getDocumentId, doc.getId())
                         .set(DocumentChunk::getEmbeddingStatus, "COMPLETED"));
+
+        // 8. 等待大纲生成完成（与向量化并行执行，此处汇合）
+        try {
+            outlineFuture.get();
+        } catch (Exception e) {
+            log.warn("等待大纲生成完成时异常(不影响向量化结果): docId={}, error={}", doc.getId(), e.getMessage());
+        }
 
         log.info("向量化管线完成: documentId={}, 总块数={}, 总耗时={}ms",
                 documentId, enrichedSegments.size(), System.currentTimeMillis() - pipelineStart);

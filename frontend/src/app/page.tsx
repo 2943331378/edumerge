@@ -17,6 +17,7 @@ import { FlowNoteView } from "@/components/FlowNoteView";
 import { KnowledgeGraphPage } from "@/components/KnowledgeGraphPage";
 import { DocumentOutlineView } from "@/components/DocumentOutlineView";
 import { StatsDashboard } from "@/components/StatsDashboard";
+import AgentRecommendationCard from "@/components/AgentRecommendationCard";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { TodayTasksCard } from "@/components/TodayTasksCard";
 import { ShortcutsHelp, ShortcutsButton } from "@/components/ShortcutsHelp";
@@ -325,6 +326,19 @@ export default function HomePage() {
     }
   }, [loadFolders]);
 
+  const handleArchiveDocument = useCallback(async (sessionId: number) => {
+    const session = sessions.find((s) => s.id === sessionId);
+    if (!session?.docId) return;
+    try {
+      const { toggleArchiveDocument } = await import("@/lib/api");
+      const archived = await toggleArchiveDocument(session.docId);
+      toast.success(archived ? "文档已归档" : "已取消归档");
+      await loadSessions();
+    } catch {
+      toast.error("操作失败");
+    }
+  }, [sessions, loadSessions]);
+
   const handleReorderFolders = useCallback(async (orderedIds: number[]) => {
     try {
       await Promise.all(orderedIds.map((id, idx) => updateFolder(id, { sortOrder: idx })));
@@ -521,6 +535,7 @@ export default function HomePage() {
     fileType: s.fileType,
     pageCount: s.pageCount,
     folderId: s.folderId,
+    archived: s.archived,
   }));
 
   const step1Ready = !!activeSession && activeSession.docStatus === "COMPLETED";
@@ -884,6 +899,7 @@ export default function HomePage() {
         onUpdateFolderColor={handleUpdateFolderColor}
         onMoveDocument={handleMoveDocument}
         onReorderFolders={handleReorderFolders}
+        onArchiveDocument={handleArchiveDocument}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
         loading={sessionsLoading}
@@ -1106,6 +1122,9 @@ export default function HomePage() {
                   setCurrentStep(4);
                 }
               }} />
+              <div className="mt-4">
+                <AgentRecommendationCard />
+              </div>
             </div>
 
             {/* 退出登录 */}

@@ -31,10 +31,15 @@ public class JwtUtils {
 
     /** 生成 access token (短期, 默认 2h) */
     public String generateToken(Long userId, String username) {
+        return generateToken(userId, username, "USER");
+    }
+
+    public String generateToken(Long userId, String username, String role) {
         Date now = new Date();
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("username", username)
+                .claim("role", role != null ? role : "USER")
                 .claim("type", "access")
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + expirationMs))
@@ -44,10 +49,15 @@ public class JwtUtils {
 
     /** 生成 refresh token (长期, 默认 7 天) */
     public String generateRefreshToken(Long userId, String username) {
+        return generateRefreshToken(userId, username, "USER");
+    }
+
+    public String generateRefreshToken(Long userId, String username, String role) {
         Date now = new Date();
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("username", username)
+                .claim("role", role != null ? role : "USER")
                 .claim("type", "refresh")
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + refreshExpirationMs))

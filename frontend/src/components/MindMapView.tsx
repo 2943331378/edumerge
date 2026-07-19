@@ -17,6 +17,18 @@ import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MindMapViewer } from "./MindMapViewer";
+import type { NodeDataItem } from "./MindMapNodePanel";
+
+function parseNodeData(raw?: string): NodeDataItem[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 interface Props {
   docId: number | null;
@@ -184,7 +196,12 @@ export function MindMapView({ docId, docStatus, embedded, onContextChange, secti
 
         {/* 思维导图 */}
         <div className="flex-1 min-h-0">
-          <MindMapViewer markdown={currentMap.content} className="h-full" onContextChange={onContextChange} />
+          <MindMapViewer
+            markdown={currentMap.content}
+            nodeData={parseNodeData(currentMap.nodeData)}
+            className="h-full"
+            onContextChange={onContextChange}
+          />
         </div>
         {confirmDialog}
       </div>

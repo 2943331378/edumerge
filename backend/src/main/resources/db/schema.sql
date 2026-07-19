@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS documents (
     vector_count INT COMMENT '向量数量',
     page_count INT COMMENT '文档页数/幻灯片数/工作表数',
     subject_type VARCHAR(20) DEFAULT 'GENERAL' COMMENT '学科类型: ALGORITHM/MATH/PROGRAMMING/SCIENCE/THEORY/MEDICAL/HUMANITIES/GENERAL',
+    archived TINYINT DEFAULT 0 COMMENT '归档标记: 0=活跃, 1=已归档',
     deleted TINYINT DEFAULT 0 COMMENT '逻辑删除',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -162,6 +163,7 @@ CREATE TABLE IF NOT EXISTS mind_maps (
     doc_id BIGINT NOT NULL COMMENT '关联文档ID',
     deck_id BIGINT NOT NULL COMMENT '关联卡片组ID',
     content TEXT NOT NULL COMMENT 'Markdown格式的树状思维导图',
+    node_data JSON DEFAULT NULL COMMENT '增强节点数据 [{heading, technique, code, mistake, examRef}]',
     deleted TINYINT DEFAULT 0 COMMENT '逻辑删除',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -402,6 +404,58 @@ ALTER TABLE flashcards ADD COLUMN is_important TINYINT DEFAULT 0 COMMENT '是否
 -- 默认管理员账号: admin / admin123
 INSERT IGNORE INTO users (username, email, password, display_name, status)
 VALUES ('admin', 'admin@edumerge.com', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', '管理员', 1);
+
+-- ===== 增量变更：quizzes 表新增 concept_id 列 =====
+ALTER TABLE quizzes ADD COLUMN concept_id BIGINT DEFAULT NULL COMMENT '关联知识概念ID (用于Agent诊断)';
+ALTER TABLE quizzes ADD INDEX idx_concept_id (concept_id);
+
+-- ===== Agent 概念掌握度表 =====
+CREATE TABLE IF NOT EXISTS concept_mastery (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '记录ID',
+    user_id BIGINT NOT NULL COMMENT '用户ID',
+    concept_id BIGINT NOT NULL COMMENT '概念ID',
+    total_attempts INT DEFAULT 0 COMMENT '总答题次数',
+    correct_count INT DEFAULT 0 COMMENT '正确次数',
+    mastery_score DECIMAL(4,3) DEFAULT 0.0 COMMENT '掌握度 0.000-1.000',
+    last_attempt_at DATETIME COMMENT '最近答题时间',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_cm_user_concept (user_id, concept_id),
+    INDEX idx_cm_user_score (user_id, mastery_score),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (concept_id) REFERENCES knowledge_concepts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Agent概念掌握度表';
+
+-- ===== 学习者画像表 =====
+CREATE TABLE IF NOT EXISTS learner_profiles (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '记录ID',
+    user_id BIGINT NOT NULL COMMENT '用户ID',
+    daily_study_minutes INT DEFAULT 60 COMMENT '每日学习时间(分钟)',
+    preferred_time VARCHAR(10) DEFAULT 'evening' COMMENT '偏好学习时段: morning/afternoon/evening/night',
+    attention_span_minutes INT DEFAULT 25 COMMENT '注意力时长(分钟)',
+    exam_date DATE COMMENT '考试日期',
+    exam_subject VARCHAR(100) COMMENT '考试科目',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_lp_user_id (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='学习者画像表';
+
+-- ===== Agent 运行状态表（崩溃恢复） =====
+CREATE TABLE IF NOT EXISTS agent_run_state (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '记录ID',
+    user_id BIGINT NOT NULL COMMENT '用户ID',
+    run_id VARCHAR(64) NOT NULL COMMENT '运行UUID',
+    current_step VARCHAR(20) NOT NULL COMMENT '当前步骤: INIT/DIAGNOSE/PLAN/EXECUTE/DONE/ERROR',
+    state_json LONGTEXT COMMENT 'AgentState JSON快照',
+    status VARCHAR(20) DEFAULT 'PROCESSING' COMMENT 'PROCESSING/COMPLETED/ERROR',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_ars_user_id (user_id),
+    INDEX idx_ars_status (status),
+    INDEX idx_ars_updated (updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Agent运行状态表';
 
 -- ===== 用户已掌握错题表 =====
 CREATE TABLE IF NOT EXISTS user_mastered_quizzes (

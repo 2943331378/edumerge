@@ -7,6 +7,7 @@ interface UserInfo {
   username: string;
   email: string;
   displayName: string;
+  role?: string;
 }
 
 interface AuthState {

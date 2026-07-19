@@ -35,6 +35,7 @@ public class Document {
     private Integer pageCount;
     private String subjectType;
     private Long folderId;
+    private Integer archived;
 
     @TableLogic
     private Integer deleted;

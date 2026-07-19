@@ -337,6 +337,12 @@ export function DocumentOutlineView({
           regenerateDocumentOutline(docId)
             .then((data) => {
               if (cancelled) return;
+              if (!data) {
+                // 后端异步大纲生成仍在进行中（generatingLocks 竞态），
+                // 保持 generating 状态，让轮询 effect 在大纲就绪后获取。
+                // 跳过 finally，避免提前关闭生成动画。
+                return;
+              }
               setOutline(data);
               const allIds = data.outline.sections.flatMap(collectIds);
               setSelected(new Set(allIds));
@@ -344,9 +350,10 @@ export function DocumentOutlineView({
                 .filter((s) => (s.children ?? []).length > 0)
                 .map((s) => s.id);
               setExpanded(new Set(expandable));
+              generatingRef.current = false;
+              if (!cancelled) setGenerating(false);
             })
-            .catch(() => {})
-            .finally(() => {
+            .catch(() => {
               generatingRef.current = false;
               if (!cancelled) setGenerating(false);
             });
@@ -366,6 +373,8 @@ export function DocumentOutlineView({
       getDocumentOutline(docId)
         .then((data) => {
           setOutline(data);
+          generatingRef.current = false;
+          setGenerating(false);
           const allIds = data.outline.sections.flatMap(collectIds);
           setSelected(new Set(allIds));
           const expandable = data.outline.sections
@@ -481,6 +490,10 @@ export function DocumentOutlineView({
     setGenerating(true);
     try {
       const data = await regenerateDocumentOutline(docId);
+      if (!data) {
+        // 后端异步大纲生成竞态，保持 generating 状态让轮询获取
+        return;
+      }
       setOutline(data);
       const allIds = data.outline.sections.flatMap(collectIds);
       setSelected(new Set(allIds));

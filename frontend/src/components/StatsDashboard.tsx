@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { RecapCard } from "@/components/RecapCard";
 import {
   getLearnerDashboard,
   type LearnerDashboardResponse,
@@ -212,6 +213,9 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+
+      {/* === 每日复习回顾卡片 === */}
+      <RecapCard />
 
       {/* === 今日目标进度环 + 待办 === */}
       <section>

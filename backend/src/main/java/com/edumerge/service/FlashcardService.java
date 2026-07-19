@@ -29,18 +29,21 @@ public class FlashcardService {
     private final AiFlashcardGenerator aiFlashcardGenerator;
     private final SessionService sessionService;
     private final DocumentService documentService;
+    private final StatsService statsService;
 
     @Autowired
     public FlashcardService(FlashcardMapper flashcardMapper,
                             FlashcardReviewLogMapper reviewLogMapper,
                             AiFlashcardGenerator aiFlashcardGenerator,
                             SessionService sessionService,
-                            DocumentService documentService) {
+                            DocumentService documentService,
+                            StatsService statsService) {
         this.flashcardMapper = flashcardMapper;
         this.reviewLogMapper = reviewLogMapper;
         this.aiFlashcardGenerator = aiFlashcardGenerator;
         this.sessionService = sessionService;
         this.documentService = documentService;
+        this.statsService = statsService;
     }
 
     // ═══════ CRUD ═══════
@@ -243,6 +246,7 @@ public class FlashcardService {
                 .nextReviewAt(nextReview)
                 .build();
         reviewLogMapper.insert(reviewLog);
+        statsService.clearRecapCache(userId);
 
         log.info("SM-2 复习完成: cardId={}, quality={}, newEF={}, newInterval={}天, nextReview={}",
                 cardId, quality, String.format("%.2f", newEF), newInterval, nextReview);
@@ -256,6 +260,10 @@ public class FlashcardService {
      */
     @Transactional(readOnly = true)
     public List<Flashcard> listDueCards(Long docId) {
+        // 跳过已归档文档的到期卡片
+        Document doc = documentService.getById(docId);
+        if (doc != null && doc.getArchived() != null && doc.getArchived() == 1) return List.of();
+
         LocalDateTime now = LocalDateTime.now();
         return flashcardMapper.selectList(
                 new LambdaQueryWrapper<Flashcard>()

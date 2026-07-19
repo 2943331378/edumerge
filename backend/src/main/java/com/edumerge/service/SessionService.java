@@ -145,6 +145,7 @@ public class SessionService {
             item.put("vectorCount", doc != null ? doc.getVectorCount() : null);
             item.put("pageCount", doc != null ? doc.getPageCount() : null);
             item.put("folderId", doc != null ? doc.getFolderId() : null);
+            item.put("archived", doc != null ? doc.getArchived() : null);
             item.put("createdAt", s.getCreatedAt());
             result.add(item);
         }

@@ -6,15 +6,17 @@ import type { INode, IPureNode } from "markmap-common";
 import { Button } from "@/components/ui/button";
 import { Maximize2, Loader2, Printer, UnfoldVertical, FoldVertical, Image } from "lucide-react";
 import { toast } from "sonner";
+import { MindMapNodePanel, type NodeDataItem } from "./MindMapNodePanel";
 
 interface MindMapViewerProps {
   markdown: string;
+  nodeData?: NodeDataItem[] | null;
   className?: string;
   onContextChange?: (hint: string) => void;
 }
 
 /** markmap 思维导图渲染器: 支持 zoom/pan/折叠/导出 */
-export function MindMapViewer({ markdown, className = "", onContextChange }: MindMapViewerProps) {
+export function MindMapViewer({ markdown, nodeData, className = "", onContextChange }: MindMapViewerProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const mmRef = useRef<any>(null);
@@ -22,6 +24,9 @@ export function MindMapViewer({ markdown, className = "", onContextChange }: Min
   const [ready, setReady] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [svgSize, setSvgSize] = useState({ w: 1200, h: 800 });
+  const [selectedNode, setSelectedNode] = useState<NodeDataItem | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [nodeEnhanceVersion, setNodeEnhanceVersion] = useState(0);
 
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
@@ -145,6 +150,93 @@ export function MindMapViewer({ markdown, className = "", onContextChange }: Min
     svg.setAttribute("viewBox", `0 0 ${svgSize.w} ${svgSize.h}`);
   }, [svgSize]);
 
+  // 增强节点标记：在 nodeData 匹配的节点上添加圆点指示器（不绑定点击事件，由委托处理）
+  useEffect(() => {
+    if (!ready || !nodeData || nodeData.length === 0 || !rootRef.current) return;
+
+    const svg = svgRef.current;
+    if (!svg) return;
+
+    const nodeMap = new Map<string, NodeDataItem>();
+    for (const item of nodeData) {
+      if (item.heading) {
+        nodeMap.set(normalizeHeading(item.heading), item);
+      }
+    }
+
+    function walkTree(node: IPureNode) {
+      const key = normalizeHeading(node.content ?? "");
+      const match = nodeMap.get(key);
+
+      if (match && (node as any).data?.id != null) {
+        const dataId = (node as any).data.id;
+        const nodeGroup = svg!.querySelector(`[data-id="${dataId}"]`) as SVGElement | null;
+        if (nodeGroup) {
+          const circle = nodeGroup.querySelector("circle");
+          if (circle) {
+            const cx = parseFloat(circle.getAttribute("cx") ?? "0");
+            const cy = parseFloat(circle.getAttribute("cy") ?? "0");
+            const r = parseFloat(circle.getAttribute("r") ?? "4");
+            const indicator = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+            indicator.setAttribute("cx", String(cx + r + 3));
+            indicator.setAttribute("cy", String(cy - r - 3));
+            indicator.setAttribute("r", "3");
+            indicator.setAttribute("fill", "#f59e0b");
+            indicator.setAttribute("stroke", "white");
+            indicator.setAttribute("stroke-width", "1");
+            indicator.setAttribute("data-enhanced", "true");
+            indicator.style.cursor = "pointer";
+            nodeGroup.appendChild(indicator);
+          }
+
+          nodeGroup.setAttribute("data-enhanced-node", match.heading ?? "");
+          (nodeGroup as SVGElement).style.cursor = "pointer";
+        }
+      }
+
+      if ((node as any).children) {
+        for (const child of (node as any).children) {
+          walkTree(child);
+        }
+      }
+    }
+
+    walkTree(rootRef.current);
+
+    return () => {
+      svg.querySelectorAll("[data-enhanced]").forEach((el) => el.remove());
+      svg.querySelectorAll("[data-enhanced-node]").forEach((el) => el.removeAttribute("data-enhanced-node"));
+    };
+  }, [ready, nodeData, nodeEnhanceVersion]);
+
+  // 委托点击处理：单击增强节点 → 打开详情面板（单次注册 SVG 级别，无泄漏）
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || !ready || !nodeData || nodeData.length === 0) return;
+
+    const nodeMap = new Map<string, NodeDataItem>();
+    for (const item of nodeData) {
+      if (item.heading) nodeMap.set(normalizeHeading(item.heading), item);
+    }
+
+    const handleClick = (e: Event) => {
+      const target = e.target as Element;
+      const nodeGroup = target.closest("[data-enhanced-node]") as SVGElement | null;
+      if (!nodeGroup) return;
+      const heading = nodeGroup.getAttribute("data-enhanced-node");
+      if (!heading) return;
+      const match = nodeMap.get(normalizeHeading(heading));
+      if (match) {
+        e.stopPropagation();
+        setSelectedNode(match);
+        setPanelOpen(true);
+      }
+    };
+
+    svg.addEventListener("click", handleClick);
+    return () => svg.removeEventListener("click", handleClick);
+  }, [ready, nodeData]);
+
   // 主题切换时重新应用节点颜色
   useEffect(() => {
     if (!mmRef.current || !rootRef.current || !ready) return;
@@ -206,14 +298,14 @@ export function MindMapViewer({ markdown, className = "", onContextChange }: Min
     if (!mmRef.current || !rootRef.current) return;
     mmRef.current.setData(rootRef.current, { ...mmOptions(), initialExpandLevel: 1, autoFit: false });
     setCollapsed(true);
-    setTimeout(() => mmRef.current?.fit(), 100);
+    setTimeout(() => { mmRef.current?.fit(); setNodeEnhanceVersion(v => v + 1); }, 100);
   }, [mmOptions]);
 
   const handleExpand = useCallback(() => {
     if (!mmRef.current || !rootRef.current) return;
     mmRef.current.setData(rootRef.current, { ...mmOptions(), initialExpandLevel: -1, autoFit: false });
     setCollapsed(false);
-    setTimeout(() => mmRef.current?.fit(), 100);
+    setTimeout(() => { mmRef.current?.fit(); setNodeEnhanceVersion(v => v + 1); }, 100);
   }, [mmOptions]);
 
   // ═══════ 导出 PNG ═══════
@@ -266,7 +358,7 @@ export function MindMapViewer({ markdown, className = "", onContextChange }: Min
     } catch {
       toast.error("PNG 导出失败");
     }
-  }, [svgSize]);
+  }, [svgSize, isDark]);
 
   // ═══════ 打印 / 导出 PDF ═══════
   const handlePrint = useCallback(() => {
@@ -323,6 +415,18 @@ export function MindMapViewer({ markdown, className = "", onContextChange }: Min
         height={svgSize.h}
         style={{ display: "block" }}
       />
+
+      {/* 增强节点详情面板 */}
+      <MindMapNodePanel
+        node={selectedNode}
+        open={panelOpen}
+        onClose={() => setPanelOpen(false)}
+      />
     </div>
   );
+}
+
+/** 规范化 heading 文本用于匹配：trim + 去首尾标点 + 转小写 */
+function normalizeHeading(text: string): string {
+  return text.trim().replace(/^[，。、；：""''！？（）【】《》\s,.;:'"!?()]+|[，。、；：""''！？（）【】《》\s,.;:'"!?()]+$/g, "").toLowerCase();
 }

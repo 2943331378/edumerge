@@ -46,6 +46,15 @@ npm run build     # 生产构建
 - `app/dashboard/page.tsx` — 个人中心全屏页面（移动端使用，含返回导航和操作回调）
 - `hooks/useGlobalKeyboard.ts` — 全局键盘快捷键 Hook（1-6 步骤跳转、Ctrl+/ 对话、Ctrl+Shift+D 暗黑）
 
+管理端组件（`app/admin/` 路由，需 ADMIN 角色）：
+- `admin/layout.tsx` — 管理端外层布局（240px 侧边栏 + 56px Topbar + 角色校验 + 暗黑切换）
+- `admin/page.tsx` — 仪表盘（4 列指标卡 + 用户表 + 活动时间线）
+- `admin/users/page.tsx` — 用户管理（全表 + 搜索 + 角色/状态切换 + 详情弹窗 + CSV 导出）
+- `admin/documents/page.tsx` — 文档管理（完整文档列表 + 搜索 + 状态标签）
+- `admin/system/page.tsx` — 系统监控（6 服务状态 + 数据资产 + AI 用量表 + 存储用量）
+- `components/admin/StatCard.tsx` — 指标卡（28px 数值 + 趋势图标 + tabular-nums）
+- `components/admin/StatusBadge.tsx` — 状态标签（6 色变体）
+
 ### 代码规范
 
 - **禁止行内全限定名**：所有类必须在文件顶部 `import` 后使用短名。禁止 `new com.foo.Bar()`、`com.foo.Bar method()` 等行内全限定写法。唯一例外是 `package` 声明行。
@@ -80,13 +89,17 @@ npm run build     # 生产构建
 ### 后端分层
 
 ```
-controller/          → REST 端点（Result<T> 统一响应）— 14 个控制器
+controller/          → REST 端点（Result<T> 统一响应）— 15 个控制器（含 AdminController 管理端）
   service/           → 业务逻辑（RagChatService: RAG 流程, FlowNoteService: 持续学习日志）
   ai/                → AI 生成器（AiRagService, AiFlashcardGenerator, AiQuizGenerator,
                        AiMindMapGenerator, AiNoteGenerator, AiFlowNoteGenerator,
                        AiKnowledgeGraphGenerator — 均继承 AiGeneratorBase）
   security/          → JWT 认证（JwtUtils, JwtAuthFilter, SecurityUtils, AuthUser）
   mq/
+    producer/        → RabbitMQ 消息发送（EmbeddingProducer）
+    listener/        → @RabbitListener 消费者（DocumentListener: 异步 PDF 向量化）
+    message/         → RabbitMQ 传输的 DTO
+  admin/             → AdminController — 管理端 REST API（用户管理、文档列表、活动时间线、AI 用量、存储监控）
     producer/        → RabbitMQ 消息发送（EmbeddingProducer）
     listener/        → @RabbitListener 消费者（DocumentListener: 异步 PDF 向量化）
     message/         → RabbitMQ 传输的 DTO
@@ -158,6 +171,16 @@ controller/          → REST 端点（Result<T> 统一响应）— 14 个控制
 | GET | /knowledge-graph/concepts/{id} | 概念详情 |
 | GET | /knowledge-graph/concepts/{id}/documents | 概念在各文档的来源片段 |
 | GET | /health/ping | 健康检查 |
+| **管理端** | | |
+| GET | /admin/users | 全量用户列表（文档数 + 14 天活动 + 活跃度分档） |
+| GET | /admin/users/{id}/detail | 用户详情（文档列表 + 30 天测验/闪卡/对话） |
+| GET | /admin/users/export | 导出用户 CSV（UTF-8 BOM） |
+| PUT | /admin/users/{id}/role | 修改用户角色（ADMIN/USER） |
+| PUT | /admin/users/{id}/status | 启用/禁用用户 |
+| GET | /admin/documents | 全量文档列表（含所属用户） |
+| GET | /admin/activity | 全局最近 14 天活动时间线 |
+| GET | /admin/ai-usage | 各用户 AI 生成统计（闪卡/测验/导图/笔记/对话） |
+| GET | /admin/storage | 存储用量（上传目录 + 磁盘 + 按用户分布） |
 
 ### RAG 流程 (RagChatService.chat)
 
@@ -194,6 +217,66 @@ POST /api/documents/upload → 保存文件 → EmbeddingProducer.sendEmbeddingT
 ### 模型配置
 
 `MilvusVectorStoreConfig` 中：Chat → DeepSeek（`deepseek-chat`，api.deepseek.com/v1）。Embedding → DashScope（`text-embedding-v3`，dashscope.aliyuncs.com/compatible-mode/v1）。内容生成 → Qwen（`qwen3.7-plus`，DashScope OpenAI 兼容 API，`maxTokens=4096`，`topP=0.85`）。两者均使用 `OpenAiChatModel`/`OpenAiEmbeddingModel` builder 配合自定义 base URL。Embedding 的 API Key 和 Base URL 独立配置（DeepSeek 不支持 embedding）。LangChain4j 版本 1.12.1。注意：DashScope 的 `enable_search` 是原生 SDK 参数，不支持 OpenAI 兼容端点。
+
+### 管理员端架构
+
+管理员端 (`/admin/*`) 是嵌入在现有 Next.js 前端中的独立子系统，面向平台超级管理员。
+
+#### JWT 角色鉴权链路
+
+```
+User.role (USER/ADMIN) → JWT role claim → JwtAuthFilter 提取
+  → SimpleGrantedAuthority("ROLE_"+role) → SecurityConfig.hasRole("ADMIN")
+  → 前端 middleware 解码 JWT payload 双重校验
+```
+
+- `User.java` / `users` 表新增 `role` 字段（`VARCHAR(20)`，默认 `USER`）
+- `migration_002.sql`：添加字段 + 将 tongtong (ID=9) 设为 `ADMIN`
+- `AuthUser.java`：新增 `role` + `isAdmin()` 方法
+- `JwtUtils.java`：`generateToken()` 签名新增 `role` 参数，存入 JWT claim
+- `JwtAuthFilter.java`：从 JWT 提取 role，创建 `SimpleGrantedAuthority("ROLE_" + role)`
+- `SecurityConfig.java`：`.requestMatchers("/admin/**").hasRole("ADMIN")`
+- `AuthController.buildLoginResponse()`：传入 user.getRole() 生成含角色信息的 token
+- `SecurityUtils.java`：新增 `getCurrentUserRole()` / `isAdmin()` 静态方法
+- `frontend/middleware.ts`：对 `/admin` 路由解码 JWT payload，`role !== "ADMIN"` 则重定向首页
+
+#### AdminController API
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | /admin/users | 全量用户列表（含文档数、14 天测验/闪卡活跃、activityLevel 分组） |
+| GET | /admin/users/{id}/detail | 用户详情（文档列表 + 30 天测验/闪卡/对话统计） |
+| GET | /admin/users/export | CSV 导出（UTF-8 BOM，Excel 兼容） |
+| PUT | /admin/users/{id}/role | 修改用户角色（ADMIN/USER） |
+| PUT | /admin/users/{id}/status | 启用/禁用用户（1/0） |
+| GET | /admin/documents | 全量文档列表（含所属用户、类型、大小、状态） |
+| GET | /admin/activity | 全局最近 14 天活动时间线（上传/测验/闪卡/对话） |
+| GET | /admin/ai-usage | 各用户 AI 生成统计（闪卡/测验/导图/笔记/对话，按用户聚合） |
+| GET | /admin/storage | 存储用量（上传目录大小 + 磁盘概况 + 按用户分布） |
+
+`AdminController` 直接注入各 Mapper 执行批量查询，无独立 Service 层（查询简单，不引入额外抽象）。所有端点受 `SecurityConfig.hasRole("ADMIN")` 保护。
+
+#### 前端路由与组件
+
+```
+src/app/admin/
+  layout.tsx                240px 侧边栏 + 56px Topbar 布局，含角色校验
+  page.tsx                  仪表盘（指标卡 + 用户表 + 活动时间线）
+  users/page.tsx            用户管理（表格 + 搜索 + 角色/状态切换 + 详情弹窗 + CSV 导出）
+  documents/page.tsx        文档管理（完整文档列表 + 搜索 + 状态标签）
+  system/page.tsx           系统监控（6 服务状态 + 数据资产 + AI 用量表 + 存储用量）
+
+src/components/admin/
+  StatCard.tsx              指标卡（28px 数值 + 趋势图标 + tabular-nums 对齐）
+  StatusBadge.tsx           状态标签（6 色变体: green/yellow/red/slate/brand + 自定义）
+```
+
+#### 管理员端设计原则
+
+- **继承品牌，去除装饰**：同赤陶色 + 米白暖调，但无背景光晕、无 Playfair Display 衬线字体、无玻璃拟态侧边栏
+- **数据密度优先**：`font-variant-numeric: tabular-nums` 对齐数字，全宽表格，4 列指标卡
+- **移动端不优先**：管理员端预期桌面使用，移动端仅基础适配
+- 详见 [DESIGN-ADMIN.md](DESIGN-ADMIN.md)
 
 ## 已知陷阱
 
@@ -298,3 +381,11 @@ Key routing rules:
 - Save progress → invoke /context-save
 - Resume context → invoke /context-restore
 - Author a backlog-ready spec/issue → invoke /spec
+
+## Design System
+
+Always read [DESIGN.md](DESIGN.md) before making any visual or UI decisions for the learner-facing interface.
+For the admin panel (`/admin/*`), read [DESIGN-ADMIN.md](DESIGN-ADMIN.md).
+All font choices, colors, spacing, and aesthetic direction are defined there.
+Do not deviate without explicit user approval.
+In QA mode, flag any code that doesn't match DESIGN.md or DESIGN-ADMIN.md.

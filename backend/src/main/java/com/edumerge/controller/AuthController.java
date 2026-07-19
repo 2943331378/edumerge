@@ -74,9 +74,10 @@ public class AuthController {
     }
 
     private LoginResponse buildLoginResponse(User user) {
+        String role = user.getRole() != null ? user.getRole() : "USER";
         return LoginResponse.builder()
-                .token(jwtUtils.generateToken(user.getId(), user.getUsername()))
-                .refreshToken(jwtUtils.generateRefreshToken(user.getId(), user.getUsername()))
+                .token(jwtUtils.generateToken(user.getId(), user.getUsername(), role))
+                .refreshToken(jwtUtils.generateRefreshToken(user.getId(), user.getUsername(), role))
                 .tokenType("Bearer")
                 .expiresIn(jwtUtils.getExpirationMs() / 1000)
                 .user(toResponse(user))
@@ -100,6 +101,7 @@ public class AuthController {
                 .email(user.getEmail())
                 .displayName(user.getDisplayName())
                 .status(user.getStatus())
+                .role(user.getRole() != null ? user.getRole() : "USER")
                 .createdAt(user.getCreatedAt())
                 .updatedAt(user.getUpdatedAt())
                 .build();

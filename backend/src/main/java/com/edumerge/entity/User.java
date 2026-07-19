@@ -54,6 +54,11 @@ public class User {
     private Integer status;
 
     /**
+     * 角色：USER / ADMIN
+     */
+    private String role;
+
+    /**
      * 逻辑删除标记（0=未删除，1=已删除）
      */
     @TableLogic

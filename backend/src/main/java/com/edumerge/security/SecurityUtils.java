@@ -26,4 +26,20 @@ public final class SecurityUtils {
         }
         throw new AuthenticationCredentialsNotFoundException("用户未认证，无法获取当前用户名");
     }
+
+    public static String getCurrentUserRole() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof AuthUser authUser) {
+            return authUser.getRole();
+        }
+        throw new AuthenticationCredentialsNotFoundException("用户未认证，无法获取当前用户角色");
+    }
+
+    public static boolean isAdmin() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof AuthUser authUser) {
+            return authUser.isAdmin();
+        }
+        return false;
+    }
 }

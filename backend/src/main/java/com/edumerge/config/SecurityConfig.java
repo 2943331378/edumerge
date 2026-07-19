@@ -29,7 +29,7 @@ import java.util.Map;
 public class SecurityConfig {
 
     private static final String DEFAULT_CORS_ORIGINS =
-            "http://localhost:3000,https://*.vercel.app,https://edumerge.cn,https://study.work-tong.cn";
+            "http://localhost:3000,https://*.vercel.app,https://edumerge.cn,https://study.work-tong.cn,https://work-tong.cn,https://www.work-tong.cn";
 
     private final JwtAuthFilter jwtAuthFilter;
     private final ObjectMapper objectMapper;
@@ -85,6 +85,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/auth/**", "/health/**", "/error", "/actuator/health", "/actuator/prometheus").permitAll()
+                .requestMatchers("/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()
             )
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);

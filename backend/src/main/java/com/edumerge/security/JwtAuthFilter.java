@@ -11,8 +11,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+
 import java.io.IOException;
 import java.util.Collections;
+import java.util.List;
 
 @Slf4j
 @Component
@@ -36,9 +39,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (token != null && jwtUtils.validateToken(token)) {
             Long userId = jwtUtils.getUserId(token);
             String username = jwtUtils.parseToken(token).get("username", String.class);
-            AuthUser authUser = new AuthUser(userId, username);
+            String role = jwtUtils.parseToken(token).get("role", String.class);
+            if (role == null || role.isBlank()) role = "USER";
+            AuthUser authUser = new AuthUser(userId, username, role);
+            List<SimpleGrantedAuthority> authorities = List.of(
+                    new SimpleGrantedAuthority("ROLE_" + role));
             UsernamePasswordAuthenticationToken authentication =
-                    new UsernamePasswordAuthenticationToken(authUser, null, Collections.emptyList());
+                    new UsernamePasswordAuthenticationToken(authUser, null, authorities);
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
         filterChain.doFilter(request, response);

@@ -122,3 +122,14 @@ border-r border-border             /* subtle edge */
 - Document actions: always visible (no hover)
 - Touch targets: 44px minimum
 - Bottom sheet: `max-h-[60vh]`, `rounded-t-2xl`
+
+---
+
+## 管理端设计延伸
+
+管理员端 (`/admin/*`) 使用独立的设计系统，详见 **[DESIGN-ADMIN.md](DESIGN-ADMIN.md)**。
+
+核心差异：
+- 去除背景光晕、Playfair Display 品牌字体、玻璃拟态侧边栏
+- 改用 240px 简洁导航 + 全宽数据表格 + 多列指标卡
+- 同品牌色（赤陶 + 米白暖调），但视觉更克制严肃

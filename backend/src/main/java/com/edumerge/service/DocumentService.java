@@ -101,11 +101,18 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public List<Document> listByUserId(Long userId) {
-        return documentMapper.selectList(
-                new LambdaQueryWrapper<Document>()
-                        .eq(Document::getUserId, userId)
-                        .eq(Document::getStatus, "COMPLETED")
-                        .orderByDesc(Document::getCreatedAt));
+        return listByUserId(userId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Document> listByUserId(Long userId, boolean includeArchived) {
+        LambdaQueryWrapper<Document> wrapper = new LambdaQueryWrapper<Document>()
+                .eq(Document::getUserId, userId)
+                .eq(Document::getStatus, "COMPLETED");
+        if (!includeArchived) {
+            wrapper.and(w -> w.isNull(Document::getArchived).or().eq(Document::getArchived, 0));
+        }
+        return documentMapper.selectList(wrapper.orderByDesc(Document::getCreatedAt));
     }
 
     @Transactional(readOnly = true)
@@ -182,6 +189,19 @@ public class DocumentService {
                         .eq(Session::getDocId, id)
                         .set(Session::getTitle, title));
         log.info("文档已重命名: id={}, newTitle={}", id, title);
+    }
+
+    @Transactional
+    public boolean toggleArchive(Long id) {
+        Document doc = documentMapper.selectById(id);
+        if (doc == null) throw new IllegalArgumentException("文档不存在: " + id);
+        boolean newState = doc.getArchived() == null || doc.getArchived() == 0;
+        Document update = new Document();
+        update.setId(id);
+        update.setArchived(newState ? 1 : 0);
+        documentMapper.updateById(update);
+        log.info("文档归档状态已更新: id={}, archived={}", id, newState);
+        return newState;
     }
 
     @Transactional

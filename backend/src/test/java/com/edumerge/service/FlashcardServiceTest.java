@@ -45,7 +45,7 @@ class FlashcardServiceTest {
     @BeforeEach
     void setUp() {
         // 设置 SecurityContext 以便 SecurityUtils.getCurrentUserId() 返回 1L
-        var authUser = new com.edumerge.security.AuthUser(1L, "testuser");
+        var authUser = new com.edumerge.security.AuthUser(1L, "testuser", "USER");
         var auth = new UsernamePasswordAuthenticationToken(authUser, null, Collections.emptyList());
         SecurityContextHolder.getContext().setAuthentication(auth);
 

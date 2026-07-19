@@ -21,6 +21,7 @@ import { listDecks, listQuizzesByDeck, generateQuizzes as generateApi, deleteDec
 import { ErrorBookView } from "@/components/ErrorBookView";
 import { saveProgress, loadProgress, clearProgress, quizProgressKey } from "@/lib/progressStorage";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { getStoredToken } from "@/lib/auth-context";
 
 interface Props {
   docId: number | null;
@@ -371,7 +372,16 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
           correctCount,
           scorePercent: Math.round((correctCount / quizzes.length) * 100),
           answerDetails: JSON.stringify(newAnswers),
-        }).then(() => reloadDecks()).catch(() => { toast.error("保存答题记录失败"); });
+        }).then(() => {
+          reloadDecks();
+          // 自动触发 Agent 诊断
+          const token = getStoredToken();
+          fetch('/api/agent/plan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+            body: JSON.stringify({ trigger: 'quiz_completed' }),
+          }).catch(() => { /* silent */ });
+        }).catch(() => { toast.error("保存答题记录失败"); });
       }
     }
   };

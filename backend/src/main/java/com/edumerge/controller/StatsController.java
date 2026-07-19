@@ -4,6 +4,7 @@ import com.edumerge.common.result.Result;
 import com.edumerge.dto.EvalMetricsRequest;
 import com.edumerge.dto.LearnerDashboardResponse;
 import com.edumerge.dto.LearningStatsResponse;
+import com.edumerge.dto.RecapResponse;
 import com.edumerge.dto.StatsResponse;
 import com.edumerge.service.LearnerDashboardService;
 import com.edumerge.service.StatsService;
@@ -85,6 +86,16 @@ public class StatsController {
      * 实现"评测-看板-报告"全链路数据闭环，确保看板展示的
      * 是实时、可验证的 AI 质量指标。
      */
+    /**
+     * GET /api/stats/recap — 每日复习回顾
+     * 聚合最近 7 天测验+闪卡复习数据，LLM 生成自然语言小结
+     */
+    @GetMapping("/recap")
+    public Result<RecapResponse> recap() {
+        RecapResponse resp = statsService.calculateRecap();
+        return Result.success(resp);
+    }
+
     @PostMapping("/eval")
     public Result<String> updateEvalMetrics(@RequestBody EvalMetricsRequest body) {
         log.info("[数据看板] 接收评测指标推送: hitRate={}, faithfulness={}, correctness={}",

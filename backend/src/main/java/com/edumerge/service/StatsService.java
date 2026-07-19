@@ -1,13 +1,21 @@
 package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.edumerge.ai.AiGeneratorBase;
+import com.edumerge.config.RedisConfig;
 import com.edumerge.dto.LearningStatsResponse;
+import com.edumerge.dto.RecapResponse;
 import com.edumerge.dto.StatsResponse;
 import com.edumerge.entity.*;
 import com.edumerge.mapper.*;
 import com.edumerge.security.SecurityUtils;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.chat.ChatModel;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +28,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
@@ -47,7 +56,11 @@ public class StatsService {
     private final ChatHistoryMapper chatHistoryMapper;
     private final FlashcardReviewLogMapper flashcardReviewLogMapper;
     private final QuizAttemptMapper quizAttemptMapper;
+    private final ConceptDocumentMapper conceptDocumentMapper;
+    private final KnowledgeConceptMapper knowledgeConceptMapper;
     private final ObjectMapper objectMapper;
+    private final ChatModel contentChatModel;
+    private final RedisConfig.RedisCache redisCache;
 
     /**
      * 评测指标内存存储 — 由 evaluate_rag.py 推送, 重启后清空
@@ -66,7 +79,11 @@ public class StatsService {
                         ChatHistoryMapper chatHistoryMapper,
                         FlashcardReviewLogMapper flashcardReviewLogMapper,
                         QuizAttemptMapper quizAttemptMapper,
-                        ObjectMapper objectMapper) {
+                        ConceptDocumentMapper conceptDocumentMapper,
+                        KnowledgeConceptMapper knowledgeConceptMapper,
+                        ObjectMapper objectMapper,
+                        @Qualifier("contentChatModel") ChatModel contentChatModel,
+                        RedisConfig.RedisCache redisCache) {
         this.documentMapper = documentMapper;
         this.documentChunkMapper = documentChunkMapper;
         this.cardDeckMapper = cardDeckMapper;
@@ -77,7 +94,11 @@ public class StatsService {
         this.chatHistoryMapper = chatHistoryMapper;
         this.flashcardReviewLogMapper = flashcardReviewLogMapper;
         this.quizAttemptMapper = quizAttemptMapper;
+        this.conceptDocumentMapper = conceptDocumentMapper;
+        this.knowledgeConceptMapper = knowledgeConceptMapper;
         this.objectMapper = objectMapper;
+        this.contentChatModel = contentChatModel;
+        this.redisCache = redisCache;
     }
 
     // calculateLearnerDashboard() 已拆分至 LearnerDashboardService
@@ -439,5 +460,253 @@ public class StatsService {
                 .weekly(weekly)
                 .allTime(allTime)
                 .build();
+    }
+
+    // ═══════ 每日复习回顾 ═══════
+
+    /**
+     * 计算用户最近 7 天的复习回顾，含 SQL 聚合统计 + LLM 自然语言小结。
+     * 结果缓存至 Redis (TTL 1h)，每次 quiz_attempt/flashcard_review_log 写入时清除。
+     */
+    @Transactional(readOnly = true)
+    public RecapResponse calculateRecap() {
+        Long userId = SecurityUtils.getCurrentUserId();
+        String cacheKey = "recap:" + userId;
+        LocalDateTime weekAgo = LocalDateTime.now().minusDays(7);
+
+        // 尝试从 Redis 缓存读取
+        try {
+            Object cached = redisCache.get(cacheKey);
+            if (cached instanceof RecapResponse) {
+                log.debug("[复习回顾] 缓存命中: userId={}", userId);
+                return (RecapResponse) cached;
+            }
+        } catch (Exception e) {
+            log.debug("[复习回顾] Redis 缓存读取失败，重新生成: userId={}", userId);
+        }
+
+        // 1. 聚合测验统计数据
+        List<QuizAttempt> weekAttempts = quizAttemptMapper.selectList(
+                new LambdaQueryWrapper<QuizAttempt>()
+                        .eq(QuizAttempt::getUserId, userId)
+                        .ge(QuizAttempt::getCreatedAt, weekAgo));
+
+        int totalQuizzes = 0, correctQuizzes = 0;
+        // 收集错题 quizId，用于追踪薄弱概念
+        List<Long> wrongQuizIds = new ArrayList<>();
+        for (QuizAttempt a : weekAttempts) {
+            if (a.getTotalQuestions() != null) totalQuizzes += a.getTotalQuestions();
+            if (a.getCorrectCount() != null) correctQuizzes += a.getCorrectCount();
+            if (a.getAnswerDetails() != null && !a.getAnswerDetails().isBlank()) {
+                try {
+                    List<Map<String, Object>> details = objectMapper.readValue(
+                            a.getAnswerDetails(), new TypeReference<List<Map<String, Object>>>() {});
+                    for (Map<String, Object> d : details) {
+                        Boolean correct = d.get("correct") instanceof Boolean
+                                ? (Boolean) d.get("correct") : false;
+                        if (!correct && d.get("quizId") != null) {
+                            long qid = d.get("quizId") instanceof Number
+                                    ? ((Number) d.get("quizId")).longValue() : 0;
+                            if (qid > 0) wrongQuizIds.add(qid);
+                        }
+                    }
+                } catch (Exception e) {
+                    log.warn("[复习回顾] answer_details JSON 解析失败: attemptId={}", a.getId());
+                }
+            }
+        }
+
+        // 2. 聚合闪卡复习统计
+        List<FlashcardReviewLog> weekReviews = flashcardReviewLogMapper.selectList(
+                new LambdaQueryWrapper<FlashcardReviewLog>()
+                        .eq(FlashcardReviewLog::getUserId, userId)
+                        .ge(FlashcardReviewLog::getCreatedAt, weekAgo));
+
+        Map<Integer, Integer> qualityDistribution = new HashMap<>();
+        for (int q = 1; q <= 4; q++) qualityDistribution.put(q, 0);
+        for (FlashcardReviewLog r : weekReviews) {
+            if (r.getQuality() != null) {
+                qualityDistribution.merge(r.getQuality(), 1, Integer::sum);
+            }
+        }
+
+        // 3. 追踪薄弱概念 — quiz → concept_documents → knowledge_concepts（批量查询避免 N+1）
+        // 安全性：wrongQuizIds 来自当前用户的 quizAttempt，下游 quiz/docId 链已隔离用户
+        List<RecapResponse.WeakConcept> weakConcepts = new ArrayList<>();
+        if (!wrongQuizIds.isEmpty()) {
+            List<Quiz> wrongQuizzes = quizMapper.selectBatchIds(
+                    wrongQuizIds.stream().distinct().toList());
+            Set<Long> docIds = wrongQuizzes.stream()
+                    .map(Quiz::getDocId).filter(Objects::nonNull).collect(Collectors.toSet());
+
+            Map<Long, Integer> conceptWrongCount = new HashMap<>();
+            if (!docIds.isEmpty()) {
+                List<ConceptDocument> allCds = conceptDocumentMapper.selectList(
+                        new LambdaQueryWrapper<ConceptDocument>().in(ConceptDocument::getDocId, docIds));
+                Map<Long, List<Long>> docConceptsMap = new HashMap<>();
+                for (ConceptDocument cd : allCds) {
+                    if (cd.getConceptId() != null && cd.getDocId() != null) {
+                        docConceptsMap.computeIfAbsent(cd.getDocId(), k -> new ArrayList<>()).add(cd.getConceptId());
+                    }
+                }
+                for (Quiz quiz : wrongQuizzes) {
+                    if (quiz.getDocId() == null) continue;
+                    List<Long> cids = docConceptsMap.get(quiz.getDocId());
+                    if (cids != null) {
+                        for (Long cid : cids) conceptWrongCount.merge(cid, 1, Integer::sum);
+                    }
+                }
+            }
+
+            if (!conceptWrongCount.isEmpty()) {
+                List<KnowledgeConcept> concepts = knowledgeConceptMapper.selectBatchIds(
+                        new ArrayList<>(conceptWrongCount.keySet()));
+                Map<Long, KnowledgeConcept> conceptMap = concepts.stream()
+                        .collect(Collectors.toMap(KnowledgeConcept::getId, c -> c));
+
+                List<Map.Entry<Long, Integer>> sortedConcepts = conceptWrongCount.entrySet().stream()
+                        .sorted(Map.Entry.<Long, Integer>comparingByValue().reversed())
+                        .limit(3).toList();
+                for (Map.Entry<Long, Integer> entry : sortedConcepts) {
+                    KnowledgeConcept kc = conceptMap.get(entry.getKey());
+                    if (kc == null) continue;
+                    String errorPattern = entry.getValue() >= 3 ? "未掌握" : entry.getValue() >= 2 ? "概念混淆" : "粗心错误";
+                    weakConcepts.add(RecapResponse.WeakConcept.builder()
+                            .conceptId(kc.getId())
+                            .conceptName(kc.getName())
+                            .wrongCount(entry.getValue())
+                            .errorPattern(errorPattern)
+                            .build());
+                }
+            }
+        }
+
+        RecapResponse.RecapStats stats = RecapResponse.RecapStats.builder()
+                .totalQuizzes(totalQuizzes)
+                .correctQuizzes(correctQuizzes)
+                .totalFlashcards(weekReviews.size())
+                .qualityDistribution(qualityDistribution)
+                .weakConcepts(weakConcepts)
+                .build();
+
+        // 4. LLM 生成自然语言小结
+        String recapText = null;
+        String actionSuggestion = null;
+        if (totalQuizzes > 0 || !weekReviews.isEmpty()) {
+            try {
+                String llmResult = generateRecapSummary(stats);
+                String[] parts = llmResult.split("\n---\n", 2);
+                recapText = parts[0].trim();
+                actionSuggestion = parts.length > 1 ? parts[1].trim() : null;
+            } catch (Exception e) {
+                log.warn("[复习回顾] LLM 小结生成失败，降级为纯统计: userId={}, error={}", userId, e.getMessage());
+                if (totalQuizzes > 0) {
+                    recapText = String.format("最近 7 天你做了 %d 道测验题，正确 %d 道，复习了 %d 张卡片。",
+                            totalQuizzes, correctQuizzes, weekReviews.size());
+                    if (!weakConcepts.isEmpty()) {
+                        recapText += String.format("薄弱概念: %s。", weakConcepts.stream()
+                                .map(RecapResponse.WeakConcept::getConceptName).collect(Collectors.joining("、")));
+                    }
+                }
+            }
+        } else {
+            // 无学习记录时生成鼓励文案
+            List<Document> docs = documentMapper.selectList(
+                    new LambdaQueryWrapper<Document>()
+                            .eq(Document::getUserId, userId)
+                            .eq(Document::getStatus, "COMPLETED")
+                            .orderByDesc(Document::getUpdatedAt).last("LIMIT 1"));
+            String docName = docs.isEmpty() ? "一份新文档" : docs.get(0).getTitle();
+            if (docName == null || docName.isBlank()) docName = docs.get(0).getFileName();
+            if (docName == null || docName.isBlank()) docName = "一份新文档";
+            recapText = String.format("昨天还没有学习记录，今天从「%s」开始吧！", docName);
+        }
+
+        RecapResponse response = RecapResponse.builder()
+                .stats(stats)
+                .recapText(recapText)
+                .actionSuggestion(actionSuggestion)
+                .recapDate(LocalDate.now().toString())
+                .build();
+
+        // 5. 缓存至 Redis
+        try {
+            redisCache.set(cacheKey, response, 1, TimeUnit.HOURS);
+        } catch (Exception e) {
+            log.debug("[复习回顾] Redis 缓存写入失败: userId={}", userId);
+        }
+
+        log.info("[复习回顾] 计算完成: userId={}, 测验={}, 正确={}, 卡片={}, 薄弱概念={}",
+                userId, totalQuizzes, correctQuizzes, weekReviews.size(), weakConcepts.size());
+        return response;
+    }
+
+    /** 调用 LLM 生成回顾小结，返回 "小结文本\n---\n行动建议" */
+    private String generateRecapSummary(RecapResponse.RecapStats stats) {
+        String weakConceptsText = stats.getWeakConcepts().isEmpty() ? "无" : stats.getWeakConcepts().stream()
+                .map(wc -> wc.getConceptName() + "（错误" + wc.getWrongCount() + "次，" + errorPatternZh(wc.getErrorPattern()) + "）")
+                .collect(Collectors.joining("、"));
+
+        String qualityText = stats.getQualityDistribution().entrySet().stream()
+                .map(e -> qualityLabel(e.getKey()) + ":" + e.getValue() + "次")
+                .collect(Collectors.joining("，"));
+
+        String systemPrompt = """
+                你是 EduMerge 学习回顾助手。将学习数据转化为自然语言小结。
+                要求：
+                - 简体中文，100-150字
+                - 语气鼓励但克制
+                - 包含：复习内容、错题数量、薄弱概念、一条行动建议
+                - 行动建议必须具体：指向一个概念+一种学习方式
+                - 输出格式：第一段为小结文本，然后 "---"，然后行动建议（纯文本，无 markdown 标记）
+                """;
+
+        String userPrompt = String.format("""
+                最近 7 天学习数据：
+                - 做题总数：%d 道，正确 %d 道
+                - 闪卡复习：%d 张
+                - 自评分布：%s
+                - 薄弱概念：%s
+
+                请生成回顾小结。
+                """,
+                stats.getTotalQuizzes(), stats.getCorrectQuizzes(),
+                stats.getTotalFlashcards(), qualityText, weakConceptsText);
+
+        List<ChatMessage> messages = List.of(
+                SystemMessage.systemMessage(systemPrompt),
+                UserMessage.userMessage(userPrompt));
+
+        return AiGeneratorBase.AI_CIRCUIT_BREAKER.execute(
+                () -> contentChatModel.chat(messages).aiMessage().text());
+    }
+
+    private static String errorPatternZh(String pattern) {
+        return switch (pattern) {
+            case "概念混淆" -> "概念混淆";
+            case "计算错误" -> "计算错误";
+            case "粗心错误" -> "粗心错误";
+            default -> "未掌握";
+        };
+    }
+
+    private static String qualityLabel(int quality) {
+        return switch (quality) {
+            case 1 -> "忘了";
+            case 2 -> "模糊";
+            case 3 -> "记住";
+            case 4 -> "秒答";
+            default -> "其他";
+        };
+    }
+
+    /** 清除用户的回顾缓存（在 quiz_attempt 或 flashcard_review_log 写入后调用） */
+    public void clearRecapCache(Long userId) {
+        try {
+            redisCache.delete("recap:" + userId);
+            log.debug("[复习回顾] 缓存已清除: userId={}", userId);
+        } catch (Exception e) {
+            log.debug("[复习回顾] 缓存清除失败: userId={}", userId);
+        }
     }
 }

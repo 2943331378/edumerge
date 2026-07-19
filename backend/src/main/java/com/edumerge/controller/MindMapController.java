@@ -131,12 +131,13 @@ public class MindMapController {
 
                 if (result.isSuccess()) {
                     CardDeck deck = cardDeckService.create(docId, "MIND_MAP", result.getTitle());
-                    MindMap saved = mindMapService.create(docId, deck.getId(), result.getContent());
+                    MindMap saved = mindMapService.create(docId, deck.getId(), result.getContent(), result.getNodeData());
                     Map<String, Object> meta = new LinkedHashMap<>();
                     meta.put("deckId", deck.getId());
                     meta.put("docId", docId);
                     meta.put("title", result.getTitle());
                     meta.put("content", result.getContent());
+                    if (result.getNodeData() != null) meta.put("nodeData", result.getNodeData());
                     meta.put("createdAt", saved.getCreatedAt() != null ? saved.getCreatedAt().toString() : null);
                     emit(emitter, cancelled, Map.of("done", meta, "progress", 100));
                 } else {

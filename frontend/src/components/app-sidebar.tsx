@@ -35,6 +35,8 @@ import {
   FileUp,
   ArrowUp,
   ArrowDown,
+  Archive,
+  ArchiveRestore,
 } from "lucide-react";
 
 export interface UploadedDoc {
@@ -47,6 +49,7 @@ export interface UploadedDoc {
   fileType?: string | null;
   pageCount?: number | null;
   folderId?: number | null;
+  archived?: number;
 }
 
 export interface FolderInfo {
@@ -72,6 +75,7 @@ interface AppSidebarProps {
   onUpdateFolderColor?: (folderId: number, color: string) => Promise<void>;
   onMoveDocument?: (sessionId: number, folderId: number | null) => Promise<void>;
   onReorderFolders?: (orderedIds: number[]) => Promise<void>;
+  onArchiveDocument?: (sessionId: number) => Promise<void>;
   collapsed: boolean;
   onToggleCollapse: () => void;
   loading?: boolean;
@@ -119,6 +123,7 @@ export function AppSidebar({
   onUpdateFolderColor,
   onMoveDocument,
   onReorderFolders,
+  onArchiveDocument,
   collapsed,
   onToggleCollapse,
   loading = false,
@@ -470,6 +475,7 @@ export function AppSidebar({
             ? "bg-primary/10 dark:bg-primary/15 text-foreground"
             : "text-muted-foreground hover:bg-muted/60 dark:hover:bg-muted/40 active:bg-muted/60 dark:active:bg-muted/40",
           dragDocId === doc.id && "opacity-40",
+          doc.archived === 1 && !isActive && "opacity-50",
         )}
       >
         {onMoveDocument && (
@@ -562,6 +568,23 @@ export function AppSidebar({
             title="重命名"
           >
             <Pencil className="h-3 w-3" />
+          </button>
+        )}
+        {onArchiveDocument && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onArchiveDocument(doc.sessionId);
+            }}
+            className="hidden group-hover:flex max-md:flex shrink-0 min-w-[44px] min-h-[44px] items-center justify-center rounded hover:bg-amber-500/10 text-muted-foreground hover:text-amber-500 transition-all"
+            title={doc.archived === 1 ? "取消归档" : "归档"}
+          >
+            {doc.archived === 1 ? (
+              <ArchiveRestore className="h-3 w-3" />
+            ) : (
+              <Archive className="h-3 w-3" />
+            )}
           </button>
         )}
         <button

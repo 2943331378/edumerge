@@ -32,6 +32,7 @@ public class QuizService {
     private final AiQuizGenerator aiQuizGenerator;
     private final SessionService sessionService;
     private final DocumentService documentService;
+    private final StatsService statsService;
     private final ObjectMapper objectMapper;
 
     @Autowired
@@ -41,6 +42,7 @@ public class QuizService {
                        AiQuizGenerator aiQuizGenerator,
                        SessionService sessionService,
                        DocumentService documentService,
+                       StatsService statsService,
                        ObjectMapper objectMapper) {
         this.quizMapper = quizMapper;
         this.quizAttemptMapper = quizAttemptMapper;
@@ -48,6 +50,7 @@ public class QuizService {
         this.aiQuizGenerator = aiQuizGenerator;
         this.sessionService = sessionService;
         this.documentService = documentService;
+        this.statsService = statsService;
         this.objectMapper = objectMapper;
     }
 
@@ -178,6 +181,7 @@ public class QuizService {
     public QuizAttempt saveAttempt(QuizAttempt attempt) {
         attempt.setUserId(SecurityUtils.getCurrentUserId());
         quizAttemptMapper.insert(attempt);
+        statsService.clearRecapCache(attempt.getUserId());
         log.info("测验记录已保存: id={}, docId={}, score={}%", attempt.getId(), attempt.getDocId(), attempt.getScorePercent());
         return attempt;
     }

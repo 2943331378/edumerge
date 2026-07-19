@@ -32,6 +32,9 @@ public class Quiz {
     /** 关联卡片组 ID */
     private Long deckId;
 
+    /** 关联知识概念 ID (Agent 诊断用) */
+    private Long conceptId;
+
     /** 创建用户 ID */
     private Long userId;
 

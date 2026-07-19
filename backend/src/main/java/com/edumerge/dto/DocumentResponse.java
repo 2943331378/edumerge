@@ -24,6 +24,7 @@ public class DocumentResponse {
     private Integer chunkCount;
     private Integer vectorCount;
     private Long folderId;
+    private Integer archived;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

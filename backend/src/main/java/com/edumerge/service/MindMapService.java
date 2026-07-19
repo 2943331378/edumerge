@@ -74,12 +74,12 @@ public class MindMapService {
     }
 
     @Transactional
-    public MindMap create(Long docId, Long deckId, String content) {
+    public MindMap create(Long docId, Long deckId, String content, String nodeData) {
         MindMap entity = MindMap.builder()
-                .docId(docId).deckId(deckId).content(content).build();
+                .docId(docId).deckId(deckId).content(content).nodeData(nodeData).build();
         mindMapMapper.insert(entity);
-        log.info("思维导图已创建: id={}, docId={}, deckId={}, contentLen={}",
-                entity.getId(), docId, deckId, content.length());
+        log.info("思维导图已创建: id={}, docId={}, deckId={}, contentLen={}, hasNodeData={}",
+                entity.getId(), docId, deckId, content.length(), nodeData != null);
         return entity;
     }
 
@@ -149,14 +149,15 @@ public class MindMapService {
 
         // 持久化 — 创建 deck + mind_map 记录
         CardDeck deck = cardDeckService.create(docId, "MIND_MAP", genResult.getTitle());
-        MindMap saved = create(docId, deck.getId(), genResult.getContent());
-        log.info("思维导图已持久化: docId={}, deckId={}", docId, deck.getId());
+        MindMap saved = create(docId, deck.getId(), genResult.getContent(), genResult.getNodeData());
+        log.info("思维导图已持久化: docId={}, deckId={}, hasNodeData={}", docId, deck.getId(), genResult.getNodeData() != null);
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("deckId", deck.getId());
         data.put("docId", docId);
         data.put("title", deck.getTitle());
         data.put("content", genResult.getContent());
+        if (genResult.getNodeData() != null) data.put("nodeData", genResult.getNodeData());
         data.put("createdAt", saved.getCreatedAt() != null ? saved.getCreatedAt().toString() : null);
         return data;
     }
@@ -202,6 +203,7 @@ public class MindMapService {
         data.put("docId", mindMap.getDocId());
         data.put("title", deck != null ? deck.getTitle() : "思维导图");
         data.put("content", mindMap.getContent());
+        if (mindMap.getNodeData() != null) data.put("nodeData", mindMap.getNodeData());
         data.put("createdAt", mindMap.getCreatedAt() != null ? mindMap.getCreatedAt().toString() : null);
         return data;
     }

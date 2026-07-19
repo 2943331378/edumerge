@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 文档向量化消费者 — 监听向量化队列，协调提取、切块、向量化全流程
@@ -65,19 +66,25 @@ public class DocumentListener {
                 return;
             }
 
-            // 2. 切块 + 向量化 + 存储
+            // 2. 切块 + 向量化 + 存储 + 大纲生成（全部完成后 future 才完成）
             com.edumerge.entity.Document doc = documentService.getByFilePath(filePath);
             if (doc == null) {
                 log.error("文档记录不存在: filePath={}", filePath);
                 updateDocStatus(filePath, "FAILED", null, null, "文档记录不存在");
                 return;
             }
-            int chunkCount = pipelineService.processAndEmbed(doc, documentId, result.text(), filePath, result.pageCount());
-
-            // 3. 更新文档状态
-            updateDocStatus(filePath, "COMPLETED", chunkCount, chunkCount, null);
-            log.info("文档处理全流程完成: documentId={}, 总块数={}, 总耗时={}ms",
-                    documentId, chunkCount, System.currentTimeMillis() - pipelineStart);
+            pipelineService.processAndEmbed(doc, documentId, result.text(), filePath, result.pageCount())
+                .thenAccept(chunkCount -> {
+                    // 3. 更新文档状态（向量化 + 大纲生成均已就绪）
+                    updateDocStatus(filePath, "COMPLETED", chunkCount, chunkCount, null);
+                    log.info("文档处理全流程完成: documentId={}, 总块数={}, 总耗时={}ms",
+                            documentId, chunkCount, System.currentTimeMillis() - pipelineStart);
+                })
+                .exceptionally(ex -> {
+                    log.error("向量化流程异常: documentId={}, error={}", documentId, ex.getMessage(), ex);
+                    updateDocStatus(filePath, "FAILED", null, null, ex.getMessage());
+                    return null;
+                });
 
         } catch (IOException e) {
             log.error("文档解析失败: documentId={}, error={}", documentId, e.getMessage(), e);
