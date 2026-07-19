@@ -156,21 +156,21 @@ export default function RegisterPage() {
               {step === 1 ? (
                 <>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">用户名</label>
+                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">用户名</label>
                     <div className="relative">
                       <User className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "username" ? "text-primary" : "text-muted-foreground/40")} />
                       <input type="text" value={username} onChange={e => setUsername(e.target.value)} onFocus={() => setFocused("username")} onBlur={() => setFocused(null)} placeholder="用于登录" className={cn(inputCls, "pl-10 pr-4")} autoFocus />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">邮箱</label>
+                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">邮箱</label>
                     <div className="relative">
                       <AtSign className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "email" ? "text-primary" : "text-muted-foreground/40")} />
                       <input type="email" value={email} onChange={e => setEmail(e.target.value)} onFocus={() => setFocused("email")} onBlur={() => setFocused(null)} placeholder="your@email.com" className={cn(inputCls, "pl-10 pr-4")} />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">显示名称</label>
+                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">显示名称</label>
                     <div className="relative">
                       <Sparkles className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "displayName" ? "text-primary" : "text-muted-foreground/40")} />
                       <input type="text" value={displayName} onChange={e => setDisplayName(e.target.value)} onFocus={() => setFocused("displayName")} onBlur={() => setFocused(null)} placeholder="你的昵称" className={cn(inputCls, "pl-10 pr-4")} />
@@ -189,7 +189,7 @@ export default function RegisterPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">密码</label>
+                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">密码</label>
                     <div className="relative">
                       <Lock className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "password" ? "text-primary" : "text-muted-foreground/40")} />
                       <input type={showPassword ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} onFocus={() => setFocused("password")} onBlur={() => setFocused(null)} placeholder="至少 6 个字符" className={cn(inputCls, "pl-10 pr-10")} autoFocus />
@@ -207,7 +207,7 @@ export default function RegisterPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">确认密码</label>
+                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">确认密码</label>
                     <div className="relative">
                       <Lock className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "confirm" ? "text-primary" : "text-muted-foreground/40")} />
                       <input

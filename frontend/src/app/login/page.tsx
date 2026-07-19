@@ -166,7 +166,7 @@ export default function LoginPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Username */}
               <div className="space-y-1.5">
-                <label htmlFor="login-username" className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">用户名</label>
+                <label htmlFor="login-username" className="text-xs font-medium uppercase tracking-widest text-muted-foreground">用户名</label>
                 <div className="relative">
                   <UserIcon className={cn(
                     "absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200",
@@ -193,7 +193,7 @@ export default function LoginPage() {
 
               {/* Password */}
               <div className="space-y-1.5">
-                <label htmlFor="login-password" className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">密码</label>
+                <label htmlFor="login-password" className="text-xs font-medium uppercase tracking-widest text-muted-foreground">密码</label>
                 <div className="relative">
                   <Lock className={cn(
                     "absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200",
