@@ -106,8 +106,8 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
 
         {/* 文件名 */}
         <div className="relative text-center mb-6">
-          <p className="text-[11px] text-amber-600/60 dark:text-amber-400/40 uppercase tracking-wider font-medium mb-1">处理中</p>
-          <h3 className="text-sm font-semibold text-foreground truncate px-4" style={{ fontFamily: "var(--font-serif)" }}>
+          <p className="text-xs text-amber-600/60 dark:text-amber-400/40 uppercase tracking-wider font-medium mb-1">处理中</p>
+          <h3 className="text-sm font-brand-heading text-foreground truncate px-4">
             {fileName}
           </h3>
         </div>
@@ -179,6 +179,12 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
                       {stage.desc}
                     </span>
                   </p>
+                  {/* 阶段提示 */}
+                  {isActive && (
+                    <p className="text-[10px] text-amber-600/40 dark:text-amber-400/30 mt-0.5">
+                      {stage.key === "UPLOADING" ? "正在接收文件..." : stage.key === "PROCESSING" ? "提取文本 & 向量化中..." : "所有处理已完成"}
+                    </p>
+                  )}
                 </div>
               </div>
             );
@@ -189,7 +195,7 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
         {chunkCount != null && chunkCount > 0 && (
           <div className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-amber-100/40 dark:bg-amber-900/10 border border-amber-200/30 dark:border-amber-500/10">
             <Layers className="h-3 w-3 text-amber-600/50 dark:text-amber-400/40" />
-            <p className="text-[11px] text-amber-700/70 dark:text-amber-300/50">
+            <p className="text-xs text-amber-700/70 dark:text-amber-300/50">
               已切分 <span className="font-semibold text-amber-800 dark:text-amber-200">{chunkCount}</span> 个文本片段
             </p>
           </div>
@@ -198,7 +204,7 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
 
       {/* 轮播文案 */}
       {status !== "COMPLETED" && (
-        <p className="text-center text-[11px] text-muted-foreground/40 mt-4 animate-in fade-in duration-500" key={tipIdx}>
+        <p className="text-center text-xs text-muted-foreground/40 mt-4 animate-in fade-in duration-500" key={tipIdx}>
           {PROCESSING_TIPS[tipIdx]}
         </p>
       )}
@@ -642,9 +648,9 @@ export default function HomePage() {
               <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 mb-2">
                 <Upload className="h-7 w-7 text-primary" />
               </div>
-              <h2 className="text-lg font-semibold text-foreground">上传学习资料</h2>
+              <h2 className="text-xl font-brand-heading text-foreground">上传学习资料</h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                支持 PDF、Word、PPT、TXT 等格式。上传后 AI 将自动解析文档结构并生成大纲。
+                支持 PDF、Word、PPTX、TXT、Markdown 等格式。上传后 AI 将自动解析文档结构并生成大纲。
               </p>
             </div>
 
@@ -668,7 +674,7 @@ export default function HomePage() {
               <span className="text-sm text-muted-foreground">
                 拖拽文件到此处，或<span className="text-primary font-medium">点击选择</span>
               </span>
-              <span className="text-[11px] text-muted-foreground/50">PDF · DOCX · PPTX · TXT · 图片 · Markdown · HTML · Excel · CSV</span>
+              <span className="text-xs text-muted-foreground/50">PDF · DOCX · PPTX · TXT · 图片 · Markdown · HTML · Excel · CSV</span>
               <input
                 type="file"
                 multiple
@@ -922,7 +928,7 @@ export default function HomePage() {
             </div>
             <div>
               {activeSession && (
-                <p className="text-[11px] text-muted-foreground truncate max-w-[120px] md:max-w-[200px]">
+                <p className="text-xs font-brand-heading text-muted-foreground truncate max-w-[140px] md:max-w-[240px]">
                   {activeSession.fileName ?? activeSession.title}
                 </p>
               )}
@@ -1036,31 +1042,31 @@ export default function HomePage() {
         </div>
 
         {!showKnowledgeGraph && (
-          <div className="flex items-center justify-between px-3 md:px-6 py-2 md:py-3 border-t border-border/50 bg-background/50 shrink-0">
+          <div className="flex items-center justify-between px-3 md:px-6 py-2.5 md:py-3 border-t border-border/50 bg-background/50 shrink-0">
             <Button
               variant="ghost"
               size="sm"
-              className="gap-1 md:gap-1.5 rounded-xl text-xs md:text-sm h-8"
+              className="gap-1 md:gap-1.5 rounded-xl text-sm h-9"
               onClick={goPrev}
               disabled={currentStep <= 1}
             >
-              <ChevronLeft className="h-3.5 w-3.5 md:h-4 md:w-4" />
+              <ChevronLeft className="h-4 w-4" />
               <span className="hidden sm:inline">上一步</span>
             </Button>
 
-            <span className="text-[11px] text-muted-foreground/50">
+            <span className="text-xs text-muted-foreground/60 tabular-nums">
               {currentStep} / {STEPS.length}
             </span>
 
             <Button
               variant="ghost"
               size="sm"
-              className="gap-1 md:gap-1.5 rounded-xl text-xs md:text-sm h-8"
+              className="gap-1 md:gap-1.5 rounded-xl text-sm h-9"
               onClick={goNext}
               disabled={currentStep >= STEPS.length}
             >
               <span className="hidden sm:inline">下一步</span>
-              <ChevronRight className="h-3.5 w-3.5 md:h-4 md:w-4" />
+              <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
         )}

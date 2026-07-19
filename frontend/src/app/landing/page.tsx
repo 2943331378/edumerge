@@ -7,8 +7,8 @@ import { BrandMark } from "@/components/BrandMark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
   FileText, NotebookText, GitFork, Layers, HelpCircle, BookOpen,
-  ArrowRight, Sparkles, Shield, Zap, Eye, ChevronRight, Play,
-  Menu, X,
+  ArrowRight, Sparkles, Shield, Zap, Play, ChevronRight,
+  Menu, X, Brain,
 } from "lucide-react";
 
 /* ─── 动态打字效果 ─── */
@@ -40,7 +40,7 @@ function TypeWriter({ texts, className }: { texts: string[]; className?: string 
   return (
     <span className={className}>
       {texts[idx].slice(0, charIdx)}
-      <span className="animate-pulse text-primary">|</span>
+      <span className="animate-pulse text-primary/70">|</span>
     </span>
   );
 }
@@ -63,17 +63,27 @@ function FloatingOrbs() {
   );
 }
 
-/* ─── 流程步骤可视化（赤陶色系辅色） ─── */
+/* ─── 知识产出物定义 ─── */
+const ARTIFACTS = [
+  { icon: NotebookText, label: "学习笔记", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10", border: "border-amber-500/20", delay: 0 },
+  { icon: GitFork, label: "思维导图", color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10", border: "border-rose-500/20", delay: 80 },
+  { icon: Layers, label: "闪卡记忆", color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10", border: "border-teal-500/20", delay: 160 },
+  { icon: HelpCircle, label: "测验巩固", color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/10", border: "border-violet-500/20", delay: 240 },
+  { icon: BookOpen, label: "学习日志", color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10", border: "border-emerald-500/20", delay: 320 },
+  { icon: Brain, label: "知识图谱", color: "text-sky-600 dark:text-sky-400", bg: "bg-sky-500/10", border: "border-sky-500/20", delay: 400 },
+];
+
+/* ─── 流程步骤可视化（用于下方的精简版 6 步展示） ─── */
 const FLOW_STEPS = [
   { icon: FileText, label: "上传文档", color: "text-primary", bg: "bg-primary/10" },
   { icon: NotebookText, label: "生成笔记", color: "text-amber-700 dark:text-amber-400", bg: "bg-amber-500/10" },
   { icon: GitFork, label: "思维导图", color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10" },
-  { icon: Layers, label: "闪卡记忆", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
-  { icon: HelpCircle, label: "测验巩固", color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10" },
-  { icon: BookOpen, label: "学习日志", color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/10" },
+  { icon: Layers, label: "闪卡记忆", color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10" },
+  { icon: HelpCircle, label: "测验巩固", color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/10" },
+  { icon: BookOpen, label: "学习日志", color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10" },
 ];
 
-/* ─── 特性卡片数据（赤陶色系辅色） ─── */
+/* ─── 特性卡片数据 ─── */
 const FEATURES = [
   {
     icon: FileText,
@@ -97,23 +107,25 @@ const FEATURES = [
     icon: Layers,
     title: "闪卡记忆",
     desc: "AI 生成正反面闪卡，基于 SM-2 算法间隔重复",
-    color: "from-amber-600 to-amber-700",
+    color: "from-teal-500 to-teal-600",
   },
   {
     icon: HelpCircle,
     title: "测验巩固",
     desc: "自动出题检验掌握程度，错题收录到全局错题本",
-    color: "from-teal-500 to-teal-600",
+    color: "from-violet-500 to-violet-600",
   },
   {
     icon: Sparkles,
     title: "AI 对话助手",
     desc: "基于文档内容的 RAG 问答，回答可追溯到原文",
-    color: "from-violet-500 to-violet-600",
+    color: "from-sky-500 to-sky-600",
   },
 ];
 
-/* ─── Landing Page ─── */
+/* ══════════════════════════════════════════════════════════════
+   Landing Page
+   ══════════════════════════════════════════════════════════════ */
 export default function LandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -167,8 +179,6 @@ export default function LandingPage() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex flex-col bg-background md:hidden">
           <FloatingOrbs />
-
-          {/* Header */}
           <div className="relative z-10 flex items-center justify-between px-5 py-4">
             <BrandMark variant="navbar" />
             <button
@@ -180,8 +190,6 @@ export default function LandingPage() {
               <X className="h-5 w-5" />
             </button>
           </div>
-
-          {/* Nav links — centered vertically */}
           <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-2 px-8">
             {[
               { href: "/demo", label: "体验演示", icon: Play },
@@ -197,9 +205,7 @@ export default function LandingPage() {
                 {item.label}
               </Link>
             ))}
-
             <div className="w-12 h-px bg-border my-4" />
-
             <Link
               href="/register"
               onClick={() => setMobileMenuOpen(false)}
@@ -214,34 +220,35 @@ export default function LandingPage() {
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
-
-          {/* Footer */}
           <div className="relative z-10 px-5 py-5 text-center text-xs text-muted-foreground/50">
             AI 驱动的智能学习平台
           </div>
         </div>
       )}
 
-      {/* ════════ Hero Section ════════ */}
-      <section className="relative z-10 flex flex-col items-center justify-center px-4 pt-12 sm:pt-20 pb-16 sm:pb-24 text-center">
-        {/* Badge */}
-        <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-4 py-1.5 mb-6">
-          <Sparkles className="h-3.5 w-3.5 text-primary" />
-          <span className="text-xs font-medium text-primary">AI 驱动的智能学习平台</span>
-        </div>
+      {/* ════════════════════════════════════════════════════════
+         Hero Section — 转换管线视觉叙事
 
-        {/* Title */}
-        <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight leading-tight max-w-4xl">
-          上传一份学习材料
+         设计方向：不做「徽章 + 标题 + 副标题」的模板化 Hero。
+         而是展示产品的核心价值主张的视觉隐喻：
+         一份文档 → 经过 AI 加工 → 变成 6 种知识产出物。
+
+         桌面端：水平转换管线
+         移动端：垂直堆叠
+         ════════════════════════════════════════════════════════ */}
+      <section className="relative z-10 flex flex-col items-center px-4 pt-14 sm:pt-24 pb-8 sm:pb-12">
+        {/* ── 主标题 ── */}
+        <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight leading-tight text-center max-w-4xl">
+          上传一份材料，
           <br />
-          <span className="text-primary">AI 帮你 6 步吃透它</span>
+          <span className="text-primary">AI 把它变成你的知识体系</span>
         </h1>
 
-        {/* Subtitle with typewriter */}
-        <p className="mt-5 text-base sm:text-lg text-muted-foreground max-w-2xl leading-relaxed">
+        {/* ── 副标题 + typewriter ── */}
+        <p className="mt-4 text-sm sm:text-base text-muted-foreground text-center max-w-xl leading-relaxed">
           自动提取大纲 → 生成笔记 → 思维导图 → 闪卡记忆 → 测验巩固 → 智能复习
         </p>
-        <p className="mt-2 text-sm text-muted-foreground/70">
+        <p className="mt-2 text-sm text-muted-foreground/60 h-6">
           <TypeWriter
             texts={[
               "试试上传你的课堂笔记……",
@@ -252,8 +259,126 @@ export default function LandingPage() {
           />
         </p>
 
-        {/* CTAs */}
-        <div className="mt-8 flex flex-col sm:flex-row items-center gap-3">
+        {/* ── 转换管线视觉 ──
+             桌面端：文档 → ◆ → ◆ → ◆ → 知识产出物
+             移动端：文档 ↓ 知识产出物 */}
+        <div className="mt-10 sm:mt-14 w-full max-w-3xl mx-auto">
+          {/* 管线标签 */}
+          <div className="flex items-center justify-center gap-4 sm:gap-6 mb-4">
+            <span className="text-xs font-medium text-muted-foreground/50 uppercase tracking-widest">
+              你的材料
+            </span>
+            <div className="flex-1 hidden sm:block max-w-[200px]" />
+            <span className="text-xs font-medium text-muted-foreground/50 uppercase tracking-widest">
+              知识产出
+            </span>
+          </div>
+
+          {/* 桌面端：水平布局 */}
+          <div className="hidden sm:flex items-start justify-center gap-0">
+            {/* ── 源文档 ── */}
+            <div className="flex flex-col items-center gap-2 shrink-0">
+              <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/60 border border-border/60 shadow-sm">
+                <FileText className="h-7 w-7 text-muted-foreground/50" />
+                {/* 页角折痕 */}
+                <div className="absolute -top-px -right-px w-0 h-0 border-t-[14px] border-t-background border-l-[14px] border-l-muted-foreground/15 rounded-tr-2xl" />
+              </div>
+              <span className="text-[11px] font-medium text-muted-foreground/60">
+                PDF / DOCX / PPTX
+              </span>
+            </div>
+
+            {/* ── 加工管线 ── */}
+            <div className="flex items-center pt-[30px] mx-2 sm:mx-3">
+              {/* 管线背景轨道 */}
+              <div className="relative flex items-center">
+                <div className="h-[2px] w-16 sm:w-24 lg:w-32 rounded-full bg-gradient-to-r from-muted-foreground/20 via-primary/30 to-primary/40" />
+                {/* 移动的光点 */}
+                <div className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-primary/60 shadow-[0_0_6px] shadow-primary/40 animate-pipeline-particle" />
+                <div className="absolute top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-primary/40 shadow-[0_0_4px] shadow-primary/30 animate-pipeline-particle-delayed" />
+              </div>
+
+              {/* ◆ 菱形节点 — 呼应 BrandMark 的品牌符号 */}
+              <span className="text-[10px] text-primary/30 mx-0.5">◆</span>
+
+              <div className="relative flex items-center">
+                <div className="h-[2px] w-12 sm:w-16 lg:w-24 rounded-full bg-gradient-to-r from-primary/40 via-primary/50 to-primary/60" />
+                <div className="absolute top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-amber-500/40 shadow-[0_0_4px] shadow-amber-500/20 animate-pipeline-particle-delayed" />
+              </div>
+
+              <span className="text-[10px] text-primary/30 mx-0.5">◆</span>
+
+              <div className="flex items-center">
+                <div className="h-[2px] w-8 sm:w-10 rounded-full bg-gradient-to-r from-primary/50 to-primary/70" />
+                <ArrowRight className="h-3.5 w-3.5 text-primary/50 animate-arrow-pulse -ml-0.5" />
+              </div>
+            </div>
+
+            {/* ── 知识产出物 — 彩色卡片扇形排列 ── */}
+            <div className="grid grid-cols-3 gap-2 shrink-0">
+              {ARTIFACTS.map((a, i) => (
+                <div
+                  key={a.label}
+                  className={cn(
+                    "flex flex-col items-center gap-1 px-2.5 py-2 rounded-xl border transition-all",
+                    a.bg, a.border,
+                    "hover:scale-105 hover:shadow-sm cursor-default",
+                  )}
+                  style={{ animationDelay: `${a.delay}ms` }}
+                >
+                  <a.icon className={cn("h-4 w-4", a.color)} />
+                  <span className="text-[10px] font-medium text-muted-foreground/70 leading-tight text-center">
+                    {a.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 移动端：垂直布局 */}
+          <div className="flex sm:hidden flex-col items-center gap-3">
+            {/* 源文档 */}
+            <div className="flex flex-col items-center gap-2">
+              <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-muted/60 border border-border/60 shadow-sm">
+                <FileText className="h-6 w-6 text-muted-foreground/50" />
+                <div className="absolute -top-px -right-px w-0 h-0 border-t-[12px] border-t-background border-l-[12px] border-l-muted-foreground/15 rounded-tr-2xl" />
+              </div>
+              <span className="text-[11px] text-muted-foreground/60">上传你的文档</span>
+            </div>
+
+            {/* 垂直箭头 + ◆ */}
+            <div className="flex flex-col items-center gap-0.5">
+              <span className="text-[10px] text-primary/25">◆</span>
+              <div className="w-px h-6 bg-gradient-to-b from-primary/30 to-primary/50" />
+              <span className="text-[10px] text-primary/25">◆</span>
+              <div className="w-px h-6 bg-gradient-to-b from-primary/40 to-primary/60" />
+              <span className="text-[10px] text-primary/25">◆</span>
+              <div className="w-px h-4 bg-gradient-to-b from-primary/50 to-primary/70" />
+              <ChevronRight className="h-4 w-4 text-primary/50 rotate-90" />
+            </div>
+
+            {/* 知识产出物 — 2×3 网格 */}
+            <div className="grid grid-cols-3 gap-2 w-full max-w-xs">
+              {ARTIFACTS.map((a) => (
+                <div
+                  key={a.label}
+                  className={cn(
+                    "flex flex-col items-center gap-1 px-2 py-2.5 rounded-xl border transition-all",
+                    a.bg, a.border,
+                  )}
+                >
+                  <a.icon className={cn("h-4 w-4", a.color)} />
+                  <span className="text-[10px] font-medium text-muted-foreground/70 leading-tight text-center">
+                    {a.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* ── CTAs ── */}
+        <div className="mt-10 sm:mt-12 flex flex-col sm:flex-row items-center gap-3">
           <Link
             href="/register"
             className={cn(
@@ -263,8 +388,8 @@ export default function LandingPage() {
               "transition-all duration-200",
             )}
           >
-            <Zap className="h-4 w-4" />
             免费开始使用
+            <ArrowRight className="h-4 w-4" />
           </Link>
           <Link
             href="/demo"
@@ -284,6 +409,14 @@ export default function LandingPage() {
       {/* ════════ 6-Step Flow Visual ════════ */}
       <section className="relative z-10 px-4 pb-16 sm:pb-24">
         <div className="max-w-4xl mx-auto">
+          <div className="text-center mb-8">
+            <p className="text-xs font-medium text-muted-foreground/50 uppercase tracking-widest mb-2">
+              学习路径
+            </p>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
+              一份材料，<span className="text-primary">六步吃透</span>
+            </h2>
+          </div>
           <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-0">
             {FLOW_STEPS.map((step, i) => (
               <div key={step.label} className="flex items-center">
@@ -298,12 +431,12 @@ export default function LandingPage() {
                   )}>
                     <step.icon className={cn("h-5 w-5 sm:h-6 sm:w-6", step.color)} />
                   </div>
-                  <span className="text-[11px] sm:text-xs font-medium text-muted-foreground group-hover:text-foreground transition-colors">
+                  <span className="text-xs font-medium text-muted-foreground group-hover:text-foreground transition-colors">
                     {step.label}
                   </span>
                 </div>
                 {i < FLOW_STEPS.length - 1 && (
-                  <ChevronRight className="h-4 w-4 text-muted-foreground/30 hidden sm:block mx-1" />
+                  <ChevronRight className="h-4 w-4 text-muted-foreground/25 hidden sm:block mx-1" />
                 )}
               </div>
             ))}
@@ -315,11 +448,14 @@ export default function LandingPage() {
       <section className="relative z-10 px-4 pb-16 sm:pb-24">
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-10 sm:mb-14">
+            <p className="text-xs font-medium text-muted-foreground/50 uppercase tracking-widest mb-2">
+              核心功能
+            </p>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              一份材料，<span className="text-primary">六种学习方式</span>
+              不只是阅读，<span className="text-primary">是深度学习</span>
             </h2>
             <p className="mt-3 text-sm sm:text-base text-muted-foreground max-w-xl mx-auto">
-              从被动阅读到主动学习，AI 帮你把任何学习材料变成完整的知识体系
+              AI 帮你把任何学习材料拆解、重组、内化，形成完整的知识网络
             </p>
           </div>
 
@@ -354,7 +490,7 @@ export default function LandingPage() {
           <div className="rounded-2xl border border-border/50 bg-card/30 backdrop-blur p-6 sm:p-8">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-8">
               {[
-                { icon: Eye, title: "回答可溯源", desc: "基于 RAG 检索增强，每个回答都能追溯到原文出处" },
+                { icon: FileText, title: "回答可溯源", desc: "基于 RAG 检索增强，每个回答都能追溯到原文出处" },
                 { icon: Shield, title: "文档安全", desc: "你的文档仅用于生成学习资料，不会被分享给第三方" },
                 { icon: Zap, title: "多格式支持", desc: "支持 PDF、DOCX、PPTX、TXT、Markdown、HTML、Excel、CSV" },
               ].map((t) => (

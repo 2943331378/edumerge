@@ -53,28 +53,34 @@
 }
 
 :root {
-  /* Brand palette — 米白暖调 + 赤陶色 */
+  /* Brand palette — 米白暖调 + 赤陶色 + 中间色层 */
   --brand-terracotta: oklch(0.55 0.18 40);
   --brand-brown: oklch(0.45 0.12 45);
+  --brand-brown-dark: oklch(0.32 0.08 45);
   --brand-gradient: linear-gradient(135deg, var(--brand-terracotta), var(--brand-brown));
 
+  /* 新增：中间表面色 — 让界面有层次深度 */
+  --surface-paper: oklch(0.97 0.008 75);     /* 笔记/阅读纸张色 */
+  --surface-warm: oklch(0.93 0.018 70);       /* 卡片暖底 */
+  --surface-inlay: oklch(0.91 0.025 65);      /* 内嵌高亮区域 */
+
   --background: oklch(0.975 0.007 75);
-  --foreground: oklch(0.22 0.03 50);
+  --foreground: oklch(0.20 0.03 50);
   --card: oklch(0.99 0.004 75);
-  --card-foreground: oklch(0.22 0.03 50);
+  --card-foreground: oklch(0.20 0.03 50);
   --popover: oklch(0.99 0.004 75);
-  --popover-foreground: oklch(0.22 0.03 50);
+  --popover-foreground: oklch(0.20 0.03 50);
   --primary: var(--brand-terracotta);
   --primary-foreground: oklch(0.99 0 0);
   --secondary: oklch(0.94 0.015 70);
   --secondary-foreground: oklch(0.25 0.03 50);
   --muted: oklch(0.94 0.015 70);
-  --muted-foreground: oklch(0.50 0.03 55);
+  --muted-foreground: oklch(0.48 0.03 55);
   --accent: oklch(0.92 0.025 55);
   --accent-foreground: oklch(0.25 0.04 50);
   --destructive: oklch(0.55 0.22 25);
-  --border: oklch(0.90 0.02 60);
-  --input: oklch(0.90 0.02 60);
+  --border: oklch(0.88 0.02 60);
+  --input: oklch(0.88 0.02 60);
   --ring: var(--brand-terracotta);
   --chart-1: oklch(0.55 0.18 40);
   --chart-2: oklch(0.50 0.15 30);
@@ -210,6 +216,70 @@
 /* ─── 品牌衬线字体 ─── */
 .font-brand {
   font-family: "Playfair Display", "Noto Serif SC", Georgia, serif;
+}
+
+/* 内容标题级品牌字体 — 用于学习笔记章节标题、闪卡问题、测验题干等 */
+.font-brand-heading {
+  font-family: "Playfair Display", "Noto Serif SC", Georgia, serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+/* ─── 学习路径章节标签动效 ─── */
+@keyframes tab-accent-glow {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+.animate-tab-glow {
+  animation: tab-accent-glow 2s ease-in-out infinite;
+}
+
+/* ─── Landing 转换管线动效 ─── */
+@keyframes pipeline-dash {
+  to { stroke-dashoffset: -24; }
+}
+
+@keyframes pipeline-particle {
+  0% { left: 0%; opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { left: 100%; opacity: 0; }
+}
+
+.animate-pipeline-particle {
+  animation: pipeline-particle 2.5s ease-in-out infinite;
+}
+
+.animate-pipeline-particle-delayed {
+  animation: pipeline-particle 2.5s ease-in-out 0.8s infinite;
+}
+
+/* ─── 知识卡片交错入场 ─── */
+@keyframes artifact-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-artifact-enter {
+  animation: artifact-enter 0.5s ease-out both;
+}
+
+/* ─── 转换箭头脉冲 ─── */
+@keyframes arrow-pulse {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(3px); }
+}
+
+.animate-arrow-pulse {
+  animation: arrow-pulse 1.5s ease-in-out infinite;
 }
 
 /* ─── 无障碍: 焦点指示器 ─── */

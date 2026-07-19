@@ -908,7 +908,7 @@ export function AppSidebar({
           />
         </div>
         {!collapsed && (
-          <span className="text-[15px] font-bold tracking-tight text-foreground/90 select-none">
+          <span className="text-base font-brand font-bold tracking-tight text-foreground/90 select-none">
             EduMerge
           </span>
         )}
@@ -1000,7 +1000,7 @@ export function AppSidebar({
               />
               上传资料
             </div>
-            <p className="mt-1.5 text-center text-[11px] text-muted-foreground/40 leading-tight">
+            <p className="mt-1.5 text-center text-xs text-muted-foreground/40 leading-tight">
               PDF / DOCX / PPTX / TXT / 图片 / Markdown / HTML / Excel / CSV
             </p>
           </div>
@@ -1014,10 +1014,10 @@ export function AppSidebar({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜索文档..."
-                className="w-full rounded-lg border border-border/50 bg-muted/30 pl-7 pr-2 py-1.5 text-[11px] text-foreground placeholder:text-muted-foreground/40 outline-none focus:border-primary/30 focus:bg-muted/50 transition-all"
+                className="w-full rounded-lg border border-border/50 bg-muted/30 pl-7 pr-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/40 outline-none focus:border-primary/30 focus:bg-muted/50 transition-all"
               />
             </div>
-            <span className="text-[11px] text-muted-foreground/60 tabular-nums shrink-0">
+            <span className="text-xs text-muted-foreground/60 tabular-nums shrink-0">
               {documents.length} 份
             </span>
             {onCreateFolder && (
@@ -1119,8 +1119,8 @@ export function AppSidebar({
                     <FileUp className="h-6 w-6 text-muted-foreground/40" />
                   </div>
                   <div>
-                    <p className="text-xs font-medium text-foreground/70">还没有学习资料</p>
-                    <p className="text-[11px] text-muted-foreground/50 mt-0.5">上传 PDF、DOCX 等开始学习</p>
+                    <p className="text-sm font-medium text-foreground/70">还没有学习资料</p>
+                    <p className="text-xs text-muted-foreground/50 mt-0.5">上传 PDF、DOCX 等开始学习</p>
                   </div>
                 </div>
               )}
@@ -1137,7 +1137,7 @@ export function AppSidebar({
                 <div className="mb-1">
                   <div className="flex items-center gap-1.5 px-3 pt-1 pb-0.5">
                     <Clock className="h-3 w-3 text-muted-foreground/40" />
-                    <span className="text-[11px] text-muted-foreground/60 font-medium">最近访问</span>
+                    <span className="text-xs text-muted-foreground/60 font-medium">最近访问</span>
                   </div>
                   {recentDocs.map(renderDocItem)}
                 </div>
@@ -1166,10 +1166,10 @@ export function AppSidebar({
               {hasAnyFolders && ungroupedDocs.length > 0 && (
                 <>
                   <div className="flex items-center gap-2 px-3 pt-2 pb-0.5">
-                    <span className="text-[11px] text-muted-foreground/60 font-medium uppercase tracking-wider">
+                    <span className="text-xs text-muted-foreground/60 font-medium uppercase tracking-wider">
                       未分类
                     </span>
-                    <span className="text-[11px] text-muted-foreground/50 tabular-nums">
+                    <span className="text-xs text-muted-foreground/50 tabular-nums">
                       {ungroupedDocs.length}
                     </span>
                   </div>
@@ -1194,7 +1194,7 @@ export function AppSidebar({
         )}
       >
         {!collapsed && (
-          <span className="text-[11px] text-muted-foreground/60 tracking-wider">
+          <span className="text-xs text-muted-foreground/60 tracking-wider font-brand">
             EDUMERGE AI
           </span>
         )}
