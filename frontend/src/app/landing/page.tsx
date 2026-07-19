@@ -476,7 +476,7 @@ export default function LandingPage() {
                 )}>
                   <f.icon className="h-5 w-5" />
                 </div>
-                <h3 className="text-sm font-semibold mb-1.5">{f.title}</h3>
+                <h3 className="text-[15px] font-semibold mb-1.5">{f.title}</h3>
                 <p className="text-[13px] leading-relaxed text-muted-foreground">{f.desc}</p>
               </div>
             ))}
