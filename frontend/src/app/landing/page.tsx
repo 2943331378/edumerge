@@ -498,7 +498,7 @@ export default function LandingPage() {
                   <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
                     <t.icon className="h-4 w-4 text-primary" />
                   </div>
-                  <h4 className="text-sm font-semibold">{t.title}</h4>
+                  <h4 className="text-[13px] font-semibold">{t.title}</h4>
                   <p className="text-xs text-muted-foreground leading-relaxed">{t.desc}</p>
                 </div>
               ))}
