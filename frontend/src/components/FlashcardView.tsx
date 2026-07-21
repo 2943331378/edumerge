@@ -14,7 +14,9 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ExportBottomSheet } from "@/components/ui/export-bottom-sheet";
-import { Sparkles, Layers, RotateCw, ChevronLeft, ChevronRight, ChevronDown, ArrowLeft, Trash2, Sparkle, XCircle, Pencil, X, Download, Loader2, Shuffle, Star, Lightbulb } from "lucide-react";
+import { Sparkles, Layers, RotateCw, ChevronLeft, ChevronRight, ChevronDown, ArrowLeft, Trash2, Sparkle, XCircle, Pencil, X, Download, Shuffle, Star, Lightbulb } from "lucide-react";
+import { GenerationProgress, FLASHCARD_PHASES } from "@/components/GenerationProgress";
+import { GenerationResultCard } from "@/components/GenerationResultCard";
 import type { DeckRecord, FlashcardItem } from "@/lib/api";
 import { listDecks, listFlashcardsByDeck, generateFlashcards as generateApi, deleteDeck, updateFlashcard, deleteFlashcard, reviewFlashcard, listDueFlashcards, toggleFlashcardImportant } from "@/lib/api";
 import { toast } from "sonner";
@@ -87,6 +89,8 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
   const [decks, setDecks] = useState<DeckRecord[]>([]);
   const [cards, setCards] = useState<FlashcardItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [showResultCard, setShowResultCard] = useState(false);
+  const [resultStats, setResultStats] = useState<{ cardCount: number; deckCount: number } | null>(null);
   const [currentDeck, setCurrentDeck] = useState<DeckRecord | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -372,12 +376,15 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
       if (!mountedRef.current || abortRef.current !== controller) return;
       setDecks(fresh);
       onGenerated?.();
-      toast.success("学习卡片生成成功");
+      let totalCards = 0;
       if (fresh.length > 0) {
         setCurrentDeck(fresh[0]);
-        setCards(await listFlashcardsByDeck(fresh[0].id));
-        if (mountedRef.current && abortRef.current === controller) setView("preview");
+        const loaded = await listFlashcardsByDeck(fresh[0].id);
+        setCards(loaded);
+        totalCards = loaded.length;
       }
+      setResultStats({ cardCount: totalCards, deckCount: fresh.length });
+      setShowResultCard(true);
     } catch (err) {
       if (!mountedRef.current || abortRef.current !== controller) return;
       if ((err as Error).name !== "AbortError") {
@@ -472,6 +479,28 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
           </div>
         </div>
 
+        {/* C2: 生成完成 — 结果摘要卡 */}
+        {showResultCard && resultStats && (
+          <div className="px-6 pt-3">
+            <GenerationResultCard
+              title="卡片已生成"
+              stats={[
+                { label: "卡片数", value: String(resultStats.cardCount) },
+                { label: "卡片组", value: String(resultStats.deckCount) },
+              ]}
+              ctaLabel="开始复习"
+              onCta={() => {
+                setShowResultCard(false);
+                if (currentDeck) setView("cards");
+              }}
+              onRegenerate={handleGenerate}
+              onEdit={() => {
+                setShowResultCard(false);
+                if (currentDeck) setView("preview");
+              }}
+            />
+          </div>
+        )}
         {/* 内容: 空状态 或 卡片组网格 */}
         <div className="flex-1 overflow-y-auto p-6">
           {decks.length === 0 ? (
@@ -486,16 +515,12 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
                 </p>
               </div>
               {loading ? (
-                <div className="flex flex-col items-center gap-4">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                  <div className="text-center space-y-1">
-                    <p className="text-sm font-medium text-foreground/80">AI 正在生成学习卡片...</p>
-                    <p className="text-xs text-muted-foreground/50">正在解析文档，提取核心知识点</p>
-                  </div>
-                  <Button variant="outline" size="sm" className="rounded-xl h-8 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={cancelGeneration}>
-                    <XCircle className="h-3.5 w-3.5 mr-1" />取消生成
-                  </Button>
-                </div>
+                <GenerationProgress
+                  phases={FLASHCARD_PHASES}
+                  title="正在生成学习卡片"
+                  status="running"
+                  onCancel={cancelGeneration}
+                />
               ) : (
                 <Button onClick={handleGenerate} disabled={!sessionId} className="rounded-xl gap-2 h-10">
                   <Sparkles className="h-4 w-4" />一键生成学习任务

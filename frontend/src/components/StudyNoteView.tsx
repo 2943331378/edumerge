@@ -5,7 +5,9 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { toast } from "sonner";
-import { BookOpenCheck, Clipboard, Download, MoreHorizontal, NotebookText, Pencil, RotateCw, Save, Sparkles, Trash2, X, Loader2, XCircle } from "lucide-react";
+import { BookOpenCheck, Clipboard, Download, Loader2, MoreHorizontal, NotebookText, Pencil, RotateCw, Save, Sparkles, Trash2, X, XCircle } from "lucide-react";
+import { GenerationProgress, NOTE_PHASES } from "@/components/GenerationProgress";
+import { GenerationResultCard } from "@/components/GenerationResultCard";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -209,6 +211,7 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
   const [saving, setSaving] = useState(false);
   const [showExportSheet, setShowExportSheet] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showResultCard, setShowResultCard] = useState(false);
 
   const isReady = docStatus === "COMPLETED";
   const generatedAt = note?.createdAt ? new Date(note.createdAt).toLocaleString("zh-CN") : "";
@@ -313,7 +316,7 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
         if (!mountedRef.current) return;
         loadHistory(list);
         onGenerated?.();
-        toast.success("学习笔记生成成功");
+        setShowResultCard(true);
         if (abortRef.current === controller) {
           abortRef.current = null;
           onGeneratingChange?.(false);
@@ -446,38 +449,41 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
     );
   }
 
-  if (loading) {
+  if (loading && !streamingContent) {
+    // Brief skeleton for initial history fetch
     return (
       <div className="flex h-full flex-col p-6">
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-2">
-            <Skeleton className="h-4 w-4 rounded" />
-            <Skeleton className="h-4 w-24" />
-          </div>
-          <Skeleton className="h-8 w-16 rounded-lg" />
-        </div>
-        <div className="flex-1 space-y-6">
+        <div className="flex-1 space-y-3">
           <Skeleton className="h-7 w-2/5 rounded-lg" />
-          <div className="space-y-3">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-11/12" />
-            <Skeleton className="h-4 w-4/5" />
-          </div>
-          <Skeleton className="h-5 w-32 rounded-lg" />
-          <div className="space-y-3">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-9/12" />
-            <Skeleton className="h-4 w-10/12" />
-            <Skeleton className="h-4 w-3/5" />
-          </div>
-          <Skeleton className="h-5 w-28 rounded-lg" />
-          <Skeleton className="h-40 w-full rounded-xl" />
-          <div className="space-y-3">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-7/12" />
-          </div>
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-11/12" />
+          <Skeleton className="h-4 w-4/5" />
         </div>
       </div>
+    );
+  }
+
+  // Active SSE streaming — generation progress with phase narrative
+  if (streamingContent !== null && !streamingError) {
+    return (
+      <GenerationProgress
+        phases={NOTE_PHASES}
+        title="正在生成学习笔记"
+        status="running"
+        onCancel={cancelGeneration}
+      />
+    );
+  }
+
+  // Streaming error
+  if (streamingError) {
+    return (
+      <GenerationProgress
+        phases={NOTE_PHASES}
+        title="生成学习笔记"
+        status="error"
+        errorMessage={streamingError}
+      />
     );
   }
 
@@ -633,70 +639,24 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
       )}
 
       <div className="flex-1 overflow-y-auto p-6">
+        {/* C2: 生成完成 — 结果摘要卡 */}
+        {showResultCard && note?.content && (
+          <div className="mb-4">
+            <GenerationResultCard
+              title="笔记已生成"
+              stats={[
+                { label: "版本数", value: String(history.length) },
+                { label: "生成时间", value: generatedAt.split(" ").pop() ?? "刚刚" },
+              ]}
+              ctaLabel="开始阅读笔记"
+              onCta={() => setShowResultCard(false)}
+              onRegenerate={handleGenerate}
+              onEdit={() => { setEditContent(note.content); setEditing(true); setShowResultCard(false); }}
+            />
+          </div>
+        )}
         {!isReady ? (
           <EmptyState title="文档仍在处理中" description="向量化完成后才能基于文档内容生成学习笔记。" />
-        ) : streamingContent !== null ? (
-          /* 流式生成中（或中断后保留内容） — 实时渲染 */
-          <div className="mx-auto max-w-4xl" aria-live="polite" aria-label="正在生成学习笔记">
-            <Card className="rounded-2xl border-border/60 bg-card/95 shadow-sm">
-              <CardContent className="p-6 sm:p-8">
-                {streamingError ? (
-                  <div className="mb-4 flex items-center justify-between rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                    <span>{streamingError} — 内容为已生成的部分</span>
-                    <Button size="sm" variant="outline" className="h-6 rounded-md gap-1 text-xs border-destructive/30 text-destructive hover:bg-destructive/10" onClick={handleGenerate}>
-                      <RotateCw className="h-3 w-3" />重试
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="mb-5 space-y-3">
-                    <div className="flex items-center gap-2 text-xs text-primary/70">
-                      <RotateCw className="h-3.5 w-3.5 animate-spin" />
-                      正在生成笔记...
-                      {streamingProgress > 0 && <span className="text-muted-foreground/50">{streamingProgress}%</span>}
-                      <button
-                        onClick={cancelGeneration}
-                        className="ml-auto shrink-0 rounded-md px-2 py-0.5 text-[11px] text-destructive/70 hover:text-destructive hover:bg-destructive/10 transition-colors"
-                      >
-                        取消
-                      </button>
-                    </div>
-                    <div
-                      className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted/40"
-                      role="progressbar"
-                      aria-valuenow={streamingProgress}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-label="笔记生成进度"
-                    >
-                      {streamingProgress > 0 ? (
-                        <div
-                          className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-primary/60 to-primary transition-all duration-500 ease-out"
-                          style={{ width: `${streamingProgress}%` }}
-                        />
-                      ) : (
-                        <div className="absolute inset-y-0 left-0 w-full rounded-full bg-gradient-to-r from-transparent via-primary/30 to-transparent animate-[shimmer_1.5s_ease-in-out_infinite]" />
-                      )}
-                    </div>
-                  </div>
-                )}
-                {/* 骨架屏闪烁：内容不足 100 字时叠加骨架条 */}
-                {streamingContent.length < 100 && !streamingError && (
-                  <div className="space-y-3 mb-4 pointer-events-none" aria-hidden>
-                    <Skeleton className="h-5 w-3/5" />
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="h-4 w-4/5" />
-                    <Skeleton className="h-4 w-11/12" />
-                    <Skeleton className="h-4 w-2/3" />
-                  </div>
-                )}
-                <article className="max-w-none">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, sanitizeSchema]]} components={markdownComponents}>
-                    {streamingContent}
-                  </ReactMarkdown>
-                </article>
-              </CardContent>
-            </Card>
-          </div>
         ) : !note?.content ? (
           <EmptyState title="尚无学习笔记" description="一键生成后，系统会提炼中文概述、核心知识点、易混淆点和复习问题。" onGenerate={handleGenerate} generating={generating} onCancelGeneration={cancelGeneration} requirements={requirements} onRequirementsChange={setRequirements} />
         ) : (

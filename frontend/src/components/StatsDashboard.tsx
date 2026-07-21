@@ -209,6 +209,7 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
   }
 
   const { today, rhythm, achievement, dueDocs, topErrors, deckWeaknesses, docProgress, todayTimeline, weeklySummary } = data;
+  const [liteMode, setLiteMode] = useState(true);
   const totalDue = dueDocs.reduce((s, d) => s + d.dueCount, 0);
 
   return (
@@ -349,6 +350,18 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
         </div>
       </section>
 
+      {/* C4: 展开/收起完整概况 */}
+      <button
+        type="button"
+        onClick={() => setLiteMode((v) => !v)}
+        className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg border border-border/40 bg-muted/20 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-all"
+      >
+        <ChevronDown className={cn("h-3 w-3 transition-transform", !liteMode && "rotate-180")} />
+        {liteMode ? "展开完整概况" : "收起详细数据"}
+      </button>
+
+      {!liteMode && (
+        <>
       {/* === 周度学习报告 === */}
       {weeklySummary && (
         <section>
@@ -912,6 +925,8 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
           </div>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

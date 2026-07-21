@@ -13,7 +13,9 @@
 import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, XCircle, Pencil, Download, Loader2, Clock } from "lucide-react";
+import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, XCircle, Pencil, Download, Clock } from "lucide-react";
+import { GenerationProgress, QUIZ_PHASES } from "@/components/GenerationProgress";
+import { GenerationResultCard } from "@/components/GenerationResultCard";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { DeckRecord, QuizItem, QuizAttemptRecord, WeaknessItem } from "@/lib/api";
@@ -65,6 +67,8 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   const [decks, setDecks] = useState<DeckRecord[]>([]);
   const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [showResultCard, setShowResultCard] = useState(false);
+  const [resultStats, setResultStats] = useState<{ questionCount: number; deckCount: number } | null>(null);
   const [currentDeck, setCurrentDeck] = useState<DeckRecord | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
@@ -299,10 +303,15 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
       if (!mountedRef.current || abortRef.current !== controller) return;
       setDecks(fresh);
       onGenerated?.();
-      toast.success("测试题生成成功");
+      let totalQuestions = 0;
       if (fresh.length > 0) {
-        await enterDeck(fresh[0]);
+        setCurrentDeck(fresh[0]);
+        const loaded = await listQuizzesByDeck(fresh[0].id);
+        setQuizzes(loaded);
+        totalQuestions = loaded.length;
       }
+      setResultStats({ questionCount: totalQuestions, deckCount: fresh.length });
+      setShowResultCard(true);
     } catch (err) {
       if (!mountedRef.current || abortRef.current !== controller) return;
       if ((err as Error).name !== "AbortError") {
@@ -436,6 +445,24 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
           </div>
         </div>
 
+        {/* C2: 生成完成 — 结果摘要卡 */}
+        {showResultCard && resultStats && (
+          <div className="px-6 pt-3">
+            <GenerationResultCard
+              title="测验已生成"
+              stats={[
+                { label: "题目数", value: String(resultStats.questionCount) },
+                { label: "测验组", value: String(resultStats.deckCount) },
+              ]}
+              ctaLabel="开始作答"
+              onCta={() => {
+                setShowResultCard(false);
+                if (currentDeck) enterDeck(currentDeck);
+              }}
+              onRegenerate={handleGenerate}
+            />
+          </div>
+        )}
         <div className="flex-1 overflow-y-auto p-6">
           {decks.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-6 text-muted-foreground">
@@ -449,16 +476,12 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                 </p>
               </div>
               {loading ? (
-                <div className="flex flex-col items-center gap-4">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                  <div className="text-center space-y-1">
-                    <p className="text-sm font-medium text-foreground/80">AI 正在生成测试题...</p>
-                    <p className="text-xs text-muted-foreground/50">正在解析文档，提取核心概念</p>
-                  </div>
-                  <Button variant="outline" size="sm" className="rounded-xl h-8 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={cancelGeneration}>
-                    <XCircle className="h-3.5 w-3.5 mr-1" />取消生成
-                  </Button>
-                </div>
+                <GenerationProgress
+                  phases={QUIZ_PHASES}
+                  title="正在生成测试题"
+                  status="running"
+                  onCancel={cancelGeneration}
+                />
               ) : (
                 <Button onClick={handleGenerate} disabled={!sessionId} className="rounded-xl gap-2 h-10">
                   <Sparkles className="h-4 w-4" />一键生成学习任务
