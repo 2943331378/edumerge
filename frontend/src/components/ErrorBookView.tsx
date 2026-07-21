@@ -275,8 +275,8 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
   if (visibleItems.length === 0) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-4 text-muted-foreground">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 dark:bg-emerald-950/20">
-          <Trophy className="h-7 w-7 text-emerald-500" />
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-50 dark:bg-teal-950/20">
+          <Trophy className="h-7 w-7 text-teal-500" />
         </div>
         <div className="text-center space-y-1.5">
           <p className="text-sm font-medium">全部掌握</p>
@@ -311,7 +311,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
               <h2 className="text-lg font-semibold">本次重做完成</h2>
               <p className="text-sm text-muted-foreground">
                 共 {retakeTotal} 题，答对{" "}
-                <span className="font-medium text-emerald-600 dark:text-emerald-400">{retakeCorrect}</span> 题
+                <span className="font-medium text-teal-600 dark:text-teal-400">{retakeCorrect}</span> 题
                 {wrongCount > 0 && (
                   <>
                     ，答错 <span className="font-medium text-destructive">{wrongCount}</span> 题
@@ -398,7 +398,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                     className={cn(
                       "flex-1 w-full rounded-xl border px-4 py-2.5 text-sm outline-none transition-all",
                       !retakeSubmitted && "border-border/60 bg-background focus:border-primary/50 focus:ring-2 focus:ring-primary/10",
-                      retakeSubmitted && isCorrect && "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20",
+                      retakeSubmitted && isCorrect && "border-teal-500 bg-teal-50 dark:bg-teal-950/20",
                       retakeSubmitted && !isCorrect && "border-destructive bg-destructive/5",
                     )}
                     onKeyDown={(e) => { if (e.key === "Enter" && !retakeSubmitted && retakeSelected) handleRetakeSubmit(); }}
@@ -408,7 +408,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                     <div className={cn(
                       "flex items-center gap-2 rounded-xl px-4 py-3 text-sm",
                       isCorrect
-                        ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300"
+                        ? "bg-teal-50 dark:bg-teal-950/20 text-teal-700 dark:text-teal-300"
                         : "bg-destructive/5 text-destructive"
                     )}>
                       {isCorrect
@@ -436,13 +436,13 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                         retakeSubmitted && "cursor-default",
                         isSel && !retakeSubmitted && "border-primary bg-primary/5",
                         showCorrect &&
-                          "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300",
+                          "border-teal-500 bg-teal-50 dark:bg-teal-950/20 text-teal-700 dark:text-teal-300",
                         showWrong && "border-destructive bg-destructive/5 text-destructive",
                         !isSel && !showCorrect && retakeSubmitted && "text-muted-foreground/50",
                       )}
                     >
                       <div className="flex items-center gap-2">
-                        {showCorrect && <Check className="h-4 w-4 shrink-0 text-emerald-500" />}
+                        {showCorrect && <Check className="h-4 w-4 shrink-0 text-teal-500" />}
                         {showWrong && <X className="h-4 w-4 shrink-0 text-destructive" />}
                         <span>{opt}</span>
                       </div>
@@ -477,7 +477,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
               <Card
                 className={cn(
                   "rounded-2xl border-border/40",
-                  isCorrect ? "bg-emerald-50/50 dark:bg-emerald-950/10" : "bg-destructive/5",
+                  isCorrect ? "bg-teal-50/50 dark:bg-teal-950/10" : "bg-destructive/5",
                 )}
               >
                 <CardContent className="p-4">
@@ -557,7 +557,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                     className={cn(
                       "flex-1 w-full rounded-xl border px-4 py-2.5 text-sm outline-none transition-all",
                       !submitted && "border-border/60 bg-background focus:border-primary/50 focus:ring-2 focus:ring-primary/10",
-                      submitted && isAnswerMatch(selected, current.answer) && "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20",
+                      submitted && isAnswerMatch(selected, current.answer) && "border-teal-500 bg-teal-50 dark:bg-teal-950/20",
                       submitted && !isAnswerMatch(selected, current.answer) && "border-destructive bg-destructive/5",
                     )}
                     onKeyDown={(e) => { if (e.key === "Enter" && !submitted && selected) handleBrowseSubmit(); }}
@@ -567,7 +567,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                     <div className={cn(
                       "flex items-center gap-2 rounded-xl px-4 py-3 text-sm",
                       isAnswerMatch(selected, current.answer)
-                        ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300"
+                        ? "bg-teal-50 dark:bg-teal-950/20 text-teal-700 dark:text-teal-300"
                         : "bg-destructive/5 text-destructive"
                     )}>
                       {isAnswerMatch(selected, current.answer)
@@ -595,13 +595,13 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                         submitted && "cursor-default",
                         isSelected && !submitted && "border-primary bg-primary/5",
                         showCorrect &&
-                          "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300",
+                          "border-teal-500 bg-teal-50 dark:bg-teal-950/20 text-teal-700 dark:text-teal-300",
                         showWrong && "border-destructive bg-destructive/5 text-destructive",
                         !isSelected && !showCorrect && submitted && "text-muted-foreground/50",
                       )}
                     >
                       <div className="flex items-center gap-2">
-                        {showCorrect && <Check className="h-4 w-4 shrink-0 text-emerald-500" />}
+                        {showCorrect && <Check className="h-4 w-4 shrink-0 text-teal-500" />}
                         {showWrong && <X className="h-4 w-4 shrink-0 text-destructive" />}
                         <span>{opt}</span>
                       </div>
@@ -630,7 +630,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="rounded-lg text-xs h-8 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400"
+                    className="rounded-lg text-xs h-8 border-teal-200 dark:border-teal-800 text-teal-600 dark:text-teal-400"
                     onClick={() => handleMaster(current.quizId)}
                   >
                     <Check className="h-3 w-3 mr-1" />

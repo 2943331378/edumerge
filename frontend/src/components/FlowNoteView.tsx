@@ -32,8 +32,8 @@ interface Props {
 const CATEGORIES = [
   { key: "KEY_POINT", label: "章节要点", icon: BookOpen, color: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300" },
   { key: "QUESTION", label: "我的问题", icon: MessageCircle, color: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300" },
-  { key: "EXAMPLE", label: "示例类比", icon: Lightbulb, color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300" },
-  { key: "REVIEW", label: "待复习", icon: AlertTriangle, color: "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300" },
+  { key: "EXAMPLE", label: "示例类比", icon: Lightbulb, color: "bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300" },
+  { key: "REVIEW", label: "待复习", icon: AlertTriangle, color: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300" },
 ] as const;
 
 const CATEGORY_MAP = new Map(CATEGORIES.map((c) => [c.key, c]));
@@ -41,20 +41,20 @@ const CATEGORY_MAP = new Map(CATEGORIES.map((c) => [c.key, c]));
 const ACCENT_MAP: Record<string, string> = {
   KEY_POINT: "from-blue-500 to-indigo-500",
   QUESTION: "from-amber-500 to-orange-500",
-  EXAMPLE: "from-emerald-500 to-teal-500",
-  REVIEW: "from-rose-500 to-pink-500",
+  EXAMPLE: "from-teal-500 to-teal-500",
+  REVIEW: "from-amber-500 to-pink-500",
 };
 const GLOW_MAP: Record<string, string> = {
   KEY_POINT: "shadow-blue-500/5",
   QUESTION: "shadow-amber-500/5",
-  EXAMPLE: "shadow-emerald-500/5",
-  REVIEW: "shadow-rose-500/5",
+  EXAMPLE: "shadow-teal-500/5",
+  REVIEW: "shadow-amber-500/5",
 };
 const HEADER_BG_MAP: Record<string, string> = {
   KEY_POINT: "bg-blue-50/50 dark:bg-blue-950/10",
   QUESTION: "bg-amber-50/50 dark:bg-amber-950/10",
-  EXAMPLE: "bg-emerald-50/50 dark:bg-emerald-950/10",
-  REVIEW: "bg-rose-50/50 dark:bg-rose-950/10",
+  EXAMPLE: "bg-teal-50/50 dark:bg-teal-950/10",
+  REVIEW: "bg-amber-50/50 dark:bg-amber-950/10",
 };
 
 export function FlowNoteView({ docId, docStatus, embedded, onContextChange, onGenerated }: Props) {
@@ -305,7 +305,7 @@ export function FlowNoteView({ docId, docStatus, embedded, onContextChange, onGe
                     "group relative rounded-2xl border transition-all duration-300",
                     "hover:shadow-lg hover:-translate-y-0.5",
                     entry.isReviewed
-                      ? "border-emerald-200/60 dark:border-emerald-800/30 bg-emerald-50/20 dark:bg-emerald-950/5"
+                      ? "border-teal-200/60 dark:border-teal-800/30 bg-teal-50/20 dark:bg-teal-950/5"
                       : "border-border/40 bg-card shadow-sm",
                     glow,
                   )}
@@ -347,11 +347,11 @@ export function FlowNoteView({ docId, docStatus, embedded, onContextChange, onGe
                     {/* 内容区域 — 带微妙背景色 */}
                     <div className={cn(
                       "rounded-xl px-4 py-3 text-sm leading-relaxed text-foreground/75",
-                      "prose prose-sm dark:prose-invert max-w-none",
-                      "prose-headings:text-foreground/80 prose-headings:font-semibold",
-                      "prose-p:my-1.5 prose-li:my-0.5",
-                      "prose-strong:text-foreground/85 prose-strong:font-semibold",
-                      "prose-code:text-xs prose-code:bg-muted/60 prose-code:rounded prose-code:px-1.5 prose-code:py-0.5",
+                      "pamber pamber-sm dark:pamber-invert max-w-none",
+                      "pamber-headings:text-foreground/80 pamber-headings:font-semibold",
+                      "pamber-p:my-1.5 pamber-li:my-0.5",
+                      "pamber-strong:text-foreground/85 pamber-strong:font-semibold",
+                      "pamber-code:text-xs pamber-code:bg-muted/60 pamber-code:rounded pamber-code:px-1.5 pamber-code:py-0.5",
                       headerBg,
                     )}>
                       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
@@ -380,8 +380,8 @@ export function FlowNoteView({ docId, docStatus, embedded, onContextChange, onGe
                         className={cn(
                           "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 min-h-[44px] text-[11px] font-medium transition-all",
                           entry.isReviewed
-                            ? "text-emerald-600 dark:text-emerald-400 bg-emerald-100/70 dark:bg-emerald-900/20"
-                            : "text-muted-foreground/50 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20",
+                            ? "text-teal-600 dark:text-teal-400 bg-teal-100/70 dark:bg-teal-900/20"
+                            : "text-muted-foreground/50 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/20",
                         )}
                         title={entry.isReviewed ? "已复习" : "标记已复习"}
                       >

@@ -550,7 +550,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
           options={[
             { icon: Download, title: "导出 CSV", description: "表格格式，可导入 Anki 等工具", onClick: handleExportCSV },
             { icon: Download, iconColor: "text-primary", title: "PDF — 左右对照", description: "每张卡片左侧问题、右侧答案", onClick: () => handleExportPDF("side-by-side") },
-            { icon: Download, iconColor: "text-emerald-500", title: "PDF — Anki 风格", description: "所有问题在前，答案在后（分页打印）", onClick: () => handleExportPDF("anki") },
+            { icon: Download, iconColor: "text-teal-500", title: "PDF — Anki 风格", description: "所有问题在前，答案在后（分页打印）", onClick: () => handleExportPDF("anki") },
           ]}
         />
       </div>
@@ -653,10 +653,10 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
                     <div className="mx-4 h-px bg-gradient-to-r from-transparent via-border/50 to-transparent" />
 
                     {/* 答案区 — 带微妙背景 */}
-                    <div className="px-4 pt-3 pb-4 bg-emerald-50/30 dark:bg-emerald-950/5 rounded-b-xl">
+                    <div className="px-4 pt-3 pb-4 bg-teal-50/30 dark:bg-teal-950/5 rounded-b-xl">
                       <div className="flex items-center gap-1.5 mb-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        <span className="text-[11px] font-semibold text-emerald-600/60 dark:text-emerald-400/60 uppercase tracking-wider">答案</span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
+                        <span className="text-[11px] font-semibold text-teal-600/60 dark:text-teal-400/60 uppercase tracking-wider">答案</span>
                       </div>
                       <p className="text-[13px] text-foreground/70 leading-relaxed">{card.answer}</p>
                       {card.explanation && (
@@ -786,18 +786,18 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
             {/* Back — 答案 */}
             <Card className="absolute inset-0 rounded-3xl shadow-2xl [backface-visibility:hidden] [transform:rotateY(180deg)]
               border border-transparent bg-clip-padding
-              before:absolute before:inset-0 before:rounded-3xl before:p-[1px] before:bg-gradient-to-br before:from-emerald-400/40 before:via-emerald-400/10 before:to-transparent before:-z-10 before:[mask:linear-gradient(#fff_0_0)_content-box,linear-gradient(#fff_0_0)] before:[mask-composite:exclude]
+              before:absolute before:inset-0 before:rounded-3xl before:p-[1px] before:bg-gradient-to-br before:from-teal-400/40 before:via-teal-400/10 before:to-transparent before:-z-10 before:[mask:linear-gradient(#fff_0_0)_content-box,linear-gradient(#fff_0_0)] before:[mask-composite:exclude]
               bg-card overflow-hidden">
               {/* 顶部装饰区 — 渐变背景 */}
-              <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-emerald-50/60 to-transparent dark:from-emerald-950/20 dark:to-transparent pointer-events-none" />
+              <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-teal-50/60 to-transparent dark:from-teal-950/20 dark:to-transparent pointer-events-none" />
 
               <CardContent className="relative flex flex-col h-full min-h-[260px] sm:min-h-[450px] overflow-y-auto overscroll-contain">
                 {/* 答案区域 — 分层显示: 核心答案 + 可展开详情 */}
                 <div className="flex-1 flex flex-col justify-center px-4 sm:px-14 py-4 sm:py-14">
                   {/* 标签 */}
                   <div className="flex items-center gap-2 mb-2 sm:mb-5">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-[0.2em] bg-emerald-100/60 dark:bg-emerald-900/20 rounded-md px-2 py-0.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-[11px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-[0.2em] bg-teal-100/60 dark:bg-teal-900/20 rounded-md px-2 py-0.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
                       答案
                     </span>
                   </div>
@@ -813,7 +813,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
                       <button
                         type="button"
                         onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
-                        className="flex items-center gap-2 mt-4 sm:mt-5 w-full max-w-xl rounded-xl border border-emerald-200/60 dark:border-emerald-800/40 bg-emerald-50/50 dark:bg-emerald-950/20 px-4 h-11 text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/30 active:scale-[0.98] transition-all"
+                        className="flex items-center gap-2 mt-4 sm:mt-5 w-full max-w-xl rounded-xl border border-teal-200/60 dark:border-teal-800/40 bg-teal-50/50 dark:bg-teal-950/20 px-4 h-11 text-sm font-medium text-teal-700 dark:text-teal-300 hover:bg-teal-100/80 dark:hover:bg-teal-900/30 active:scale-[0.98] transition-all"
                       >
                         <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-300 ${expanded ? "rotate-180" : ""}`} />
                         {expanded ? "收起详细解释" : "查看详细解释"}
@@ -919,8 +919,8 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
                 <Button size="sm" variant="outline" className="rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-green-200 dark:border-green-800 text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-950/30" onClick={() => handleSelfAssess(3)}>
                   <kbd className="text-[11px] font-mono bg-green-100 dark:bg-green-900/40 px-1 rounded">3</kbd> 记住
                 </Button>
-                <Button size="sm" variant="outline" className="rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" onClick={() => handleSelfAssess(4)}>
-                  <kbd className="text-[11px] font-mono bg-emerald-100 dark:bg-emerald-900/40 px-1 rounded">4</kbd> 秒答
+                <Button size="sm" variant="outline" className="rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-teal-200 dark:border-teal-800 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/30" onClick={() => handleSelfAssess(4)}>
+                  <kbd className="text-[11px] font-mono bg-teal-100 dark:bg-teal-900/40 px-1 rounded">4</kbd> 秒答
                 </Button>
                 <span className="hidden sm:inline text-[11px] text-muted-foreground/30 ml-1">快捷键 1-4</span>
               </>
@@ -935,7 +935,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
         options={[
           { icon: Download, title: "导出 CSV", description: "表格格式，可导入 Anki 等工具", onClick: handleExportCSV },
           { icon: Download, iconColor: "text-primary", title: "PDF — 左右对照", description: "每张卡片左侧问题、右侧答案", onClick: () => handleExportPDF("side-by-side") },
-          { icon: Download, iconColor: "text-emerald-500", title: "PDF — Anki 风格", description: "所有问题在前，答案在后（分页打印）", onClick: () => handleExportPDF("anki") },
+          { icon: Download, iconColor: "text-teal-500", title: "PDF — Anki 风格", description: "所有问题在前，答案在后（分页打印）", onClick: () => handleExportPDF("anki") },
         ]}
       />
       {confirmDialog}

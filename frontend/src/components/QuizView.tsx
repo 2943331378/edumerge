@@ -503,8 +503,8 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                         {(() => {
                           const w = weakness.find((w) => w.deckId === deck.id);
                           if (!w || w.totalQuestions === 0) return null;
-                          const color = w.accuracyRate >= 80 ? "bg-emerald-500" : w.accuracyRate >= 60 ? "bg-amber-500" : "bg-red-500";
-                          const textColor = w.accuracyRate >= 80 ? "text-emerald-600 dark:text-emerald-400" : w.accuracyRate >= 60 ? "text-amber-600 dark:text-amber-400" : "text-red-600 dark:text-red-400";
+                          const color = w.accuracyRate >= 80 ? "bg-teal-500" : w.accuracyRate >= 60 ? "bg-amber-500" : "bg-red-500";
+                          const textColor = w.accuracyRate >= 80 ? "text-teal-600 dark:text-teal-400" : w.accuracyRate >= 60 ? "text-amber-600 dark:text-amber-400" : "text-red-600 dark:text-red-400";
                           return (
                             <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${textColor}`}>
                               <span className={`inline-block h-1.5 w-1.5 rounded-full ${color}`} />
@@ -541,7 +541,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                           className={cn(
                             "font-semibold tabular-nums",
                             a.scorePercent >= 80
-                              ? "text-emerald-600"
+                              ? "text-teal-600"
                               : a.scorePercent >= 60
                                 ? "text-amber-600"
                                 : "text-destructive",
@@ -679,7 +679,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
               {reviewMode ? "错题回顾" : (currentDeck?.title ?? "")}
             </span>
             {!reviewMode && !manageMode && answers.length > 0 && (
-              <span className="text-[11px] text-emerald-600/60 dark:text-emerald-400/60 font-medium">{answers.filter((a) => a.correct).length}/{answers.length}</span>
+              <span className="text-[11px] text-teal-600/60 dark:text-teal-400/60 font-medium">{answers.filter((a) => a.correct).length}/{answers.length}</span>
             )}
             {reviewMode && (
               <span className="text-[11px] text-muted-foreground/40">{reviewIdx + 1}/{wrongQuizzes.length}</span>
@@ -732,7 +732,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                         <p className="text-xs text-foreground/85 leading-relaxed">{quiz.question}</p>
                         <div className="flex flex-wrap gap-1 mt-1">
                           {quiz.options.map((opt, oi) => (
-                            <span key={opt} className={`text-[11px] px-1.5 py-0.5 rounded ${opt === quiz.answer ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground/70'}`}>
+                            <span key={opt} className={`text-[11px] px-1.5 py-0.5 rounded ${opt === quiz.answer ? 'bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300' : 'bg-muted text-muted-foreground/70'}`}>
                               <span className="font-medium mr-0.5">{String.fromCharCode(65 + oi)}.</span>{opt}
                             </span>
                           ))}
@@ -823,7 +823,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                   className={cn(
                     "flex-1 rounded-xl border px-4 py-2.5 text-sm outline-none transition-all",
                     !activeSubmitted && "border-border/60 bg-background focus:border-primary/50 focus:ring-2 focus:ring-primary/10",
-                    activeSubmitted && isAnswerMatch(activeSelected ?? "", quiz?.answer ?? "") && "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20",
+                    activeSubmitted && isAnswerMatch(activeSelected ?? "", quiz?.answer ?? "") && "border-teal-500 bg-teal-50 dark:bg-teal-950/20",
                     activeSubmitted && !isAnswerMatch(activeSelected ?? "", quiz?.answer ?? "") && "border-destructive bg-destructive/5",
                   )}
                   onKeyDown={(e) => { if (e.key === "Enter" && !activeSubmitted && activeSelected) handleSubmitOpt(); }}
@@ -834,7 +834,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                 <div className={cn(
                   "flex items-center gap-2 rounded-xl px-4 py-3 text-sm",
                   isAnswerMatch(activeSelected ?? "", quiz?.answer ?? "")
-                    ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300"
+                    ? "bg-teal-50 dark:bg-teal-950/20 text-teal-700 dark:text-teal-300"
                     : "bg-destructive/5 text-destructive"
                 )}>
                   {isAnswerMatch(activeSelected ?? "", quiz?.answer ?? "")
@@ -862,7 +862,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                       !activeSubmitted && "hover:border-primary/40 hover:bg-muted/40 cursor-pointer",
                       activeSubmitted && "cursor-default",
                       isSelected && !activeSubmitted && "border-primary bg-primary/5",
-                      showCorrect && "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300",
+                      showCorrect && "border-teal-500 bg-teal-50 dark:bg-teal-950/20 text-teal-700 dark:text-teal-300",
                       showWrong && "border-destructive bg-destructive/5 text-destructive",
                       !isSelected && !showCorrect && activeSubmitted && "text-muted-foreground/50"
                     )}
@@ -870,12 +870,12 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                     <div className="flex items-center gap-2">
                       <span className={cn(
                         "flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-medium",
-                        showCorrect ? "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300" :
+                        showCorrect ? "bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300" :
                         showWrong ? "bg-destructive/10 text-destructive" :
                         isSelected && !activeSubmitted ? "bg-primary/10 text-primary" :
                         "bg-muted text-muted-foreground/60",
                       )}>{letter}</span>
-                      {showCorrect && <Check className="h-4 w-4 shrink-0 text-emerald-500" />}
+                      {showCorrect && <Check className="h-4 w-4 shrink-0 text-teal-500" />}
                       {showWrong && <X className="h-4 w-4 shrink-0 text-destructive" />}
                       <span>{opt}</span>
                     </div>

@@ -617,7 +617,7 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
                 key={`${i}-${j}`}
                 className={cn(
                   "px-2 -mx-2",
-                  part.added && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+                  part.added && "bg-teal-500/10 text-teal-700 dark:text-teal-400",
                   part.removed && "bg-red-500/10 text-red-700 dark:text-red-400 line-through",
                   !part.added && !part.removed && "text-muted-foreground/60",
                 )}
@@ -746,7 +746,7 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
                     <Card className="rounded-2xl border-border/60 bg-muted/20 shadow-sm">
                       <CardContent className="p-4">
                         <div className="flex items-center gap-2 text-sm font-medium text-foreground/80">
-                          <BookOpenCheck className="h-4 w-4 text-emerald-500" />
+                          <BookOpenCheck className="h-4 w-4 text-teal-500" />
                           目录
                         </div>
                         <nav className="mt-3 space-y-0.5 text-xs">

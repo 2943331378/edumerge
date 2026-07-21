@@ -18,11 +18,11 @@ import {
 /* ─── Step definitions ─── */
 const STEPS = [
   { id: 1, label: "文档大纲", icon: Upload, color: "text-primary", bg: "bg-primary/10" },
-  { id: 2, label: "生成笔记", icon: NotebookText, color: "text-purple-500", bg: "bg-purple-500/10" },
+  { id: 2, label: "生成笔记", icon: NotebookText, color: "text-primary", bg: "bg-primary/10" },
   { id: 3, label: "思维导图", icon: GitFork, color: "text-primary", bg: "bg-primary/10" },
-  { id: 4, label: "练卡片",   icon: Layers, color: "text-amber-500", bg: "bg-amber-500/10" },
-  { id: 5, label: "做测验",   icon: HelpCircle, color: "text-rose-500", bg: "bg-rose-500/10" },
-  { id: 6, label: "学习日志", icon: BookOpen, color: "text-amber-500", bg: "bg-amber-500/10" },
+  { id: 4, label: "练卡片",   icon: Layers, color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
+  { id: 5, label: "做测验",   icon: HelpCircle, color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
+  { id: 6, label: "学习日志", icon: BookOpen, color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10" },
 ];
 
 const STEP_TIPS: Record<number, string> = {
@@ -188,8 +188,8 @@ function DemoNote() {
     <div className="flex-1 overflow-auto p-4 md:p-6">
       <div className="max-w-2xl mx-auto">
         <div className="flex items-center gap-3 mb-4">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/10">
-            <NotebookText className="h-5 w-5 text-purple-500" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10">
+            <NotebookText className="h-5 w-5 text-primary" />
           </div>
           <div>
             <h2 className="text-base font-semibold">{demoNote.title}</h2>
@@ -208,8 +208,8 @@ function DemoNote() {
    Step 3: 思维导图 (CSS Tree)
    ═══════════════════════════════════════════ */
 function MindMapNode({ node, depth = 0 }: { node: { name: string; children?: any[] }; depth?: number }) {
-  const bgColors = ["bg-primary/10", "bg-amber-500/10", "bg-rose-500/10", "bg-orange-500/10"];
-  const textColors = ["text-primary", "text-amber-600 dark:text-amber-400", "text-rose-600 dark:text-rose-400", "text-orange-600 dark:text-orange-400"];
+  const bgColors = ["bg-primary/10", "bg-amber-500/10", "bg-teal-500/10", "bg-teal-500/10"];
+  const textColors = ["text-primary", "text-amber-600 dark:text-amber-400", "text-teal-600 dark:text-teal-400", "text-teal-600 dark:text-teal-400"];
   const colorIdx = depth % 4;
 
   return (
@@ -407,7 +407,7 @@ function DemoQuiz() {
           <div className="text-center space-y-3">
             <div className={cn(
               "inline-flex h-16 w-16 items-center justify-center rounded-full mx-auto",
-              pct >= 80 ? "bg-primary/10" : pct >= 60 ? "bg-amber-500/10" : "bg-rose-500/10",
+              pct >= 80 ? "bg-primary/10" : pct >= 60 ? "bg-amber-500/10" : "bg-destructive/10",
             )}>
               <span className="text-2xl font-bold">{pct}%</span>
             </div>
@@ -422,14 +422,14 @@ function DemoQuiz() {
           {/* Wrong answers review */}
           {answers.some((a, i) => a !== demoQuizzes[i].answer) && (
             <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-rose-500">错题回顾</h3>
+              <h3 className="text-sm font-semibold text-destructive">错题回顾</h3>
               {demoQuizzes.map((q, i) => {
                 if (answers[i] === q.answer) return null;
                 return (
-                  <div key={q.id} className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-4 space-y-2">
+                  <div key={q.id} className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 space-y-2">
                     <p className="text-sm font-medium">{q.question}</p>
                     <p className="text-xs text-muted-foreground">
-                      你的答案：<span className="text-rose-500">{q.options[answers[i]!]}</span>
+                      你的答案：<span className="text-destructive">{q.options[answers[i]!]}</span>
                     </p>
                     <p className="text-xs text-muted-foreground">
                       正确答案：<span className="text-primary">{q.options[q.answer]}</span>
@@ -460,8 +460,8 @@ function DemoQuiz() {
     <div className="flex-1 overflow-auto p-4 md:p-6">
       <div className="max-w-xl mx-auto space-y-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/10">
-            <HelpCircle className="h-5 w-5 text-rose-500" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10">
+            <HelpCircle className="h-5 w-5 text-amber-600 dark:text-amber-400" />
           </div>
           <div>
             <h2 className="text-base font-semibold">知识测验</h2>
@@ -497,7 +497,7 @@ function DemoQuiz() {
                     "w-full flex items-center gap-3 rounded-lg border px-4 py-3 text-left text-sm transition-all",
                     !showResult && "hover:border-primary/30 hover:bg-primary/5 cursor-pointer",
                     showResult && isAnswer && "border-primary/50 bg-primary/10 text-primary dark:text-primary",
-                    showResult && isSelected && !isAnswer && "border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-400",
+                    showResult && isSelected && !isAnswer && "border-destructive/50 bg-destructive/10 text-destructive dark:text-destructive",
                     showResult && !isSelected && !isAnswer && "opacity-50",
                     !showResult && !isSelected && "border-border/50",
                   )}
@@ -505,7 +505,7 @@ function DemoQuiz() {
                   <span className={cn(
                     "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium",
                     showResult && isAnswer && "border-primary bg-primary text-white",
-                    showResult && isSelected && !isAnswer && "border-rose-500 bg-rose-500 text-white",
+                    showResult && isSelected && !isAnswer && "border-destructive bg-destructive text-white",
                     !showResult && "border-muted-foreground/30",
                   )}>
                     {showResult && isAnswer ? <Check className="h-3 w-3" /> :
@@ -554,7 +554,7 @@ const CATEGORY_MAP: Record<string, { label: string; icon: any; color: string; bg
   insight: { label: "洞察", icon: Lightbulb, color: "text-amber-500", bg: "bg-amber-500/10" },
   question: { label: "疑问", icon: HelpCircleIcon, color: "text-primary", bg: "bg-primary/10" },
   connection: { label: "关联", icon: Link2, color: "text-primary", bg: "bg-primary/10" },
-  todo: { label: "待办", icon: ListTodo, color: "text-purple-500", bg: "bg-purple-500/10" },
+  todo: { label: "待办", icon: ListTodo, color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10" },
 };
 
 function DemoFlowNote() {
@@ -565,8 +565,8 @@ function DemoFlowNote() {
     <div className="flex-1 overflow-auto p-4 md:p-6">
       <div className="max-w-2xl mx-auto space-y-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10">
-            <BookOpen className="h-5 w-5 text-amber-500" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-500/10">
+            <BookOpen className="h-5 w-5 text-teal-600 dark:text-teal-400" />
           </div>
           <div>
             <h2 className="text-base font-semibold">学习日志</h2>
