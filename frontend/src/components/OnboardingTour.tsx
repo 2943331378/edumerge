@@ -20,11 +20,11 @@ function tourKey(userId?: number | null): string {
 
 const flowSteps = [
   { icon: Upload, label: "文档大纲", c: "text-primary", bg: "bg-primary/10" },
-  { icon: NotebookText, label: "生成笔记", c: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
-  { icon: GitFork, label: "思维导图", c: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10" },
-  { icon: Layers, label: "闪卡记忆", c: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10" },
-  { icon: HelpCircle, label: "测验巩固", c: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/10" },
-  { icon: BookOpen, label: "学习日志", c: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10" },
+  { icon: NotebookText, label: "生成笔记", c: "text-primary", bg: "bg-primary/10" },
+  { icon: GitFork, label: "思维导图", c: "text-primary", bg: "bg-primary/10" },
+  { icon: Layers, label: "闪卡记忆", c: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
+  { icon: HelpCircle, label: "测验巩固", c: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
+  { icon: BookOpen, label: "学习日志", c: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10" },
 ];
 
 /** 6 步流程图 — 欢迎页的核心视觉 */

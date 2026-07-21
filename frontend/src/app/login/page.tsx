@@ -8,42 +8,11 @@ import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
 import {
   LogIn, Lock, Eye, EyeOff, ArrowRight, Sparkles, Play, User as UserIcon,
-  FileText, NotebookText, GitFork, Layers, HelpCircle, BookOpen, ChevronRight,
+  ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/BrandMark";
 
-/* ─── 打字效果 ─── */
-function TypeWriter({ texts }: { texts: string[] }) {
-  const [idx, setIdx] = useState(0);
-  const [charIdx, setCharIdx] = useState(0);
-  const [del, setDel] = useState(false);
-
-  useEffect(() => {
-    const cur = texts[idx];
-    if (!del && charIdx < cur.length) { const t = setTimeout(() => setCharIdx(v => v + 1), 60); return () => clearTimeout(t); }
-    if (!del && charIdx === cur.length) { const t = setTimeout(() => setDel(true), 2500); return () => clearTimeout(t); }
-    if (del && charIdx > 0) { const t = setTimeout(() => setCharIdx(v => v - 1), 30); return () => clearTimeout(t); }
-    if (del && charIdx === 0) { setDel(false); setIdx(v => (v + 1) % texts.length); }
-  }, [charIdx, del, idx, texts]);
-
-  return (
-    <span>
-      {texts[idx].slice(0, charIdx)}
-      <span className="animate-pulse text-primary">|</span>
-    </span>
-  );
-}
-
-/* ─── 6 步流程图标 ─── */
-const STEPS = [
-  { icon: FileText, label: "大纲", c: "text-primary", bg: "bg-primary/10", ring: "ring-primary/20" },
-  { icon: NotebookText, label: "笔记", c: "text-amber-400", bg: "bg-amber-500/10", ring: "ring-amber-500/20" },
-  { icon: GitFork, label: "导图", c: "text-rose-400", bg: "bg-rose-500/10", ring: "ring-rose-500/20" },
-  { icon: Layers, label: "闪卡", c: "text-teal-400", bg: "bg-teal-500/10", ring: "ring-teal-500/20" },
-  { icon: HelpCircle, label: "测验", c: "text-violet-400", bg: "bg-violet-500/10", ring: "ring-violet-500/20" },
-  { icon: BookOpen, label: "日志", c: "text-emerald-400", bg: "bg-emerald-500/10", ring: "ring-emerald-500/20" },
-];
 
 export default function LoginPage() {
   const router = useRouter();
@@ -75,10 +44,9 @@ export default function LoginPage() {
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background p-4">
       {/* ════════ Unified Background ════════ */}
       <div className="absolute inset-0">
-        {/* Gradient orbs — spread across entire viewport */}
-        <div className="absolute left-[-10%] top-[-15%] h-[60vh] w-[60vh] rounded-full bg-primary/[0.07] blur-[120px] animate-[drift1_20s_ease-in-out_infinite]" />
-        <div className="absolute right-[-5%] bottom-[-10%] h-[50vh] w-[50vh] rounded-full bg-amber-500/[0.05] blur-[100px] animate-[drift2_25s_ease-in-out_infinite]" />
-        <div className="absolute left-[40%] top-[60%] h-[35vh] w-[35vh] rounded-full bg-rose-500/[0.03] blur-[80px] animate-[drift3_18s_ease-in-out_infinite]" />
+        {/* Gradient orbs — brand terracotta only */}
+        <div className="absolute left-[-10%] top-[-15%] h-[60vh] w-[60vh] rounded-full bg-primary/[0.06] blur-[120px]" />
+        <div className="absolute right-[-5%] bottom-[-10%] h-[50vh] w-[50vh] rounded-full bg-primary/[0.04] blur-[100px]" />
         {/* Dot grid — spans full width */}
         <div
           className="absolute inset-0 opacity-[0.035] dark:opacity-[0.04]"
@@ -91,59 +59,38 @@ export default function LoginPage() {
 
       {/* ════════ Main Content — Two-column within one canvas ════════ */}
       <div className="relative z-10 flex w-full max-w-5xl items-center gap-8 lg:gap-12">
-        {/* ─── Left: Brand Story ─── */}
+        {/* ─── Left: Brand ─── */}
         <div className="hidden md:flex md:w-[340px] lg:w-[400px] shrink-0 flex-col gap-6 animate-in fade-in slide-in-from-left-6 duration-700">
-          {/* Logo */}
           <BrandMark variant="hero" showSubtitle />
 
-          {/* Headline */}
           <div>
             <h2 className="text-2xl lg:text-[28px] font-bold tracking-tight leading-[1.3]">
               上传一份材料
               <br />
-              <span className="text-primary">AI 帮你 6 步吃透它</span>
+              <span className="text-primary">三步学好它</span>
             </h2>
             <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
-              <TypeWriter texts={[
-                "自动提取大纲，生成结构化笔记……",
-                "思维导图可视化你的知识脉络……",
-                "闪卡 + 测验，科学巩固记忆……",
-                "AI 对话助手，随时答疑解惑……",
-              ]} />
+              读懂 → 记住 → 沉淀。AI 帮你把任何学习材料变成自己的知识体系。
             </p>
           </div>
 
-          {/* 6-step flow — inline pill row */}
+          {/* 3 phase labels */}
           <div className="flex flex-wrap gap-2">
-            {STEPS.map((s, i) => (
-              <div
-                key={s.label}
+            {[
+              { label: "读懂", accent: "text-primary border-primary/20 bg-primary/5" },
+              { label: "记住", accent: "text-amber-600 dark:text-amber-400 border-amber-500/20 bg-amber-500/5" },
+              { label: "沉淀", accent: "text-teal-600 dark:text-teal-400 border-teal-500/20 bg-teal-500/5" },
+            ].map((p) => (
+              <span
+                key={p.label}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-full border px-2.5 py-1.5",
-                  "bg-background/60 backdrop-blur-sm",
-                  s.ring, "border-current/10",
-                  "hover:scale-105 transition-all duration-300 cursor-default",
+                  "rounded-full border px-3 py-1.5 text-xs font-medium",
+                  p.accent,
                 )}
-                style={{ animationDelay: `${i * 80}ms` }}
               >
-                <s.icon className={cn("h-3.5 w-3.5", s.c)} />
-                <span className="text-xs font-medium text-foreground/80">{s.label}</span>
-              </div>
+                {p.label}
+              </span>
             ))}
-          </div>
-
-          {/* Social proof */}
-          <div className="flex items-center gap-3 pt-1">
-            <div className="flex -space-x-2">
-              {["bg-primary", "bg-amber-600", "bg-rose-500", "bg-stone-500"].map((c, i) => (
-                <div key={i} className={cn("h-7 w-7 rounded-full border-2 border-background flex items-center justify-center text-[11px] font-bold text-white", c)}>
-                  {["L", "Y", "M", "K"][i]}
-                </div>
-              ))}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              <span className="text-foreground font-medium">128+</span> 位学习者在使用
-            </p>
           </div>
         </div>
 

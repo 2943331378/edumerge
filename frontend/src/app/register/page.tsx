@@ -15,7 +15,7 @@ import { BrandMark } from "@/components/BrandMark";
 /* ─── 价值点 ─── */
 const VALUE_PROPS = [
   { icon: BrainCircuit, title: "AI 深度理解", desc: "不是简单摘要，而是多维度知识加工", color: "text-primary", bg: "bg-primary/10" },
-  { icon: Zap, title: "6 步学习闭环", desc: "大纲→笔记→导图→闪卡→测验→日志", color: "text-amber-400", bg: "bg-amber-500/10" },
+  { icon: Zap, title: "三步学习法", desc: "读懂 → 记住 → 沉淀，有目标的深度学习闭环", color: "text-amber-400", bg: "bg-amber-500/10" },
   { icon: Shield, title: "零幻觉 RAG", desc: "每个回答都可追溯到原文出处", color: "text-blue-400", bg: "bg-blue-500/10" },
 ];
 

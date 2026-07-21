@@ -65,22 +65,22 @@ function FloatingOrbs() {
 
 /* ─── 知识产出物定义 ─── */
 const ARTIFACTS = [
-  { icon: NotebookText, label: "学习笔记", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10", border: "border-amber-500/20", delay: 0 },
-  { icon: GitFork, label: "思维导图", color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10", border: "border-rose-500/20", delay: 80 },
-  { icon: Layers, label: "闪卡记忆", color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10", border: "border-teal-500/20", delay: 160 },
-  { icon: HelpCircle, label: "测验巩固", color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/10", border: "border-violet-500/20", delay: 240 },
-  { icon: BookOpen, label: "学习日志", color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10", border: "border-emerald-500/20", delay: 320 },
-  { icon: Brain, label: "知识图谱", color: "text-sky-600 dark:text-sky-400", bg: "bg-sky-500/10", border: "border-sky-500/20", delay: 400 },
+  { icon: NotebookText, label: "学习笔记", color: "text-primary", bg: "bg-primary/10", border: "border-primary/20", delay: 0 },
+  { icon: GitFork, label: "思维导图", color: "text-primary", bg: "bg-primary/10", border: "border-primary/20", delay: 80 },
+  { icon: Layers, label: "闪卡记忆", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10", border: "border-amber-500/20", delay: 160 },
+  { icon: HelpCircle, label: "测验巩固", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10", border: "border-amber-500/20", delay: 240 },
+  { icon: BookOpen, label: "学习日志", color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10", border: "border-teal-500/20", delay: 320 },
+  { icon: Brain, label: "知识图谱", color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10", border: "border-teal-500/20", delay: 400 },
 ];
 
 /* ─── 流程步骤可视化（用于下方的精简版 6 步展示） ─── */
 const FLOW_STEPS = [
   { icon: FileText, label: "上传文档", color: "text-primary", bg: "bg-primary/10" },
-  { icon: NotebookText, label: "生成笔记", color: "text-amber-700 dark:text-amber-400", bg: "bg-amber-500/10" },
-  { icon: GitFork, label: "思维导图", color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10" },
-  { icon: Layers, label: "闪卡记忆", color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10" },
-  { icon: HelpCircle, label: "测验巩固", color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/10" },
-  { icon: BookOpen, label: "学习日志", color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10" },
+  { icon: NotebookText, label: "生成笔记", color: "text-primary", bg: "bg-primary/10" },
+  { icon: GitFork, label: "思维导图", color: "text-primary", bg: "bg-primary/10" },
+  { icon: Layers, label: "闪卡记忆", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
+  { icon: HelpCircle, label: "测验巩固", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
+  { icon: BookOpen, label: "学习日志", color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10" },
 ];
 
 /* ─── 特性卡片数据 ─── */
@@ -95,31 +95,31 @@ const FEATURES = [
     icon: NotebookText,
     title: "AI 学习笔记",
     desc: "自动提炼关键概念、公式、案例，生成结构化笔记",
-    color: "from-amber-500 to-amber-600",
+    color: "from-primary to-primary/80",
   },
   {
     icon: GitFork,
     title: "思维导图",
     desc: "可视化知识脉络，支持拖拽交互与 PNG 导出",
-    color: "from-rose-500 to-rose-600",
+    color: "from-primary to-primary/80",
   },
   {
     icon: Layers,
     title: "闪卡记忆",
     desc: "AI 生成正反面闪卡，基于 SM-2 算法间隔重复",
-    color: "from-teal-500 to-teal-600",
+    color: "from-amber-500 to-amber-600",
   },
   {
     icon: HelpCircle,
     title: "测验巩固",
     desc: "自动出题检验掌握程度，错题收录到全局错题本",
-    color: "from-violet-500 to-violet-600",
+    color: "from-amber-500 to-amber-600",
   },
   {
     icon: Sparkles,
     title: "AI 对话助手",
     desc: "基于文档内容的 RAG 问答，回答可追溯到原文",
-    color: "from-sky-500 to-sky-600",
+    color: "from-teal-500 to-teal-600",
   },
 ];
 
@@ -246,7 +246,7 @@ export default function LandingPage() {
 
         {/* ── 副标题 + typewriter ── */}
         <p className="mt-4 text-sm sm:text-base text-muted-foreground text-center max-w-xl leading-relaxed">
-          自动提取大纲 → 生成笔记 → 思维导图 → 闪卡记忆 → 测验巩固 → 智能复习
+          三步学好一份材料：<span className="text-primary font-medium">读懂</span> · <span className="text-amber-600 dark:text-amber-400 font-medium">记住</span> · <span className="text-teal-600 dark:text-teal-400 font-medium">沉淀</span>
         </p>
         <p className="mt-2 text-sm text-muted-foreground/60 h-6">
           <TypeWriter
@@ -406,78 +406,137 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ════════ 6-Step Flow Visual ════════ */}
+      {/* ════════ 三步学习法 ════════ */}
       <section className="relative z-10 px-4 pb-16 sm:pb-24">
         <div className="max-w-4xl mx-auto">
-          <div className="text-center mb-8">
+          <div className="text-center mb-10">
             <p className="text-xs font-medium text-muted-foreground/50 uppercase tracking-widest mb-2">
               学习路径
             </p>
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
-              一份材料，<span className="text-primary">六步吃透</span>
+              三步学好一份材料
             </h2>
+            <p className="mt-2 text-sm text-muted-foreground max-w-lg mx-auto">
+              不再被工具列表淹没 — 每一步都有清晰的目标和产出
+            </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-0">
-            {FLOW_STEPS.map((step, i) => (
-              <div key={step.label} className="flex items-center">
-                <div className={cn(
-                  "flex flex-col items-center gap-1.5 px-3 py-2 rounded-xl",
-                  "hover:bg-muted/50 transition-all group cursor-default",
-                )}>
-                  <div className={cn(
-                    "flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-xl border transition-all",
-                    step.bg, "border-current/10",
-                    "group-hover:scale-110 group-hover:shadow-lg",
-                  )}>
-                    <step.icon className={cn("h-5 w-5 sm:h-6 sm:w-6", step.color)} />
-                  </div>
-                  <span className="text-xs font-medium text-muted-foreground group-hover:text-foreground transition-colors">
-                    {step.label}
-                  </span>
-                </div>
-                {i < FLOW_STEPS.length - 1 && (
-                  <ChevronRight className="h-4 w-4 text-muted-foreground/25 hidden sm:block mx-1" />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {[
+              {
+                phase: "读懂",
+                accent: "text-primary",
+                bg: "bg-primary/5",
+                border: "border-primary/20",
+                desc: "理解文档内容",
+                steps: [
+                  { icon: FileText, label: "文档大纲", desc: "AI 提取章节结构" },
+                  { icon: NotebookText, label: "生成笔记", desc: "结构化学习笔记" },
+                  { icon: GitFork, label: "思维导图", desc: "可视化知识脉络" },
+                ],
+              },
+              {
+                phase: "记住",
+                accent: "text-amber-600 dark:text-amber-400",
+                bg: "bg-amber-500/5",
+                border: "border-amber-500/20",
+                desc: "把重点记牢",
+                steps: [
+                  { icon: Layers, label: "闪卡记忆", desc: "SM-2 间隔重复" },
+                  { icon: HelpCircle, label: "测验巩固", desc: "自动出题 + 错题本" },
+                ],
+              },
+              {
+                phase: "沉淀",
+                accent: "text-teal-600 dark:text-teal-400",
+                bg: "bg-teal-500/5",
+                border: "border-teal-500/20",
+                desc: "形成自己的体系",
+                steps: [
+                  { icon: BookOpen, label: "学习日志", desc: "AI 自动提取要点" },
+                  { icon: Brain, label: "知识图谱", desc: "跨文档概念关联" },
+                ],
+              },
+            ].map((phase) => (
+              <div
+                key={phase.phase}
+                className={cn(
+                  "rounded-2xl border p-5",
+                  phase.bg, phase.border,
+                  "transition-all duration-300 hover:shadow-md",
                 )}
+              >
+                <div className="flex items-center gap-2 mb-4">
+                  <span className={cn("text-lg font-bold font-brand-heading", phase.accent)}>
+                    {phase.phase}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{phase.desc}</span>
+                </div>
+                <div className="space-y-2.5">
+                  {phase.steps.map((step) => (
+                    <div key={step.label} className="flex items-center gap-3">
+                      <div className={cn(
+                        "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+                        phase.bg, "border", phase.border,
+                      )}>
+                        <step.icon className={cn("h-3.5 w-3.5", phase.accent)} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground">{step.label}</p>
+                        <p className="text-xs text-muted-foreground">{step.desc}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* ════════ Features Grid ════════ */}
+      {/* ════════ 核心理念 ════════ */}
       <section className="relative z-10 px-4 pb-16 sm:pb-24">
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-10 sm:mb-14">
             <p className="text-xs font-medium text-muted-foreground/50 uppercase tracking-widest mb-2">
-              核心功能
+              核心理念
             </p>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              不只是阅读，<span className="text-primary">是深度学习</span>
+              让 AI 帮你<span className="text-primary">真正学会</span>
             </h2>
             <p className="mt-3 text-sm sm:text-base text-muted-foreground max-w-xl mx-auto">
-              AI 帮你把任何学习材料拆解、重组、内化，形成完整的知识网络
+              从读懂到记住再到沉淀 — 不是表面的工具堆砌，而是有目标的深度学习闭环
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-            {FEATURES.map((f) => (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {[
+              {
+                title: "文档 → 知识",
+                desc: "上传一份材料，AI 自动解析结构、提取关键概念、生成笔记和思维导图。不再被动阅读，主动理解和组织。",
+                accent: "text-primary",
+              },
+              {
+                title: "记忆 → 巩固",
+                desc: "AI 生成闪卡和测验题，SM-2 算法精准安排每次复习。错题自动收录，薄弱点一目了然。学不好才怪。",
+                accent: "text-amber-600 dark:text-amber-400",
+              },
+              {
+                title: "碎片 → 体系",
+                desc: "学习日志记录每一份洞察，知识图谱串联跨文档概念。你的知识体系，随时间自然增长。",
+                accent: "text-teal-600 dark:text-teal-400",
+              },
+            ].map((item) => (
               <div
-                key={f.title}
+                key={item.title}
                 className={cn(
-                  "group relative rounded-2xl border border-border/50 bg-card/50 backdrop-blur p-5 sm:p-6",
-                  "hover:border-primary/30 hover:shadow-lg hover:shadow-primary/5",
-                  "transition-all duration-300",
+                  "group relative rounded-2xl border border-border/50 bg-card/50 backdrop-blur p-6",
+                  "hover:border-primary/20 hover:shadow-md transition-all duration-300",
                 )}
               >
-                <div className={cn(
-                  "inline-flex h-10 w-10 items-center justify-center rounded-xl mb-4",
-                  "bg-gradient-to-br text-white shadow-md",
-                  f.color,
-                )}>
-                  <f.icon className="h-5 w-5" />
-                </div>
-                <h3 className="text-[15px] font-semibold mb-1.5">{f.title}</h3>
-                <p className="text-[13px] leading-relaxed text-muted-foreground">{f.desc}</p>
+                <h3 className={cn("text-lg font-brand-heading mb-3", item.accent)}>
+                  {item.title}
+                </h3>
+                <p className="text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
               </div>
             ))}
           </div>
