@@ -426,21 +426,6 @@ CREATE TABLE IF NOT EXISTS concept_mastery (
     FOREIGN KEY (concept_id) REFERENCES knowledge_concepts(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Agent概念掌握度表';
 
--- ===== 学习者画像表 =====
-CREATE TABLE IF NOT EXISTS learner_profiles (
-    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '记录ID',
-    user_id BIGINT NOT NULL COMMENT '用户ID',
-    daily_study_minutes INT DEFAULT 60 COMMENT '每日学习时间(分钟)',
-    preferred_time VARCHAR(10) DEFAULT 'evening' COMMENT '偏好学习时段: morning/afternoon/evening/night',
-    attention_span_minutes INT DEFAULT 25 COMMENT '注意力时长(分钟)',
-    exam_date DATE COMMENT '考试日期',
-    exam_subject VARCHAR(100) COMMENT '考试科目',
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    INDEX idx_lp_user_id (user_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='学习者画像表';
-
 -- ===== Agent 运行状态表（崩溃恢复） =====
 CREATE TABLE IF NOT EXISTS agent_run_state (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '记录ID',

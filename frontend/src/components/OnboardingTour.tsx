@@ -194,7 +194,7 @@ interface TourStep {
 
 const TOUR_STEPS: TourStep[] = [
   {
-    title: "上传一份材料，\nAI 帮你 6 步吃透",
+    title: "上传一份材料，\nAI 帮你三步吃透",
     desc: "把你的 PDF、Word、PPTX 自动拆解为大纲、笔记、导图、闪卡、测验和学习日志。从被动阅读到主动学习的完整闭环。",
     illustration: <FlowDiagram />,
   },
@@ -204,8 +204,8 @@ const TOUR_STEPS: TourStep[] = [
     illustration: <UploadIllustration />,
   },
   {
-    title: "6 步学习路径，\n按自己的节奏走",
-    desc: "文档大纲 → 生成笔记 → 思维导图 → 闪卡记忆 → 测验巩固 → 学习日志。每一步都可以随时点击跳转。",
+    title: "三步学习法，\n读懂 · 记住 · 沉淀",
+    desc: "先读懂（大纲→笔记→导图），再记住（闪卡→测验），最后沉淀为自己的知识（学习日志）。每步都可随时点击跳转。",
     illustration: <PathIllustration />,
   },
   {

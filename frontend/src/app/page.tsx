@@ -19,8 +19,8 @@ import { DocumentOutlineView } from "@/components/DocumentOutlineView";
 import { StatsDashboard } from "@/components/StatsDashboard";
 import AgentRecommendationCard from "@/components/AgentRecommendationCard";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { TodayTasksCard } from "@/components/TodayTasksCard";
-import { ShortcutsHelp, ShortcutsButton } from "@/components/ShortcutsHelp";
+import { TodayActionCard, type TodayAction } from "@/components/TodayActionCard";
+import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { OnboardingTour, isOnboardingDone } from "@/components/OnboardingTour";
 import { StepHint, isStepHintDismissed, dismissStepHint } from "@/components/StepHint";
 import { useAuth } from "@/lib/auth-context";
@@ -33,8 +33,8 @@ import { toast } from "sonner";
 import {
   Upload, NotebookText, GitFork, Layers, HelpCircle,
   MessageSquare, ChevronLeft, ChevronRight,
-  FileText, Loader2, X, BarChart3, Menu, Search, LogOut, User, BookOpen, GitBranch,
-  CheckCircle2, Folder, PanelLeftClose,
+  FileText, Loader2, X, Menu, Search, LogOut, User, BookOpen,
+  CheckCircle2, Folder, PanelLeftClose, Sparkles,
 } from "lucide-react";
 
 const STEPS: StepDef[] = [
@@ -524,6 +524,34 @@ export default function HomePage() {
     return () => clearInterval(timer);
   }, [sessions, loadSessions]);
 
+  // A2.3: 文档处理完成 → toast 提示
+  const prevSessionsRef = useRef(sessions);
+  useEffect(() => {
+    const prev = prevSessionsRef.current;
+    prevSessionsRef.current = sessions;
+    for (const s of sessions) {
+      const prevS = prev.find((p) => p.id === s.id);
+      if (
+        prevS &&
+        prevS.docStatus &&
+        prevS.docStatus !== "COMPLETED" &&
+        s.docStatus === "COMPLETED"
+      ) {
+        toast.success("文档处理完成！", {
+          description: `「${s.fileName ?? s.title}」已就绪`,
+          action: {
+            label: "开始学习",
+            onClick: () => {
+              handleSelectSession(s.id);
+              setCurrentStep(2);
+            },
+          },
+          duration: 8000,
+        });
+      }
+    }
+  }, [sessions]); // eslint-disable-line
+
   const sidebarDocs: UploadedDoc[] = sessions.map((s) => ({
     id: String(s.id),
     sessionId: s.id,
@@ -648,9 +676,9 @@ export default function HomePage() {
               <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 mb-2">
                 <Upload className="h-7 w-7 text-primary" />
               </div>
-              <h2 className="text-xl font-brand-heading text-foreground">上传学习资料</h2>
+              <h2 className="text-xl font-brand-heading text-foreground">上传一份讲义，开始像读书一样学习</h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                支持 PDF、Word、PPTX、TXT、Markdown 等格式。上传后 AI 将自动解析文档结构并生成大纲。
+                AI 会自动解析文档、生成笔记和闪卡，三分钟后你就能开始复习。
               </p>
             </div>
 
@@ -938,26 +966,6 @@ export default function HomePage() {
             <Button
               variant="ghost"
               size="icon"
-              className={cn("h-8 w-8 rounded-lg", userMenuOpen && "bg-primary/10 text-primary")}
-              onClick={openDashboard}
-              title="个人中心"
-              aria-label="个人中心"
-            >
-              <BarChart3 className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn("h-8 w-8 rounded-lg", showKnowledgeGraph && "bg-primary/10 text-primary")}
-              onClick={() => { setShowKnowledgeGraph((v) => !v); setUserMenuOpen(false); }}
-              title="知识图谱"
-              aria-label="知识图谱"
-            >
-              <GitBranch className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
               className="h-8 w-8 rounded-lg"
               onClick={() => setChatOpen(true)}
               title="AI 对话助手"
@@ -966,13 +974,14 @@ export default function HomePage() {
               <MessageSquare className="h-4 w-4" />
             </Button>
             <ThemeToggle />
-            <ShortcutsButton onClick={toggleShortcuts} />
 
-            {/* User menu → 个人中心 */}
+            {/* User menu → 学习概况 */}
             <button
               type="button"
               onClick={openDashboard}
               className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+              title="学习概况"
+              aria-label="学习概况"
             >
               <User className="h-3.5 w-3.5" />
               <span className="hidden sm:inline max-w-[120px] truncate">
@@ -1001,17 +1010,67 @@ export default function HomePage() {
             />
           )}
           <ErrorBoundary>
-          {/* Today's Tasks card — shown above step content */}
+          {/* TodayActionCard — 今日一件事，唯一主 CTA */}
           {!showKnowledgeGraph && (
-            <TodayTasksCard
-              activeSessionExists={sessions.length > 0}
-              onGoFlashcard={(docId) => {
-                const s = sessions.find((x) => x.docId === docId);
-                if (s) setActiveSession(s);
-                setCurrentStep(4);
+            <TodayActionCard
+              hasSessions={sessions.length > 0}
+              onUpload={() => fileInputRef.current?.click()}
+              onAction={(action: TodayAction) => {
+                switch (action.type) {
+                  case "upload":
+                    fileInputRef.current?.click();
+                    break;
+                  case "flashcard": {
+                    const s = sessions.find((x) => x.docId === action.docId);
+                    if (s) setActiveSession(s);
+                    setCurrentStep(4);
+                    break;
+                  }
+                  case "quiz": {
+                    if (action.docId) {
+                      const s = sessions.find((x) => x.docId === action.docId);
+                      if (s) setActiveSession(s);
+                    }
+                    setCurrentStep(5);
+                    break;
+                  }
+                  case "continue": {
+                    if (action.docId) {
+                      const s = sessions.find((x) => x.docId === action.docId);
+                      if (s) setActiveSession(s);
+                    }
+                    setCurrentStep(action.step);
+                    break;
+                  }
+                }
               }}
-              onGoQuiz={() => setCurrentStep(5)}
             />
+          )}
+          {/* A2.1: 文档就绪但无笔记 → 「开始学习」快捷入口 */}
+          {!showKnowledgeGraph && activeSession?.docStatus === "COMPLETED" && !note && currentStep === 1 && (
+            <div className="shrink-0 px-3 md:px-4 pt-2">
+              <div className="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 animate-in fade-in slide-in-from-top-2 duration-300">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+                    <NotebookText className="h-4.5 w-4.5 text-primary" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">文档已就绪，开始学习吧</p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      AI 已解析完「{activeSession.fileName ?? activeSession.title}」，建议先生成笔记
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => setCurrentStep(2)}
+                  className="gap-1.5 rounded-lg px-4 h-9 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm shadow-primary/15"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  开始学习
+                </Button>
+              </div>
+            </div>
           )}
           {showKnowledgeGraph ? (
             <KnowledgeGraphPage
@@ -1085,7 +1144,7 @@ export default function HomePage() {
       {userMenuOpen && (
         <>
           <div className="hidden md:block fixed inset-0 z-40 bg-black/30" onClick={() => setUserMenuOpen(false)} />
-          <div ref={userMenuRef} role="dialog" aria-modal="true" aria-label="个人中心" className="hidden md:flex fixed right-0 top-0 bottom-0 z-50 w-[340px] max-w-[85vw] bg-card border-l border-border shadow-2xl flex-col animate-in slide-in-from-right duration-200">
+          <div ref={userMenuRef} role="dialog" aria-modal="true" aria-label="学习概况" className="hidden md:flex fixed right-0 top-0 bottom-0 z-50 w-[340px] max-w-[85vw] bg-card border-l border-border shadow-2xl flex-col animate-in slide-in-from-right duration-200">
             {/* 用户信息 */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
               <div className="flex items-center gap-2.5 min-w-0">

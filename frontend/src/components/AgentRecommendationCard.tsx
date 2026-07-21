@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Lightbulb, Sparkles, RefreshCw, AlertCircle,
-  ArrowRight, BookOpen, Loader2,
+  ArrowRight, BookOpen, Loader2, ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getStoredToken } from "@/lib/auth-context";
@@ -38,6 +38,7 @@ export default function AgentRecommendationCard() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   const fetchRecommendations = useCallback(async () => {
     setLoading(true);
@@ -119,81 +120,96 @@ export default function AgentRecommendationCard() {
 
   return (
     <Card className="border-border/50">
-      <CardHeader className="pb-3">
+      <CardHeader
+        className="pb-3 cursor-pointer select-none"
+        onClick={() => setExpanded((v) => !v)}
+      >
         <div className="flex items-center justify-between">
           <CardTitle className="text-base flex items-center gap-2">
             <Sparkles className="size-4 text-amber-400" />
             AI 学习推荐
           </CardTitle>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={generating}
-            onClick={handleGenerate}
-            className="h-8 text-xs gap-1"
-          >
-            {generating ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              <RefreshCw className="size-3" />
+          <div className="flex items-center gap-1">
+            {expanded && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={generating}
+                onClick={(e) => { e.stopPropagation(); handleGenerate(); }}
+                className="h-8 text-xs gap-1"
+              >
+                {generating ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <RefreshCw className="size-3" />
+                )}
+                {generating ? "分析中..." : "刷新分析"}
+              </Button>
             )}
-            {generating ? "分析中..." : "刷新分析"}
-          </Button>
+            <ChevronDown
+              className={cn(
+                "size-4 text-muted-foreground transition-transform duration-200",
+                expanded && "rotate-180",
+              )}
+            />
+          </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-3">
-        {loading ? (
-          <div className="space-y-2">
-            <Skeleton className="h-16 w-full" />
-            <Skeleton className="h-16 w-full" />
-            <Skeleton className="h-16 w-full" />
-          </div>
-        ) : error ? (
-          <div className="flex flex-col items-center gap-2 py-4 text-center">
-            <AlertCircle className="size-6 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">{error}</p>
-            <Button variant="outline" size="sm" onClick={fetchRecommendations}>
-              重试
-            </Button>
-          </div>
-        ) : recommendations.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-6 text-center">
-            <Lightbulb className="size-8 text-muted-foreground/40" />
-            <p className="text-sm text-muted-foreground">完成一次测验后，AI 会为你分析薄弱点</p>
-            <p className="text-xs text-muted-foreground/60">点击"刷新分析"立即诊断</p>
-          </div>
-        ) : (
-          recommendations.map((r) => (
-            <div
-              key={r.conceptId}
-              className="flex items-start gap-3 p-3 rounded-lg border border-border/50 hover:border-border transition-colors cursor-pointer"
-            >
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-1">
-                  <Badge variant="secondary" className={cn("text-xs px-1.5 py-0", getPriorityColor(r.priority))}>
-                    P{r.priority}
-                  </Badge>
-                  <span className="text-sm font-medium truncate">{r.conceptName}</span>
-                  <span className={cn("text-xs", getMasteryColor(r.masteryScore))}>
-                    {Math.round(r.masteryScore * 100)}%
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground line-clamp-2 mb-1.5">{r.explanation}</p>
-                <div className="flex items-center gap-3 text-xs text-muted-foreground/60">
-                  <span className="flex items-center gap-1">
-                    <BookOpen className="size-3" />
-                    {r.downstreamImpact} 个关联概念
-                  </span>
-                  <span>约 {r.estimatedMinutes} 分钟</span>
-                </div>
-              </div>
-              <Button variant="ghost" size="icon" className="size-8 shrink-0 mt-1">
-                <ArrowRight className="size-4" />
+      {expanded && (
+        <CardContent className="space-y-3">
+          {loading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          ) : error ? (
+            <div className="flex flex-col items-center gap-2 py-4 text-center">
+              <AlertCircle className="size-6 text-muted-foreground" />
+              <p className="text-sm text-muted-foreground">{error}</p>
+              <Button variant="outline" size="sm" onClick={fetchRecommendations}>
+                重试
               </Button>
             </div>
-          ))
-        )}
-      </CardContent>
+          ) : recommendations.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-6 text-center">
+              <Lightbulb className="size-8 text-muted-foreground/40" />
+              <p className="text-sm text-muted-foreground">完成一次测验后，AI 会为你分析薄弱点</p>
+              <p className="text-xs text-muted-foreground/60">点击"刷新分析"立即诊断</p>
+            </div>
+          ) : (
+            recommendations.map((r) => (
+              <div
+                key={r.conceptId}
+                className="flex items-start gap-3 p-3 rounded-lg border border-border/50 hover:border-border transition-colors cursor-pointer"
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <Badge variant="secondary" className={cn("text-xs px-1.5 py-0", getPriorityColor(r.priority))}>
+                      P{r.priority}
+                    </Badge>
+                    <span className="text-sm font-medium truncate">{r.conceptName}</span>
+                    <span className={cn("text-xs", getMasteryColor(r.masteryScore))}>
+                      {Math.round(r.masteryScore * 100)}%
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground line-clamp-2 mb-1.5">{r.explanation}</p>
+                  <div className="flex items-center gap-3 text-xs text-muted-foreground/60">
+                    <span className="flex items-center gap-1">
+                      <BookOpen className="size-3" />
+                      {r.downstreamImpact} 个关联概念
+                    </span>
+                    <span>约 {r.estimatedMinutes} 分钟</span>
+                  </div>
+                </div>
+                <Button variant="ghost" size="icon" className="size-8 shrink-0 mt-1">
+                  <ArrowRight className="size-4" />
+                </Button>
+              </div>
+            ))
+          )}
+        </CardContent>
+      )}
     </Card>
   );
 }

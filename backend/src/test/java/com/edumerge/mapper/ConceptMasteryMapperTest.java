@@ -2,14 +2,12 @@ package com.edumerge.mapper;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.entity.ConceptMastery;
-import com.edumerge.entity.LearnerProfile;
 import com.edumerge.entity.AgentRunState;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,9 +22,6 @@ class ConceptMasteryMapperTest {
 
     @Autowired
     private ConceptMasteryMapper conceptMasteryMapper;
-
-    @Autowired
-    private LearnerProfileMapper learnerProfileMapper;
 
     @Autowired
     private AgentRunStateMapper agentRunStateMapper;
@@ -49,32 +44,6 @@ class ConceptMasteryMapperTest {
 
         // clean up
         conceptMasteryMapper.deleteById(cm.getId());
-    }
-
-    @Test
-    void learnerProfile_insertAndQuery() {
-        LearnerProfile lp = LearnerProfile.builder()
-                .userId(9999L)
-                .dailyStudyMinutes(60)
-                .preferredTime("evening")
-                .attentionSpanMinutes(25)
-                .examDate(LocalDate.of(2026, 12, 26))
-                .examSubject("408计算机综合")
-                .build();
-
-        int rows = learnerProfileMapper.insert(lp);
-        assertTrue(rows > 0);
-
-        LearnerProfile found = learnerProfileMapper.selectById(lp.getId());
-        assertNotNull(found);
-        assertEquals("408计算机综合", found.getExamSubject());
-
-        // verify unique constraint
-        LearnerProfile dup = LearnerProfile.builder()
-                .userId(9999L).dailyStudyMinutes(30).build();
-        assertThrows(Exception.class, () -> learnerProfileMapper.insert(dup));
-
-        learnerProfileMapper.deleteById(lp.getId());
     }
 
     @Test

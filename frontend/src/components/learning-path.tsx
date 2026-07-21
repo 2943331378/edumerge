@@ -1,13 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { cn } from "@/lib/utils";
-import { Check, ChevronDown, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, BookOpen, Brain, Archive, type LucideIcon } from "lucide-react";
 
 export interface StepDef {
   id: number;
   label: string;
   icon: LucideIcon;
+}
+
+interface PhaseDef {
+  key: string;
+  label: string;
+  shortLabel: string;
+  icon: LucideIcon;
+  stepIds: number[];
+  desc: string;
+}
+
+const PHASES: PhaseDef[] = [
+  { key: "understand", label: "读懂", shortLabel: "读", icon: BookOpen, stepIds: [1, 2, 3], desc: "大纲 · 笔记 · 导图" },
+  { key: "remember", label: "记住", shortLabel: "记", icon: Brain, stepIds: [4, 5], desc: "闪卡 · 测验" },
+  { key: "internalize", label: "沉淀", shortLabel: "思", icon: Archive, stepIds: [6], desc: "学习日志" },
+];
+
+function getPhaseForStep(stepId: number): PhaseDef | undefined {
+  return PHASES.find((p) => p.stepIds.includes(stepId));
 }
 
 interface LearningPathProps {
@@ -18,165 +37,226 @@ interface LearningPathProps {
 }
 
 /**
- * 学习路径 — 精简章节标签
+ * 学习路径 — 三阶段：「读懂 → 记住 → 沉淀」
  *
- * 设计方向：书的章节目录 / Chapter Spine
- * - 每个步骤是一条横向标签条：图标 + 编号.标签
- * - 状态通过图标容器底部色条传达（完成=青柠, 当前=赤陶辉光, 待定=弱灰）
- * - 标签间用细连接线串联
- * - 折叠态：紧凑药丸（空间节省）
+ * 设计方向：信息降噪
+ * - 折叠态：3 个阶段标签 + 当前子步骤高亮
+ * - 展开态：6 步细项，按阶段分组
+ * - 阶段完成态：该阶段内全部子步完成才亮「完成」
  */
 export function LearningPath({ steps, currentStep, completedSteps, onStepClick }: LearningPathProps) {
   const [collapsed, setCollapsed] = useState(true);
 
-  const currentStepDef = steps.find((s) => s.id === currentStep);
-  const CurrentIcon = currentStepDef?.icon;
+  const currentPhase = getPhaseForStep(currentStep);
 
-  // ═══ 折叠态 — 紧凑药丸 ═══
+  // 阶段完成状态
+  const phaseStatus = useMemo(() => {
+    return PHASES.map((phase) => {
+      const total = phase.stepIds.length;
+      const done = phase.stepIds.filter((id) => completedSteps.has(id)).length;
+      return { ...phase, done, total, isComplete: done === total };
+    });
+  }, [completedSteps]);
+
+  // ═══ 折叠态 — 3 阶段标签 ═══
   if (collapsed) {
-    const completedCount = steps.filter((s) => completedSteps.has(s.id)).length;
     return (
       <div className="flex items-center justify-center px-3 py-2">
         <button
           type="button"
           onClick={() => setCollapsed(false)}
-          className="group inline-flex items-center gap-2 rounded-full bg-muted/40 hover:bg-muted/70 backdrop-blur-sm border border-border/30 px-4 py-1.5 transition-all duration-200"
+          className="group inline-flex items-center gap-1.5 rounded-full bg-muted/40 hover:bg-muted/70 backdrop-blur-sm border border-border/30 px-3 py-1.5 transition-all duration-200"
           title="展开学习路径"
         >
-          {CurrentIcon && (
-            <CurrentIcon className="h-3.5 w-3.5 text-primary/70 group-hover:text-primary transition-colors" />
-          )}
-          <span className="text-xs font-medium text-foreground/70 group-hover:text-foreground transition-colors">
-            {currentStepDef?.label ?? ""}
-          </span>
-          <span className="inline-flex items-center gap-0.5">
-            {steps.map((s) => (
-              <span
-                key={s.id}
-                className={cn(
-                  "h-2 w-2 rounded-full transition-colors",
-                  completedSteps.has(s.id)
-                    ? "bg-lime-500"
-                    : s.id === currentStep
-                      ? "bg-primary"
-                      : "bg-muted-foreground/20",
+          {phaseStatus.map((phase, i) => {
+            const isCurrent = phase.key === currentPhase?.key;
+            const Icon = phase.icon;
+            return (
+              <span key={phase.key} className="flex items-center gap-1">
+                {i > 0 && (
+                  <ChevronDown className="h-2.5 w-2.5 -rotate-90 text-muted-foreground/20" />
                 )}
-              />
-            ))}
-          </span>
-          <span className="text-xs text-muted-foreground/50 tabular-nums">
-            {completedCount}/{steps.length}
-          </span>
-          <ChevronDown className="h-3 w-3 text-muted-foreground/30 group-hover:text-muted-foreground/60 transition-colors" />
+                <span
+                  className={cn(
+                    "flex items-center gap-1 rounded-full px-2 py-0.5 transition-colors",
+                    isCurrent && "bg-primary/10",
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      "h-3 w-3 transition-colors",
+                      phase.isComplete
+                        ? "text-lime-500"
+                        : isCurrent
+                          ? "text-primary"
+                          : "text-muted-foreground/35",
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      "text-xs font-medium transition-colors",
+                      phase.isComplete
+                        ? "text-lime-600 dark:text-lime-400"
+                        : isCurrent
+                          ? "text-primary"
+                          : "text-muted-foreground/50",
+                    )}
+                  >
+                    {phase.label}
+                  </span>
+                  {/* 完成勾 + 计数点 */}
+                  <span className="flex items-center gap-0.5 ml-0.5">
+                    {phase.stepIds.map((sid) => (
+                      <span
+                        key={sid}
+                        className={cn(
+                          "h-1.5 w-1.5 rounded-full transition-colors",
+                          completedSteps.has(sid)
+                            ? "bg-lime-500"
+                            : sid === currentStep && isCurrent
+                              ? "bg-primary"
+                              : "bg-muted-foreground/15",
+                        )}
+                      />
+                    ))}
+                  </span>
+                </span>
+              </span>
+            );
+          })}
+          <ChevronDown className="h-3 w-3 text-muted-foreground/30 group-hover:text-muted-foreground/60 transition-colors ml-0.5" />
         </button>
       </div>
     );
   }
 
-  // ═══ 展开态 — 精简章节标签 ═══
+  // ═══ 展开态 — 3 阶段分组 ═══
   return (
-    <nav className="relative flex items-center justify-center gap-0 px-4 md:px-8 py-2 md:py-2.5 overflow-x-auto animate-in fade-in slide-in-from-top-1 duration-200 ease-out">
-      {/* Ambient spine — 标签下方淡色横贯装订线 */}
-      <div className="absolute inset-x-8 md:inset-x-16 bottom-2 h-px bg-gradient-to-r from-transparent via-border/30 to-transparent" />
+    <nav className="relative flex flex-col items-center py-2 animate-in fade-in slide-in-from-top-1 duration-200 ease-out">
+      {/* 阶段分组容器 */}
+      <div className="flex items-start gap-1 md:gap-2 px-2 md:px-4">
+        {phaseStatus.map((phase) => {
+          const isCurrentPhase = phase.key === currentPhase?.key;
+          const phaseSteps = phase.stepIds.map((id) => steps.find((s) => s.id === id)!);
 
-      {steps.map((step, idx) => {
-        const isCompleted = completedSteps.has(step.id);
-        const isActive = currentStep === step.id;
-        const nextCompleted = idx < steps.length - 1 && completedSteps.has(steps[idx + 1].id);
-
-        return (
-          <div key={step.id} className="flex items-center shrink-0 relative">
-            {/* ── Step tab ── */}
-            <button
-              type="button"
-              onClick={() => onStepClick(step.id)}
+          return (
+            <div
+              key={phase.key}
               className={cn(
-                "relative flex items-center gap-2 md:gap-2.5 px-2.5 py-1.5 rounded-lg",
-                "min-w-[44px] min-h-[44px]",
-                "transition-all duration-300 cursor-pointer group",
-                isActive
-                  ? "bg-primary/5 ring-1 ring-primary/15"
-                  : isCompleted
-                    ? "hover:bg-lime-500/5"
-                    : "hover:bg-muted/50",
+                "flex flex-col items-center rounded-xl px-2 py-2 min-w-[100px] md:min-w-[130px]",
+                "transition-all duration-300",
+                isCurrentPhase
+                  ? "bg-primary/5 ring-1 ring-primary/10"
+                  : "hover:bg-muted/30",
               )}
-              aria-label={`步骤 ${step.id}：${step.label}${isCompleted ? '（已完成）' : isActive ? '（进行中）' : ''}`}
-              aria-current={isActive ? "step" : undefined}
             >
-              {/* ── 图标容器 — 底部色条替代顶部色条，更紧凑 ── */}
-              <div className="relative flex flex-col items-center shrink-0">
-                <div
+              {/* 阶段标题 */}
+              <div className="flex items-center gap-1.5 mb-1.5">
+                <phase.icon
                   className={cn(
-                    "flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg transition-all duration-300",
-                    isCompleted && "bg-lime-500/10 text-lime-600 dark:text-lime-400",
-                    isActive && "bg-primary/10 text-primary shadow-[0_0_14px_-4px] shadow-primary/30",
-                    !isCompleted && !isActive && "text-muted-foreground/35 group-hover:text-muted-foreground/55 group-hover:bg-muted/40",
-                  )}
-                >
-                  {isCompleted ? (
-                    <Check className="h-4 w-4 md:h-[18px] md:w-[18px]" strokeWidth={2.5} />
-                  ) : (
-                    <step.icon className="h-4 w-4 md:h-[18px] md:w-[18px] transition-colors" />
-                  )}
-                </div>
-                {/* ── 底部状态条 — 3px 高，紧贴图标下方 ── */}
-                <div
-                  className={cn(
-                    "h-[3px] rounded-full mt-1 transition-all duration-500 ease-out",
-                    isCompleted
-                      ? "w-6 md:w-7 bg-lime-500/50"
-                      : isActive
-                        ? cn("w-6 md:w-7 bg-primary shadow-[0_0_8px] shadow-primary/30", "animate-tab-glow")
-                        : "w-4 md:w-5 bg-muted-foreground/12 group-hover:bg-muted-foreground/20",
+                    "h-3.5 w-3.5",
+                    phase.isComplete
+                      ? "text-lime-500"
+                      : isCurrentPhase
+                        ? "text-primary/70"
+                        : "text-muted-foreground/30",
                   )}
                 />
-              </div>
-
-              {/* ── 编号 + 标签 — 合并为一行 ── */}
-              <div className="flex flex-col min-w-0">
                 <span
                   className={cn(
-                    "text-xs font-medium transition-colors whitespace-nowrap leading-tight",
-                    isActive && "text-foreground",
-                    isCompleted && "text-lime-700/80 dark:text-lime-500/80",
-                    !isActive && !isCompleted && "text-muted-foreground/45 group-hover:text-muted-foreground/70",
+                    "text-[11px] font-semibold tracking-wide uppercase",
+                    phase.isComplete
+                      ? "text-lime-600/70 dark:text-lime-400/60"
+                      : isCurrentPhase
+                        ? "text-foreground/70"
+                        : "text-muted-foreground/40",
                   )}
                 >
-                  {step.label}
+                  {phase.label}
                 </span>
-                <span
-                  className={cn(
-                    "text-[10px] tabular-nums font-medium leading-tight",
-                    isActive ? "text-primary/50" : isCompleted ? "text-lime-600/40" : "text-muted-foreground/25",
-                  )}
-                >
-                  步骤 {step.id}
-                </span>
-              </div>
-            </button>
-
-            {/* ── 步骤间连接 ── */}
-            {idx < steps.length - 1 && (
-              <div
-                className={cn(
-                  "shrink-0 mx-0.5 md:mx-1 h-px transition-all duration-500",
-                  isCompleted && nextCompleted
-                    ? "w-4 sm:w-6 md:w-8 bg-lime-500/40"
-                    : isCompleted && !nextCompleted
-                      ? "w-4 sm:w-6 md:w-8 bg-gradient-to-r from-lime-500/40 to-muted-foreground/12"
-                      : "w-4 sm:w-6 md:w-8 bg-muted-foreground/10",
+                {phase.isComplete && (
+                  <Check className="h-3 w-3 text-lime-500" strokeWidth={2.5} />
                 )}
-              />
-            )}
-          </div>
-        );
-      })}
+              </div>
+
+              {/* 阶段描述 */}
+              <span className="text-[10px] text-muted-foreground/35 mb-2">{phase.desc}</span>
+
+              {/* 子步骤 */}
+              <div className="flex items-center gap-1">
+                {phaseSteps.map((step, idx) => {
+                  if (!step) return null;
+                  const isCompleted = completedSteps.has(step.id);
+                  const isActive = currentStep === step.id;
+                  const StepIcon = step.icon;
+
+                  return (
+                    <button
+                      key={step.id}
+                      type="button"
+                      onClick={() => onStepClick(step.id)}
+                      className={cn(
+                        "relative flex flex-col items-center gap-1 rounded-lg px-2 py-1.5",
+                        "min-w-[40px] min-h-[52px]",
+                        "transition-all duration-200 cursor-pointer",
+                        isActive && "bg-primary/10",
+                        isCompleted && !isActive && "hover:bg-lime-500/5",
+                        !isCompleted && !isActive && "hover:bg-muted/40",
+                      )}
+                      aria-label={`步骤 ${step.id}：${step.label}${isCompleted ? '（已完成）' : isActive ? '（进行中）' : ''}`}
+                      aria-current={isActive ? "step" : undefined}
+                    >
+                      {/* 图标 */}
+                      <div
+                        className={cn(
+                          "flex h-7 w-7 items-center justify-center rounded-lg transition-all duration-300",
+                          isCompleted && "bg-lime-500/10 text-lime-600 dark:text-lime-400",
+                          isActive && "bg-primary/10 text-primary shadow-[0_0_10px_-3px] shadow-primary/25",
+                          !isCompleted && !isActive && "text-muted-foreground/30 group-hover:text-muted-foreground/50",
+                        )}
+                      >
+                        {isCompleted ? (
+                          <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                        ) : (
+                          <StepIcon className="h-3.5 w-3.5" />
+                        )}
+                      </div>
+                      {/* 标签 */}
+                      <span
+                        className={cn(
+                          "text-[10px] font-medium leading-tight whitespace-nowrap transition-colors",
+                          isActive && "text-foreground",
+                          isCompleted && "text-lime-700/80 dark:text-lime-500/80",
+                          !isActive && !isCompleted && "text-muted-foreground/40",
+                        )}
+                      >
+                        {step.label}
+                      </span>
+                      {/* 底部指示条 */}
+                      <div
+                        className={cn(
+                          "h-[2px] rounded-full w-5 transition-all duration-500",
+                          isCompleted
+                            ? "bg-lime-500/40"
+                            : isActive
+                              ? "bg-primary shadow-[0_0_6px] shadow-primary/20"
+                              : "bg-transparent",
+                        )}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
       {/* ── 收起按钮 ── */}
       <button
         type="button"
         onClick={() => setCollapsed(true)}
-        className="absolute right-2 top-1/2 -translate-y-1/2 flex min-w-[44px] min-h-[44px] items-center justify-center rounded-full bg-muted/40 hover:bg-muted/70 text-muted-foreground/40 hover:text-foreground transition-all"
+        className="mt-1 flex min-w-[44px] min-h-[32px] items-center justify-center rounded-full hover:bg-muted/40 text-muted-foreground/30 hover:text-muted-foreground/60 transition-all"
         title="收起学习路径"
         aria-label="收起学习路径"
       >

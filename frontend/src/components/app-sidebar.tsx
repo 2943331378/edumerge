@@ -1119,8 +1119,8 @@ export function AppSidebar({
                     <FileUp className="h-6 w-6 text-muted-foreground/40" />
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-foreground/70">还没有学习资料</p>
-                    <p className="text-xs text-muted-foreground/50 mt-0.5">上传 PDF、DOCX 等开始学习</p>
+                    <p className="text-sm font-medium text-foreground/70">上传一份讲义</p>
+                    <p className="text-xs text-muted-foreground/50 mt-0.5">像读书一样开始学习</p>
                   </div>
                 </div>
               )}
