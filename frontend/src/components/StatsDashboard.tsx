@@ -9,6 +9,7 @@ import {
   type LearnerDashboardResponse,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { getSummary, clearAnalytics } from "@/lib/analytics";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 
@@ -965,6 +966,33 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
           </div>
         </div>
       </section>
+
+      {/* D6: 使用足迹摘要 */}
+      {(() => {
+        const s = getSummary();
+        if (s.totalEvents === 0) return null;
+        return (
+          <section>
+            <SectionTitle icon={BarChart3} label="使用足迹" />
+            <div className="grid grid-cols-3 gap-2 mb-2">
+              <StatBox label="上传" value={String(s.totalUploads)} unit="次" />
+              <StatBox label="生成" value={String(s.totalGenerations)} unit="次" />
+              <StatBox label="复习" value={String(s.totalReviews)} unit="次" />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <StatBox label="测验" value={String(s.totalQuizzes)} unit="次" />
+              <StatBox label="对话" value={String(s.totalChats)} unit="次" />
+            </div>
+            <button
+              type="button"
+              onClick={() => { clearAnalytics(); window.location.reload(); }}
+              className="mt-2 text-[11px] text-muted-foreground/40 hover:text-destructive transition-colors"
+            >
+              清除使用记录
+            </button>
+          </section>
+        );
+      })()}
         </>
       )}
     </div>

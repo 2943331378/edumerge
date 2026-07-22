@@ -29,6 +29,7 @@ import { useGlobalKeyboard } from "@/hooks/useGlobalKeyboard";
 import { useSessionState } from "@/hooks/useSessionState";
 import { useStepNavigation } from "@/hooks/useStepNavigation";
 import { useUploadState, type UploadCompleteInfo } from "@/hooks/useUploadState";
+import { track } from "@/lib/analytics";
 import { toast } from "sonner";
 import {
   Upload, NotebookText, GitFork, Layers, HelpCircle,
@@ -548,9 +549,18 @@ export default function HomePage() {
           },
           duration: 8000,
         });
+        // D6: 记录首次成功时间
+        track({ type: "processing_complete", durationMs: 0 });
       }
     }
   }, [sessions]); // eslint-disable-line
+
+  // D6: 步骤浏览追踪
+  useEffect(() => {
+    if (currentStep >= 1 && currentStep <= 6) {
+      track({ type: "step_view", step: currentStep });
+    }
+  }, [currentStep]);
 
   const sidebarDocs: UploadedDoc[] = sessions.map((s) => ({
     id: String(s.id),

@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { getLearnerDashboard, type LearnerDashboardResponse } from "@/lib/api";
+import { track } from "@/lib/analytics";
 import {
   Layers, HelpCircle, Flame, X, ChevronRight, Loader2,
   BookOpen, Sparkles, Upload,
@@ -323,6 +324,7 @@ export function TodayActionCard({
               <button
                 type="button"
                 onClick={() => {
+                  track({ type: "cta_click", action: resolved.action.type });
                   if (resolved.action.type === "upload" && onUpload) {
                     onUpload();
                     return;

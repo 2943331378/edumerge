@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { saveProgress, loadProgress, clearProgress, flashcardProgressKey } from "@/lib/progressStorage";
 import { printFlashcards } from "@/lib/printExport";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { track } from "@/lib/analytics";
 
 interface Props {
   docId: number | null;
@@ -213,6 +214,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
     setSelfAssessed(true);
     try {
       await reviewFlashcard(c.id, quality);
+      track({ type: "review_flashcard", docId: docId ?? 0, quality });
       const labels = ["", "已标记「忘了」", "已标记「模糊」", "已标记「记住」", "已标记「秒答」"];
       toast.success(labels[quality]);
     } catch {

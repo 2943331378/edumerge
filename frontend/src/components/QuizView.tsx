@@ -24,6 +24,7 @@ import { ErrorBookView } from "@/components/ErrorBookView";
 import { saveProgress, loadProgress, clearProgress, quizProgressKey } from "@/lib/progressStorage";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { getStoredToken } from "@/lib/auth-context";
+import { track } from "@/lib/analytics";
 
 interface Props {
   docId: number | null;
@@ -382,6 +383,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
           scorePercent: Math.round((correctCount / quizzes.length) * 100),
           answerDetails: JSON.stringify(newAnswers),
         }).then(() => {
+          track({ type: "complete_quiz", docId, score: correctCount, total: quizzes.length });
           reloadDecks();
           // 自动触发 Agent 诊断
           const token = getStoredToken();
