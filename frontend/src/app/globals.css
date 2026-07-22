@@ -297,6 +297,53 @@
   @apply not-sr-only fixed top-2 left-2 z-[9999] px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium;
 }
 
+/* ─── 无障碍: prefers-reduced-motion ─── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-tab-glow,
+  .animate-pipeline-particle,
+  .animate-pipeline-particle-delayed,
+  .animate-arrow-pulse {
+    animation: none !important;
+  }
+}
+
+/* ─── 无障碍: prefers-contrast 增强 ─── */
+@media (prefers-contrast: high) {
+  :root {
+    --border: oklch(0.65 0.02 60);
+  }
+  .dark {
+    --border: oklch(1 0 0 / 25%);
+  }
+  .text-muted-foreground {
+    color: oklch(0.35 0.03 55) !important;
+  }
+  .dark .text-muted-foreground {
+    color: oklch(0.85 0.02 65) !important;
+  }
+}
+
+/* ─── 无障碍: 屏幕阅读器专用 live region ─── */
+.sr-live-region {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ─── rehype-highlight: oklch 语义化语法高亮（赤陶色系） ─── */
 .prose pre code.hljs,
 .prose pre code .hljs {

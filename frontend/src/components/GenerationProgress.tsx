@@ -149,6 +149,13 @@ export function GenerationProgress({
           取消生成
         </button>
       )}
+
+      {/* D3: 移动端生成提示 */}
+      {status === "running" && typeof window !== "undefined" && window.innerWidth < 768 && (
+        <p className="text-[11px] text-muted-foreground/40 text-center max-w-xs">
+          生成完成后可在手机上复习。如需大量生成，建议在电脑端操作以获得更好体验。
+        </p>
+      )}
     </div>
   );
 }

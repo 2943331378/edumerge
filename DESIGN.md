@@ -196,7 +196,28 @@ border border-border/50
 - **禁止** 无限 `animate-spin` — 仅用于加载指示器
 - **禁止** hover `scale-110` 夸张放大 — 图标/色点可保留轻微 1.02–1.05
 - 所有 `transition-all` 必须指定 `duration`（默认 200ms）
-- `prefers-reduced-motion` 用户应跳过非必要动效（待实现）
+- `prefers-reduced-motion` 已实现 — 用户系统设置开启动效减少时，全局禁动画
+
+### Micro-Interaction Tokens
+
+| Token | Class | Timing | Usage |
+|-------|-------|--------|-------|
+| Button press | `active:scale-[0.98]` | 100ms | 按钮点击反馈 |
+| Card hover | `hover:shadow-md transition-shadow duration-200` | 200ms | 卡片悬停抬起 |
+| Tab indicator | `animate-tab-glow` | 2s infinite | 当前步骤标签 |
+| Loading shimmer | `animate-[shimmer_1.5s_ease-in-out_infinite]` | 1.5s | 内容加载骨架 |
+| Stagger list | `animate-artifact-enter` + `animation-delay: ${i*80}ms` | 500ms | 列表项依次入场 |
+
+### Interaction State Transitions
+
+所有交互元素必须有 3 个状态：rest → hover/active → disabled。过渡使用 `transition-all duration-200`：
+
+```
+Rest:      bg-card border-border/50
+Hover:     bg-card border-primary/30 shadow-sm
+Active:    bg-card scale-[0.98] border-primary/30
+Disabled:  opacity-30 cursor-not-allowed
+```
 
 ## Responsive Breakpoints
 
