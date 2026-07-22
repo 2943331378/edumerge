@@ -235,6 +235,11 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
             return generate(docId, userId, docUuid, List.of(), sectionTitle, startChunk, endChunk);
         }
 
+        // 先创建 deck, 确保所有卡片挂载一致
+        String deckTitle = sectionTitle != null && !sectionTitle.isBlank()
+                ? sectionTitle + " · 闪卡" : "章节闪卡";
+        Long deckId = cardDeckService.create(docId, "FLASHCARD", deckTitle).getId();
+
         List<Flashcard> allCards = new ArrayList<>();
         int batchSize = 10;
         int batches = (int) Math.ceil((double) targetCount / batchSize);
@@ -264,7 +269,7 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
                 dev.langchain4j.model.chat.response.ChatResponse response =
                         chatContent(chatLanguageModel, messages);
                 String raw = response.aiMessage().text();
-                List<Flashcard> batch = parseExamCards(raw, docId, userId, sectionId, docUuid, startChunk, endChunk);
+                List<Flashcard> batch = parseExamCards(raw, docId, userId, deckId, sectionId);
                 allCards.addAll(batch);
 
                 for (Flashcard c : batch) {
@@ -283,16 +288,10 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
         }
 
         if (!allCards.isEmpty()) {
-            // 在 AiGeneratorBase 中查找 source_chunk_index
             bindSourceChunks(allCards, docUuid, startChunk, endChunk);
             flashcardMapper.insert(allCards, 50);
+            log.info("EXAM 闪卡写入完成: {} 张, deckId={}", allCards.size(), deckId);
         }
-
-        // 写 deck
-        String deckTitle = sectionTitle != null && !sectionTitle.isBlank()
-                ? sectionTitle + " · 闪卡" : "章节闪卡";
-        Long deckId = cardDeckService.create(docId, "FLASHCARD", deckTitle).getId();
-        for (Flashcard c : allCards) c.setDeckId(deckId);
 
         if (coveredConcepts != null && !allCards.isEmpty()) {
             coveredConcepts.add(sectionTitle);
@@ -302,8 +301,7 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
     }
 
     private List<Flashcard> parseExamCards(String llmResponse, Long docId, Long userId,
-                                            String sectionId, String docUuid,
-                                            int startChunk, int endChunk) {
+                                            Long deckId, String sectionId) {
         List<Flashcard> cards = new ArrayList<>();
         try {
             String json = extractJsonObject(llmResponse);
@@ -317,7 +315,7 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
                 String ct = (String) item.getOrDefault("cardType", null);
                 String ep = (String) item.getOrDefault("examPoint", null);
                 cards.add(Flashcard.builder()
-                        .docId(docId).userId(userId)
+                        .docId(docId).userId(userId).deckId(deckId)
                         .question(q).answer(a)
                         .sectionId(sectionId)
                         .cardType(ct)

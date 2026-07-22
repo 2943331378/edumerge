@@ -281,6 +281,11 @@ public class AiQuizGenerator extends AiGeneratorBase {
             return generate(docId, userId, docUuid, List.of(), sectionTitle, startChunk, endChunk);
         }
 
+        // 先创建 deck, 确保所有题目挂载一致
+        String deckTitle = sectionTitle != null && !sectionTitle.isBlank()
+                ? sectionTitle + " · 测验" : "章节测验";
+        Long deckId = cardDeckService.create(docId, "QUIZ", deckTitle).getId();
+
         List<Quiz> allQuizzes = new ArrayList<>();
         int batchSize = 8;
         int batches = (int) Math.ceil((double) targetCount / batchSize);
@@ -315,7 +320,7 @@ public class AiQuizGenerator extends AiGeneratorBase {
                 dev.langchain4j.model.chat.response.ChatResponse response =
                         chatContent(chatLanguageModel, messages);
                 String raw = response.aiMessage().text();
-                List<Quiz> batch = parseExamQuizzes(raw, docId, userId, sectionId, docUuid, startChunk, endChunk);
+                List<Quiz> batch = parseExamQuizzes(raw, docId, userId, deckId, sectionId);
                 allQuizzes.addAll(batch);
 
                 for (Quiz qz : batch) {
@@ -335,12 +340,8 @@ public class AiQuizGenerator extends AiGeneratorBase {
         if (!allQuizzes.isEmpty()) {
             bindQuizSourceChunks(allQuizzes, docUuid, startChunk, endChunk);
             quizMapper.insert(allQuizzes, 50);
+            log.info("EXAM 测验写入完成: {} 题, deckId={}", allQuizzes.size(), deckId);
         }
-
-        String deckTitle = sectionTitle != null && !sectionTitle.isBlank()
-                ? sectionTitle + " · 测验" : "章节测验";
-        Long deckId = cardDeckService.create(docId, "QUIZ", deckTitle).getId();
-        for (Quiz qz : allQuizzes) qz.setDeckId(deckId);
 
         if (coveredConcepts != null && !allQuizzes.isEmpty()) {
             coveredConcepts.add(sectionTitle);
@@ -350,8 +351,7 @@ public class AiQuizGenerator extends AiGeneratorBase {
     }
 
     private List<Quiz> parseExamQuizzes(String llmResponse, Long docId, Long userId,
-                                         String sectionId, String docUuid,
-                                         int startChunk, int endChunk) {
+                                         Long deckId, String sectionId) {
         List<Quiz> quizzes = new ArrayList<>();
         try {
             String json = extractJsonObject(llmResponse);
@@ -375,7 +375,7 @@ public class AiQuizGenerator extends AiGeneratorBase {
                 String cogLevel = (String) item.getOrDefault("cognitiveLevel", null);
 
                 quizzes.add(Quiz.builder()
-                        .docId(docId).userId(userId).question(q)
+                        .docId(docId).userId(userId).deckId(deckId).question(q)
                         .options(optionsJson).answer(answer).explanation(explanation)
                         .sectionId(sectionId)
                         .examPoint(examPoint)

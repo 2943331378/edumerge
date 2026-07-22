@@ -144,15 +144,17 @@ public class ChapterGenerateService {
             return result;
         }
 
+        String finalStatus = (quizzesGenerated + cardsGenerated >= (quizTarget + cardTarget) * 0.6)
+                ? "READY" : "PARTIAL";
+        // Unlock happens inside updateCounts via status change
+
         result.put("sectionTitle", sc.getSectionTitle());
         result.put("quizDeckId", quizDeckId);
         result.put("cardDeckId", cardDeckId);
         result.put("quizzesGenerated", quizzesGenerated);
         result.put("cardsGenerated", cardsGenerated);
         result.put("coverage", Map.of(
-                "status", "READY".equals(coverageService.getSections(docId).getSections()
-                        .stream().filter(s -> s.getSectionId().equals(sectionId)).findFirst()
-                        .map(SectionCoverageResponse.SectionItem::getStatus).orElse("PARTIAL")),
+                "status", finalStatus,
                 "mastery", 12
         ));
         if (!warnings.isEmpty()) {
