@@ -2,6 +2,7 @@ package com.edumerge.mq.listener;
 
 import com.edumerge.config.RabbitMQConfig;
 import com.edumerge.mq.message.DocumentProcessMessage;
+import com.edumerge.service.AutoPrepareService;
 import com.edumerge.service.DocumentExtractionService;
 import com.edumerge.service.DocumentService;
 import com.edumerge.service.EmbeddingPipelineService;
@@ -24,13 +25,16 @@ public class DocumentListener {
     private final DocumentService documentService;
     private final DocumentExtractionService extractionService;
     private final EmbeddingPipelineService pipelineService;
+    private final AutoPrepareService autoPrepareService;
 
     public DocumentListener(DocumentService documentService,
                             DocumentExtractionService extractionService,
-                            EmbeddingPipelineService pipelineService) {
+                            EmbeddingPipelineService pipelineService,
+                            AutoPrepareService autoPrepareService) {
         this.documentService = documentService;
         this.extractionService = extractionService;
         this.pipelineService = pipelineService;
+        this.autoPrepareService = autoPrepareService;
     }
 
     @RabbitListener(queues = RabbitMQConfig.EMBEDDING_QUEUE)
@@ -79,6 +83,19 @@ public class DocumentListener {
                     updateDocStatus(filePath, "COMPLETED", chunkCount, chunkCount, null);
                     log.info("文档处理全流程完成: documentId={}, 总块数={}, 总耗时={}ms",
                             documentId, chunkCount, System.currentTimeMillis() - pipelineStart);
+
+                    // C3: 自动预生成学习材料（异步，不阻塞状态更新）
+                    if (message.getUserId() != null) {
+                        com.edumerge.entity.Document completedDoc = documentService.getByFilePath(filePath);
+                        if (completedDoc != null) {
+                            try {
+                                autoPrepareService.tryAutoPrepare(completedDoc.getId(), message.getUserId());
+                            } catch (Exception e) {
+                                log.warn("自动准备调用异常(非阻塞): docId={}, error={}",
+                                        completedDoc.getId(), e.getMessage());
+                            }
+                        }
+                    }
                 })
                 .exceptionally(ex -> {
                     log.error("向量化流程异常: documentId={}, error={}", documentId, ex.getMessage(), ex);

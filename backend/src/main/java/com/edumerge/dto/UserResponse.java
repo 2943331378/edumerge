@@ -56,4 +56,9 @@ public class UserResponse {
      * 角色：USER / ADMIN
      */
     private String role;
+
+    /**
+     * 是否自动准备学习材料：0=关闭，1=开启
+     */
+    private Integer autoPrepare;
 }

@@ -66,4 +66,9 @@ public class UserService {
         return userMapper.selectCount(
                 new LambdaQueryWrapper<User>().eq(User::getEmail, email)) > 0;
     }
+
+    @Transactional
+    public void updateById(User user) {
+        userMapper.updateById(user);
+    }
 }

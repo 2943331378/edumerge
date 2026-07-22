@@ -400,6 +400,21 @@ ALTER TABLE documents ADD COLUMN subject_type VARCHAR(20) DEFAULT 'GENERAL' COMM
 -- ===== 增量变更：flashcards 表新增 is_important 列 =====
 ALTER TABLE flashcards ADD COLUMN is_important TINYINT DEFAULT 0 COMMENT '是否重要标记: 0=普通 1=重要';
 
+-- ===== C3 自动准备：users 表新增 auto_prepare 列 =====
+ALTER TABLE users ADD COLUMN auto_prepare TINYINT DEFAULT 1 COMMENT '是否自动准备学习材料: 0=关闭 1=开启';
+
+-- ===== C3 自动准备：每日生成次数记录表 =====
+CREATE TABLE IF NOT EXISTS auto_prepare_logs (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    doc_id BIGINT NOT NULL COMMENT '文档ID',
+    prepare_type VARCHAR(20) NOT NULL COMMENT '生成类型: NOTE/FLASHCARD',
+    status VARCHAR(20) DEFAULT 'COMPLETED' COMMENT '状态: COMPLETED/FAILED',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_user_date (user_id, created_at),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='自动准备日志表';
+
 -- ===== 初始化示例数据 =====
 -- 默认管理员账号: admin / admin123
 INSERT IGNORE INTO users (username, email, password, display_name, status)

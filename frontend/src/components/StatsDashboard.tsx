@@ -8,6 +8,10 @@ import {
   getLearnerDashboard,
   type LearnerDashboardResponse,
 } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+
+const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
+
 import {
   Flame, Layers, Target, BookOpen, Clock, Trophy, Star, Zap,
   Loader2, FileWarning, Upload, GitFork, RotateCcw,
@@ -156,6 +160,7 @@ interface StatsDashboardProps {
 }
 
 export function StatsDashboard({ onAction }: StatsDashboardProps) {
+  const auth = useAuth();
   const [data, setData] = useState<LearnerDashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -349,6 +354,41 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
           />
         </div>
       </section>
+
+      {/* C3: 自动准备学习材料开关 */}
+      <div className="flex items-center justify-between rounded-lg border border-border/40 bg-muted/20 px-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-foreground/80">自动准备学习材料</p>
+          <p className="text-[11px] text-muted-foreground/50">文档处理完成后自动生成笔记草稿</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={auth.user?.autoPrepare !== 0}
+          onClick={async () => {
+            const newVal = auth.user?.autoPrepare !== 0 ? 0 : 1;
+            try {
+              const token = typeof window !== "undefined" ? localStorage.getItem("edumerge_token") ?? sessionStorage.getItem("edumerge_token") : null;
+              await fetch(`${BASE}/auth/profile/auto-prepare`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                body: JSON.stringify({ enabled: newVal === 1 }),
+              });
+              // Update local user state
+              if (auth.user) auth.user.autoPrepare = newVal;
+            } catch { /* silent */ }
+          }}
+          className={cn(
+            "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
+            auth.user?.autoPrepare !== 0 ? "bg-primary" : "bg-muted-foreground/20",
+          )}
+        >
+          <span className={cn(
+            "inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform",
+            auth.user?.autoPrepare !== 0 ? "translate-x-[18px]" : "translate-x-[3px]",
+          )} />
+        </button>
+      </div>
 
       {/* C4: 展开/收起完整概况 */}
       <button

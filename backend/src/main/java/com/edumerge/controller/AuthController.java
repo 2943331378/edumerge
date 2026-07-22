@@ -94,6 +94,20 @@ public class AuthController {
         return Result.success(toResponse(user));
     }
 
+    @PutMapping("/profile/auto-prepare")
+    public Result<UserResponse> toggleAutoPrepare(@RequestBody java.util.Map<String, Object> body) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        User user = userService.getById(userId);
+        if (user == null) {
+            return Result.fail(ResultCode.USER_NOT_EXIST.getCode(), "用户不存在");
+        }
+        Object enabled = body.get("enabled");
+        int value = (enabled instanceof Boolean && (Boolean) enabled) ? 1 : 0;
+        user.setAutoPrepare(value);
+        userService.updateById(user);
+        return Result.success(toResponse(user));
+    }
+
     private UserResponse toResponse(User user) {
         return UserResponse.builder()
                 .id(user.getId())
@@ -102,6 +116,7 @@ public class AuthController {
                 .displayName(user.getDisplayName())
                 .status(user.getStatus())
                 .role(user.getRole() != null ? user.getRole() : "USER")
+                .autoPrepare(user.getAutoPrepare() != null ? user.getAutoPrepare() : 1)
                 .createdAt(user.getCreatedAt())
                 .updatedAt(user.getUpdatedAt())
                 .build();

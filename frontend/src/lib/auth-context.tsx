@@ -8,6 +8,7 @@ interface UserInfo {
   email: string;
   displayName: string;
   role?: string;
+  autoPrepare?: number;
 }
 
 interface AuthState {

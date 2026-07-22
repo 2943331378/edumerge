@@ -59,6 +59,11 @@ public class User {
     private String role;
 
     /**
+     * 是否自动准备学习材料：0=关闭，1=开启（默认开启）
+     */
+    private Integer autoPrepare;
+
+    /**
      * 逻辑删除标记（0=未删除，1=已删除）
      */
     @TableLogic
