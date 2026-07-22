@@ -175,6 +175,8 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
   const [monthlyGoal, setMonthlyGoal] = useState(() => getGoal(MONTHLY_GOAL_KEY, MONTHLY_GOAL_DEFAULT));
   const [editingGoal, setEditingGoal] = useState(false);
 
+  const [liteMode, setLiteMode] = useState(true);
+
   const fetchData = useCallback(() => {
     setLoading(true);
     setError(false);
@@ -215,7 +217,6 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
   }
 
   const { today, rhythm, achievement, dueDocs, topErrors, deckWeaknesses, docProgress, todayTimeline, weeklySummary } = data;
-  const [liteMode, setLiteMode] = useState(true);
   const totalDue = dueDocs.reduce((s, d) => s + d.dueCount, 0);
 
   return (
