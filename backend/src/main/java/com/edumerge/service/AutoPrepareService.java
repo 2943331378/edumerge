@@ -27,6 +27,7 @@ import java.time.format.DateTimeFormatter;
 public class AutoPrepareService {
 
     private static final int MAX_DAILY_PREPARES = 3;
+    private static final int MAX_CONTENT_LENGTH = 500_000; // 防止 LLM 输出异常超大内容撑爆 LONGTEXT
 
     private final UserMapper userMapper;
     private final DocumentMapper documentMapper;
@@ -152,6 +153,14 @@ public class AutoPrepareService {
 
     private void insertNote(Long docId, Long deckId, String title, String content,
                             String sourceSummary, String requirements) {
+        if (content == null || content.isBlank()) {
+            log.warn("自动准备笔记内容为空: docId={}", docId);
+            return;
+        }
+        if (content.length() > MAX_CONTENT_LENGTH) {
+            log.warn("自动准备笔记内容超长截断: docId={}, originalLen={}", docId, content.length());
+            content = content.substring(0, MAX_CONTENT_LENGTH);
+        }
         try (Connection conn = dataSource.getConnection();
              var stmt = conn.prepareStatement(
                  "INSERT INTO study_notes (doc_id, deck_id, title, content, source_summary, requirements, " +
