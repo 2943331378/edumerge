@@ -142,6 +142,28 @@ public class SectionCoverageService {
         coverageMapper.updateById(sc);
     }
 
+    /**
+     * 清理超时的 GENERATING 锁 (T2 fix)
+     * 生成超过 10 分钟仍为 GENERATING 状态的行自动重置为 PARTIAL
+     */
+    public int cleanupStaleLocks() {
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(10);
+        List<SectionCoverage> stale = coverageMapper.selectList(
+                new LambdaQueryWrapper<SectionCoverage>()
+                        .eq(SectionCoverage::getStatus, "GENERATING")
+                        .lt(SectionCoverage::getUpdatedAt, cutoff));
+        int count = 0;
+        for (SectionCoverage sc : stale) {
+            sc.setStatus("PARTIAL");
+            coverageMapper.updateById(sc);
+            count++;
+        }
+        if (count > 0) {
+            log.warn("Cleaned up {} stale GENERATING locks", count);
+        }
+        return count;
+    }
+
     private SectionCoverage getByDocAndSection(Long docId, String sectionId) {
         return coverageMapper.selectOne(new LambdaQueryWrapper<SectionCoverage>()
                 .eq(SectionCoverage::getDocId, docId)

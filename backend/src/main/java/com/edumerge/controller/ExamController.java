@@ -4,6 +4,7 @@ import com.edumerge.common.result.Result;
 import com.edumerge.dto.ChapterGenerateRequest;
 import com.edumerge.dto.SectionCoverageResponse;
 import com.edumerge.dto.StudyProfileRequest;
+import com.edumerge.enums.ExamTrack;
 import com.edumerge.security.SecurityUtils;
 import com.edumerge.service.ChapterGenerateService;
 import com.edumerge.service.DocumentService;
@@ -59,6 +60,21 @@ public class ExamController {
             @PathVariable String sectionId,
             @RequestBody ChapterGenerateRequest req) {
         documentService.verifyOwnership(docId);
+
+        // 输入校验
+        if (sectionId == null || sectionId.isBlank()) {
+            return Result.error("sectionId 不能为空");
+        }
+        if (req.getTargetQuizCount() != null && (req.getTargetQuizCount() < 1 || req.getTargetQuizCount() > 50)) {
+            return Result.error("targetQuizCount 超出范围 [1, 50]");
+        }
+        if (req.getTargetCardCount() != null && (req.getTargetCardCount() < 1 || req.getTargetCardCount() > 60)) {
+            return Result.error("targetCardCount 超出范围 [1, 60]");
+        }
+        if (req.getExamTrack() != null && ExamTrack.from(req.getExamTrack()) == null) {
+            return Result.error("不支持的考试赛道: " + req.getExamTrack());
+        }
+
         Long userId = SecurityUtils.getCurrentUserId();
         Map<String, Object> result = chapterGenerateService.generate(docId, userId, sectionId, req);
         if (result.containsKey("error")) {
