@@ -332,7 +332,7 @@
 - [x] **D3** 移动端模式 — GenerationProgress 生成时提示桌面端操作；复习流程已优化
 - [x] **D4** 微交互设计 token — DESIGN.md Motion 章节已补交互状态转换表 + 微交互 token
 - [x] **D5** 无障碍 — prefers-reduced-motion + prefers-contrast + 焦点环 + skip-to-content
-- [ ] **D6** 埋点（可选）— 需要独立追踪系统，留待后续需求
+- [x] **D6** 埋点 — localStorage 本地分析 + StatsDashboard「使用足迹」摘要面板
 
 ---
 
@@ -376,7 +376,7 @@
 | A 主路径收敛 | ✅ 已完成 | 2026-07-21 | 2026-07-21 | S1+S2 全部完成，A1-A5 共 20 子项全部打勾 |
 | B 视觉克制 | ✅ 已完成 | 2026-07-21 | 2026-07-21 | B1-B5 全部完成，彩虹色全域收敛至 3 阶段 + teal |
 | C AI 默认智能 | ✅ 已完成 | 2026-07-21 | 2026-07-21 | C1/C2/C3/C4 全部完成 |
-| D 长期深化 | ✅ 已完成 | 2026-07-21 | 2026-07-21 | D1-D5 全部完成，D6 可选留待后续 |
+| D 长期深化 | ✅ 已完成 | 2026-07-21 | 2026-07-21 | D1-D6 全部完成 |
 
 ---
 
@@ -389,7 +389,8 @@
 | 2026-07-21 | Phase B S3 基本完成：B1 DESIGN.md 重写 / B2 去彩虹收敛 / B4 Motion 文档化 / B5 Landing+登录 3 阶段对齐 |
 | 2026-07-21 | Phase C S5 完成：C1 GenerationProgress 通用组件 + C2 GenerationResultCard 摘要卡 + C4 StatsDashboard 精简模式 |
 | 2026-07-21 | Phase C S6 完成：C3 文档就绪后自动预生成学习材料 |
-| 2026-07-21 | Phase D 完成：D2 来源引用 + D3 移动端优化 + D4 Motion 交互 token + D5 无障碍全链路 |
+| 2026-07-21 | Phase D 完成：D2 来源引用 + D3 移动端 + D4 Motion token + D5 无障碍全链路 |
+| 2026-07-21 | D6 埋点完成：localStorage 本地分析 + StatsDashboard「使用足迹」面板 |
 
 ---
 
