@@ -6,8 +6,9 @@ import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ChatDrawer } from "@/components/chat/ChatDrawer";
+import { ExamModeToggle, getTrackLabel } from "@/components/ExamModeToggle";
 import { AppSidebar, type UploadedDoc, type FolderInfo } from "@/components/app-sidebar";
-import { listFolders, createFolder, deleteFolder, updateFolder, moveDocumentToFolder } from "@/lib/api";
+import { listFolders, createFolder, deleteFolder, updateFolder, moveDocumentToFolder, updateStudyProfile, getStudyProfile } from "@/lib/api";
 import { LearningPath, type StepDef } from "@/components/learning-path";
 import { StudyNoteView } from "@/components/StudyNoteView";
 import { MindMapView } from "@/components/MindMapView";
@@ -240,6 +241,82 @@ export default function HomePage() {
   const folderSuggestionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+
+  // ===== Exam mode state =====
+  const [docModeMap, setDocModeMap] = useState<Map<number, { studyMode: string; examTrack: string | null }>>(new Map());
+
+  const handleStudyModeChange = useCallback(async (sessionId: number, mode: string) => {
+    const session = sessions.find((s) => s.id === sessionId);
+    if (!session?.docId) return;
+    try {
+      await updateStudyProfile(session.docId, { studyMode: mode });
+      setDocModeMap((prev) => {
+        const next = new Map(prev);
+        const current = next.get(session.docId) || { studyMode: "UNDERSTAND", examTrack: null };
+        next.set(session.docId, { ...current, studyMode: mode });
+        return next;
+      });
+      toast.success(mode === "EXAM" ? "已切换为应试模式" : "已切换为理解模式");
+    } catch {
+      toast.error("模式切换失败");
+    }
+  }, [sessions]);
+
+  const handleExamTrackChange = useCallback(async (sessionId: number, track: string) => {
+    const session = sessions.find((s) => s.id === sessionId);
+    if (!session?.docId) return;
+    try {
+      await updateStudyProfile(session.docId, { examTrack: track });
+      setDocModeMap((prev) => {
+        const next = new Map(prev);
+        const current = next.get(session.docId) || { studyMode: "EXAM", examTrack: null };
+        next.set(session.docId, { ...current, examTrack: track, studyMode: "EXAM" });
+        return next;
+      });
+    } catch {
+      toast.error("赛道设置失败");
+    }
+  }, [sessions]);
+
+  // Load study profile when active session changes
+  useEffect(() => {
+    const docId = activeSession?.docId;
+    if (!docId || docModeMap.has(docId)) return;
+    let cancelled = false;
+    getStudyProfile(docId).then((profile) => {
+      if (cancelled) return;
+      setDocModeMap((prev) => {
+        const next = new Map(prev);
+        next.set(docId, { studyMode: profile.studyMode || "UNDERSTAND", examTrack: profile.examTrack || null });
+        return next;
+      });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeSession?.docId]);
+
+  const activeDocMode = activeSession?.docId ? docModeMap.get(activeSession.docId) || { studyMode: "UNDERSTAND", examTrack: null } : { studyMode: "UNDERSTAND", examTrack: null };
+  const isExamMode = activeDocMode.studyMode === "EXAM";
+
+  // Enrich sidebar docs with study mode
+  const sidebarDocs: UploadedDoc[] = (() => {
+    const docs = sessions.map((s) => ({
+      id: String(s.id),
+      sessionId: s.id,
+      name: s.fileName ?? s.title,
+      size: 0,
+      status: (s.docStatus === "COMPLETED" ? "done" : s.docStatus === "FAILED" ? "error" : s.docStatus === "PROCESSING" ? "processing" : "uploading") as UploadedDoc["status"],
+      chunks: s.chunkCount ?? 0,
+      fileType: s.fileType ?? null,
+      pageCount: s.pageCount ?? null,
+      folderId: s.folderId ?? null,
+      archived: s.archived ?? 0,
+      studyMode: s.docId ? docModeMap.get(s.docId)?.studyMode || null : null,
+      examTrack: s.docId ? docModeMap.get(s.docId)?.examTrack || null : null,
+    }));
+    if (!docSearch) return docs;
+    const q = docSearch.toLowerCase();
+    return docs.filter((d) => d.name.toLowerCase().includes(q));
+  })();
 
   // Load folders
   const loadFolders = useCallback(async () => {
@@ -561,26 +638,6 @@ export default function HomePage() {
       track({ type: "step_view", step: currentStep });
     }
   }, [currentStep]);
-
-  const sidebarDocs: UploadedDoc[] = sessions.map((s) => ({
-    id: String(s.id),
-    sessionId: s.id,
-    name: s.fileName ?? s.title,
-    size: 0,
-    status:
-      s.docStatus === "COMPLETED"
-        ? "done"
-        : s.docStatus === "FAILED"
-          ? "error"
-          : s.docStatus === "PROCESSING"
-            ? "processing"
-            : "uploading",
-    chunks: s.chunkCount ?? 0,
-    fileType: s.fileType,
-    pageCount: s.pageCount,
-    folderId: s.folderId,
-    archived: s.archived,
-  }));
 
   const step1Ready = !!activeSession && activeSession.docStatus === "COMPLETED";
   const step2Ready = !!note;
@@ -944,6 +1001,8 @@ export default function HomePage() {
         onMoveDocument={handleMoveDocument}
         onReorderFolders={handleReorderFolders}
         onArchiveDocument={handleArchiveDocument}
+        onStudyModeChange={handleStudyModeChange}
+        onExamTrackChange={handleExamTrackChange}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
         loading={sessionsLoading}
@@ -971,6 +1030,14 @@ export default function HomePage() {
                 </p>
               )}
             </div>
+            {activeSession && (
+              <ExamModeToggle
+                studyMode={activeDocMode.studyMode}
+                examTrack={activeDocMode.examTrack}
+                onModeChange={(mode) => handleStudyModeChange(activeSession.id, mode)}
+                onTrackChange={(track) => handleExamTrackChange(activeSession.id, track)}
+              />
+            )}
           </div>
           <div className="flex items-center gap-1">
             <Button

@@ -258,6 +258,165 @@ public class AiQuizGenerator extends AiGeneratorBase {
         return quizzes;
     }
 
+    /**
+     * EXAM 模式测验生成 — 使用应试 Prompt + 低温模型
+     */
+    public List<Quiz> generateExam(Long docId, Long userId, String docUuid,
+                                    int startChunk, int endChunk,
+                                    String studyMode, String examTrack,
+                                    String sectionTitle, String sectionId,
+                                    int targetCount, List<String> coveredConcepts) {
+        String context = buildContextFromRange(docId, startChunk, endChunk);
+        if (context.isEmpty()) {
+            log.warn("EXAM 测验: chunk范围无内容 docId={}", docId);
+            return List.of();
+        }
+
+        String prompt = com.edumerge.ai.prompt.PromptPackBuilder
+                .forMode(studyMode)
+                .withExamTrack(examTrack)
+                .buildQuizPrompt(sectionTitle, "", "", "normal", sectionId, targetCount);
+
+        if (prompt == null) {
+            return generate(docId, userId, docUuid, List.of(), sectionTitle, startChunk, endChunk);
+        }
+
+        List<Quiz> allQuizzes = new ArrayList<>();
+        int batchSize = 8;
+        int batches = (int) Math.ceil((double) targetCount / batchSize);
+        List<String> existingQuestions = new ArrayList<>();
+
+        for (int b = 0; b < batches; b++) {
+            int count = Math.min(batchSize, targetCount - b * batchSize);
+            try {
+                String batchPrompt = prompt
+                        .replace("{TOTAL}", String.valueOf(count))
+                        .replace("{TRACK_RULES}", com.edumerge.ai.prompt.ExamTrackRules.buildExamTrackRules(examTrack))
+                        .replace("{TRACK_LABEL}", com.edumerge.ai.prompt.ExamTrackRules.trackLabel(examTrack))
+                        .replace("{SUBJECT_RULES}", "")
+                        .replace("{SECTION_TITLE}", sectionTitle != null ? sectionTitle : "")
+                        .replace("{KEY_CONCEPTS}", "")
+                        .replace("{PITFALLS}", "")
+                        .replace("{WEIGHT}", "normal")
+                        .replace("{QUESTION_QUOTA}", "SINGLE:" + count)
+                        .replace("{SECTION_ID}", sectionId);
+
+                List<dev.langchain4j.data.message.ChatMessage> messages = new ArrayList<>();
+                messages.add(new dev.langchain4j.data.message.SystemMessage(batchPrompt));
+                StringBuilder userMsg = new StringBuilder("# 本章节内容\n").append(context).append("\n");
+                if (!existingQuestions.isEmpty()) {
+                    userMsg.append("# 已有题目（严禁重复）\n");
+                    for (String q : existingQuestions) {
+                        userMsg.append("- ").append(q).append("\n");
+                    }
+                }
+                messages.add(new dev.langchain4j.data.message.UserMessage(userMsg.toString()));
+
+                dev.langchain4j.model.chat.response.ChatResponse response =
+                        chatContent(chatLanguageModel, messages);
+                String raw = response.aiMessage().text();
+                List<Quiz> batch = parseExamQuizzes(raw, docId, userId, sectionId, docUuid, startChunk, endChunk);
+                allQuizzes.addAll(batch);
+
+                for (Quiz qz : batch) {
+                    existingQuestions.add(qz.getQuestion());
+                }
+
+                if (batch.isEmpty() && b > 0) {
+                    log.info("EXAM 测验批次{}返回空, 停止", b);
+                    break;
+                }
+                log.info("EXAM 测验批次{}/{}: 生成{}题", b + 1, batches, batch.size());
+            } catch (Exception e) {
+                log.error("EXAM 测验批次{}失败: {}", b, e.getMessage());
+            }
+        }
+
+        if (!allQuizzes.isEmpty()) {
+            bindQuizSourceChunks(allQuizzes, docUuid, startChunk, endChunk);
+            quizMapper.insert(allQuizzes, 50);
+        }
+
+        String deckTitle = sectionTitle != null && !sectionTitle.isBlank()
+                ? sectionTitle + " · 测验" : "章节测验";
+        Long deckId = cardDeckService.create(docId, "QUIZ", deckTitle).getId();
+        for (Quiz qz : allQuizzes) qz.setDeckId(deckId);
+
+        if (coveredConcepts != null && !allQuizzes.isEmpty()) {
+            coveredConcepts.add(sectionTitle);
+        }
+
+        return allQuizzes;
+    }
+
+    private List<Quiz> parseExamQuizzes(String llmResponse, Long docId, Long userId,
+                                         String sectionId, String docUuid,
+                                         int startChunk, int endChunk) {
+        List<Quiz> quizzes = new ArrayList<>();
+        try {
+            String json = extractJsonObject(llmResponse);
+            Map<String, Object> root = objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {});
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> items = (List<Map<String, Object>>) (List<?>) root.getOrDefault("quizzes", List.of());
+            for (Map<String, Object> item : items) {
+                String q = (String) item.getOrDefault("question", "");
+                if (q == null || q.isBlank()) continue;
+
+                String type = (String) item.getOrDefault("type", "SINGLE");
+                Object rawOptions = item.getOrDefault("options", List.of());
+                @SuppressWarnings("unchecked")
+                List<String> optionList = rawOptions instanceof List ? (List<String>) rawOptions : List.of();
+                String optionsJson = objectMapper.writeValueAsString(optionList);
+
+                String answer = (String) item.getOrDefault("correctAnswer", "");
+                String explanation = (String) item.getOrDefault("explanation", "");
+                int difficulty = item.get("difficulty") instanceof Number n ? n.intValue() : 3;
+                String examPoint = (String) item.getOrDefault("examPoint", null);
+                String cogLevel = (String) item.getOrDefault("cognitiveLevel", null);
+
+                quizzes.add(Quiz.builder()
+                        .docId(docId).userId(userId).question(q)
+                        .options(optionsJson).answer(answer).explanation(explanation)
+                        .sectionId(sectionId)
+                        .examPoint(examPoint)
+                        .cognitiveLevel(cogLevel)
+                        .sourceSegment("")
+                        .quizType(type)
+                        .difficulty(difficulty).status("ACTIVE")
+                        .verifyStatus("UNVERIFIED")
+                        .build());
+            }
+        } catch (Exception e) {
+            log.error("EXAM 测验 JSON 解析失败: {}", e.getMessage());
+        }
+        return quizzes;
+    }
+
+    private void bindQuizSourceChunks(List<Quiz> quizzes, String docUuid, int startChunk, int endChunk) {
+        for (Quiz qz : quizzes) {
+            try {
+                dev.langchain4j.data.embedding.Embedding qe = embeddingModel.embed(qz.getQuestion()).content();
+                dev.langchain4j.store.embedding.EmbeddingSearchRequest req =
+                        dev.langchain4j.store.embedding.EmbeddingSearchRequest.builder()
+                                .queryEmbedding(qe)
+                                .maxResults(1)
+                                .minScore(0.5)
+                                .filter(new dev.langchain4j.store.embedding.filter.comparison.IsEqualTo("document_id", docUuid))
+                                .build();
+                List<EmbeddingMatch<TextSegment>> result = embeddingStore.search(req).matches();
+                if (!result.isEmpty()) {
+                    String chunkIndexStr = result.get(0).embedded().metadata().getString("chunk_index");
+                    if (chunkIndexStr != null) {
+                        qz.setSourceChunkIndex(Integer.parseInt(chunkIndexStr));
+                    }
+                    qz.setSourceSegment(truncate(result.get(0).embedded().text(), 1000));
+                }
+            } catch (Exception e) {
+                log.debug("Source chunk bind failed for quiz: {}", e.getMessage());
+            }
+        }
+    }
+
     /** 从 LLM 响应中提取 deckTitle */
     private String extractDeckTitle(String llmResponse) {
         try {

@@ -1,0 +1,86 @@
+package com.edumerge.controller;
+
+import com.edumerge.common.result.Result;
+import com.edumerge.dto.ChapterGenerateRequest;
+import com.edumerge.dto.SectionCoverageResponse;
+import com.edumerge.dto.StudyProfileRequest;
+import com.edumerge.security.SecurityUtils;
+import com.edumerge.service.ChapterGenerateService;
+import com.edumerge.service.DocumentService;
+import com.edumerge.service.SectionCoverageService;
+import com.edumerge.service.StudyProfileService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+/**
+ * 应试模式 API — Phase 1 核心端点
+ */
+@Slf4j
+@RestController
+@RequestMapping
+@RequiredArgsConstructor
+public class ExamController {
+
+    private final DocumentService documentService;
+    private final StudyProfileService studyProfileService;
+    private final SectionCoverageService sectionCoverageService;
+    private final ChapterGenerateService chapterGenerateService;
+
+    // ===== 学习档案 (study-profile) =====
+
+    @GetMapping("/documents/{docId}/study-profile")
+    public Result<Map<String, Object>> getProfile(@PathVariable Long docId) {
+        documentService.verifyOwnership(docId);
+        return Result.success(studyProfileService.getProfile(docId));
+    }
+
+    @PutMapping("/documents/{docId}/study-profile")
+    public Result<Void> updateProfile(@PathVariable Long docId,
+                                       @RequestBody StudyProfileRequest req) {
+        documentService.verifyOwnership(docId);
+        studyProfileService.updateProfile(docId, req);
+        return Result.success("学习档案已更新", null);
+    }
+
+    // ===== 章节覆盖 (sections) =====
+
+    @GetMapping("/documents/{docId}/sections")
+    public Result<SectionCoverageResponse> getSections(@PathVariable Long docId) {
+        documentService.verifyOwnership(docId);
+        return Result.success(sectionCoverageService.getSections(docId));
+    }
+
+    @PostMapping("/documents/{docId}/sections/{sectionId}/generate")
+    public Result<Map<String, Object>> generateChapter(
+            @PathVariable Long docId,
+            @PathVariable String sectionId,
+            @RequestBody ChapterGenerateRequest req) {
+        documentService.verifyOwnership(docId);
+        Long userId = SecurityUtils.getCurrentUserId();
+        Map<String, Object> result = chapterGenerateService.generate(docId, userId, sectionId, req);
+        if (result.containsKey("error")) {
+            return Result.error((String) result.get("error"));
+        }
+        return Result.success("章节生成完成", result);
+    }
+
+    // ===== 今日任务 =====
+
+    @GetMapping("/exam/today")
+    public Result<Map<String, Object>> getTodayTasks(
+            @RequestParam(required = false) Long docId) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        // Phase 1: 基础版本 — 返回到期卡片数 + 薄弱章节
+        // 后续 Phase 2 会加入更丰富的今日任务计算
+        Map<String, Object> today = new java.util.LinkedHashMap<>();
+        today.put("message", "今日任务功能将在 Phase 2 完善");
+        today.put("userId", userId);
+        if (docId != null) {
+            today.put("docId", docId);
+        }
+        return Result.success(today);
+    }
+}

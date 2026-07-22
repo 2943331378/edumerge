@@ -59,6 +59,21 @@ public class Quiz {
     /** 难度等级: 0=未评估, 1-5 */
     private Integer difficulty;
 
+    /** 关联大纲节点 id */
+    private String sectionId;
+
+    /** 应试考点名称 */
+    private String examPoint;
+
+    /** 认知层级: remember|understand|apply|analyze */
+    private String cognitiveLevel;
+
+    /** 溯源 chunk 索引 */
+    private Integer sourceChunkIndex;
+
+    /** 校验状态: UNVERIFIED|PASSED|FAILED|NEEDS_REVIEW */
+    private String verifyStatus;
+
     /** 状态: ACTIVE=活跃, ARCHIVED=归档 */
     private String status;
 

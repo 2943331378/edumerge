@@ -175,6 +175,25 @@ public class MilvusVectorStoreConfig {
     }
 
     /**
+     * EXAM 模式内容生成模型 (低温度 0.15, 用于应试题目/卡片)
+     */
+    @Bean("examChatModel")
+    public ChatModel examChatModel(
+            @Value("${app.ai.content.base-url:https://api.deepseek.com/v1}") String contentBaseUrl,
+            @Value("${app.ai.content.model:deepseek-chat}") String contentModel) {
+        log.info("初始化 EXAM 模式生成模型: {} (baseUrl={}, temperature=0.15)", contentModel, contentBaseUrl);
+        return OpenAiChatModel.builder()
+                .baseUrl(contentBaseUrl)
+                .apiKey(contentApiKey)
+                .modelName(contentModel)
+                .temperature(0.15)
+                .maxTokens(8192)
+                .topP(0.85)
+                .timeout(Duration.ofSeconds(300))
+                .build();
+    }
+
+    /**
      * Vision 模型 (用于图片/扫描版 PDF OCR, 复用 DashScope API Key)
      */
     @Bean("visionChatModel")

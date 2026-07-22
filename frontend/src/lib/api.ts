@@ -1138,6 +1138,91 @@ export async function moveDocumentToFolder(docId: number, folderId: number | nul
   });
 }
 
+// ===== 应试模式 (Exam Mode) =====
+
+export interface StudyProfile {
+  docId: number;
+  studyMode: string;
+  examTrack: string | null;
+  examDate: string | null;
+  suggestedExamTrack: string | null;
+  suggestedStudyMode: string | null;
+  subjectType: string | null;
+}
+
+export interface SectionItem {
+  sectionId: string;
+  title: string;
+  level: number;
+  weight: string;
+  startChunk: number;
+  endChunk: number;
+  keyConcepts: string[];
+  quizCount: number;
+  quizTarget: number;
+  cardCount: number;
+  cardTarget: number;
+  status: string;
+  mastery: number;
+  accuracy?: number;
+}
+
+export interface SectionCoverageData {
+  sections: SectionItem[];
+  summary: {
+    totalSections: number;
+    readySections: number;
+    overallCoverage: number;
+  };
+}
+
+export interface ChapterGenerateResult {
+  sectionId: string;
+  sectionTitle: string;
+  quizDeckId: number;
+  cardDeckId: number;
+  quizzesGenerated: number;
+  cardsGenerated: number;
+  coverage: { status: string; mastery: number };
+  warnings?: string[];
+}
+
+export async function getStudyProfile(docId: number): Promise<StudyProfile> {
+  return request<StudyProfile>(`/documents/${docId}/study-profile`);
+}
+
+export async function updateStudyProfile(docId: number, data: {
+  studyMode?: string;
+  examTrack?: string;
+  examDate?: string;
+}): Promise<void> {
+  return request<void>(`/documents/${docId}/study-profile`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function getSections(docId: number): Promise<SectionCoverageData> {
+  return request<SectionCoverageData>(`/documents/${docId}/sections`);
+}
+
+export async function generateChapter(
+  docId: number,
+  sectionId: string,
+  data: {
+    contentTypes?: string[];
+    targetQuizCount?: number;
+    targetCardCount?: number;
+    studyMode?: string;
+    examTrack?: string;
+  }
+): Promise<ChapterGenerateResult> {
+  return request<ChapterGenerateResult>(
+    `/documents/${docId}/sections/${sectionId}/generate`,
+    { method: "POST", body: JSON.stringify(data) }
+  );
+}
+
 // ===== 管理员端 (Admin) =====
 
 export interface AdminUser {

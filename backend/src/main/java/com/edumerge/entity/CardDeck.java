@@ -21,6 +21,8 @@ public class CardDeck {
     private Long docId;
     private String title;
     private String type; // FLASHCARD / QUIZ / MIND_MAP / NOTE
+    private String sectionId;
+    private String studyMode;
 
     @TableLogic
     private Integer deleted;

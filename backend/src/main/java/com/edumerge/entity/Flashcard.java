@@ -68,6 +68,18 @@ public class Flashcard {
     /** 下次复习时间 (NULL=新卡片或已归档) */
     private LocalDateTime nextReviewAt;
 
+    /** 关联大纲节点 id */
+    private String sectionId;
+
+    /** 应试考点名称 */
+    private String examPoint;
+
+    /** 卡片类型: DEFINITION|COMPARISON|CLOZE|MNEMONIC|PITFALL|APPLICATION */
+    private String cardType;
+
+    /** 溯源 chunk 索引 */
+    private Integer sourceChunkIndex;
+
     /** 是否重要标记: 0=普通, 1=重要 */
     private Integer isImportant;
 

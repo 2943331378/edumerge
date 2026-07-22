@@ -14,4 +14,23 @@ public class GenerateRequest {
     private String sectionContext;
     private String startChunk;
     private String endChunk;
+
+    // ===== EXAM 模式扩展字段 =====
+    /** UNDERSTAND | EXAM, 可空=文档默认 */
+    private String studyMode;
+
+    /** KAOYAN_ZHUANYE|KAOGONG_GONGJI|..., 仅 EXAM 有效 */
+    private String examTrack;
+
+    /** 大纲节点 id, 如 s1-2 */
+    private String sectionId;
+
+    /** 目标产量, EXAM 默认按 track */
+    private Integer targetCount;
+
+    /** true=章节覆盖策略(忽略全局 Top-K), 仅 EXAM */
+    private Boolean coverageMode;
+
+    /** 题型配额, 如 {"SINGLE":12,"MULTI":4,"FILL_BLANK":4}, 可空=服务端按 track 决定 */
+    private java.util.Map<String, Integer> quota;
 }

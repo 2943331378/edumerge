@@ -211,6 +211,153 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
         return cards;
     }
 
+    /**
+     * EXAM 模式闪卡生成 — 使用应试 Prompt + 低温模型
+     */
+    public List<Flashcard> generateExam(Long docId, Long userId, String docUuid,
+                                         int startChunk, int endChunk,
+                                         String studyMode, String examTrack,
+                                         String sectionTitle, String sectionId,
+                                         int targetCount, List<String> coveredConcepts) {
+        String context = buildContextFromRange(docId, startChunk, endChunk);
+        if (context.isEmpty()) {
+            log.warn("EXAM 闪卡: chunk范围无内容 docId={}", docId);
+            return List.of();
+        }
+        log.info("EXAM 闪卡上下文: docId={}, range=[{},{}], chars={}", docId, startChunk, endChunk, context.length());
+
+        String prompt = com.edumerge.ai.prompt.PromptPackBuilder
+                .forMode(studyMode)
+                .withExamTrack(examTrack)
+                .buildFlashcardPrompt(sectionId, targetCount);
+
+        if (prompt == null) {
+            return generate(docId, userId, docUuid, List.of(), sectionTitle, startChunk, endChunk);
+        }
+
+        List<Flashcard> allCards = new ArrayList<>();
+        int batchSize = 10;
+        int batches = (int) Math.ceil((double) targetCount / batchSize);
+        List<String> existingQuestions = new ArrayList<>();
+
+        for (int b = 0; b < batches; b++) {
+            int count = Math.min(batchSize, targetCount - b * batchSize);
+            try {
+                String batchPrompt = prompt
+                        .replace("{COUNT}", String.valueOf(count))
+                        .replace("{SECTION_TITLE}", sectionTitle)
+                        .replace("{KEY_CONCEPTS}", "")
+                        .replace("{PITFALLS}", "")
+                        .replace("{WEIGHT}", "normal");
+
+                List<dev.langchain4j.data.message.ChatMessage> messages = new ArrayList<>();
+                messages.add(new dev.langchain4j.data.message.SystemMessage(batchPrompt));
+                StringBuilder userMsg = new StringBuilder("# 本章节内容\n").append(context).append("\n");
+                if (!existingQuestions.isEmpty()) {
+                    userMsg.append("# 已有卡片（严禁重复）\n");
+                    for (String q : existingQuestions) {
+                        userMsg.append("- ").append(q).append("\n");
+                    }
+                }
+                messages.add(new dev.langchain4j.data.message.UserMessage(userMsg.toString()));
+
+                dev.langchain4j.model.chat.response.ChatResponse response =
+                        chatContent(chatLanguageModel, messages);
+                String raw = response.aiMessage().text();
+                List<Flashcard> batch = parseExamCards(raw, docId, userId, sectionId, docUuid, startChunk, endChunk);
+                allCards.addAll(batch);
+
+                for (Flashcard c : batch) {
+                    existingQuestions.add(c.getQuestion());
+                }
+
+                if (batch.isEmpty() && b > 0) {
+                    log.info("EXAM 闪卡批次{}返回空, 停止", b);
+                    break;
+                }
+                log.info("EXAM 闪卡批次{}/{}: 生成{}张", b + 1, batches, batch.size());
+            } catch (Exception e) {
+                log.error("EXAM 闪卡批次{}失败: {}", b, e.getMessage());
+                // 保留已生成内容, 继续下一批
+            }
+        }
+
+        if (!allCards.isEmpty()) {
+            // 在 AiGeneratorBase 中查找 source_chunk_index
+            bindSourceChunks(allCards, docUuid, startChunk, endChunk);
+            flashcardMapper.insert(allCards, 50);
+        }
+
+        // 写 deck
+        String deckTitle = sectionTitle != null && !sectionTitle.isBlank()
+                ? sectionTitle + " · 闪卡" : "章节闪卡";
+        Long deckId = cardDeckService.create(docId, "FLASHCARD", deckTitle).getId();
+        for (Flashcard c : allCards) c.setDeckId(deckId);
+
+        if (coveredConcepts != null && !allCards.isEmpty()) {
+            coveredConcepts.add(sectionTitle);
+        }
+
+        return allCards;
+    }
+
+    private List<Flashcard> parseExamCards(String llmResponse, Long docId, Long userId,
+                                            String sectionId, String docUuid,
+                                            int startChunk, int endChunk) {
+        List<Flashcard> cards = new ArrayList<>();
+        try {
+            String json = extractJsonObject(llmResponse);
+            Map<String, Object> root = objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {});
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> items = (List<Map<String, Object>>) (List<?>) root.getOrDefault("cards", List.of());
+            for (Map<String, Object> item : items) {
+                String q = (String) item.getOrDefault("question", "");
+                String a = (String) item.getOrDefault("answer", "");
+                if (q == null || q.isBlank() || a == null || a.isBlank()) continue;
+                String ct = (String) item.getOrDefault("cardType", null);
+                String ep = (String) item.getOrDefault("examPoint", null);
+                cards.add(Flashcard.builder()
+                        .docId(docId).userId(userId)
+                        .question(q).answer(a)
+                        .sectionId(sectionId)
+                        .cardType(ct)
+                        .examPoint(ep)
+                        .sourceSegment("")
+                        .status("ACTIVE")
+                        .build());
+            }
+        } catch (Exception e) {
+            log.error("EXAM 闪卡 JSON 解析失败: {}", e.getMessage());
+        }
+        return cards;
+    }
+
+    /** 为题/卡绑定 source_chunk_index (替换按下标错绑) */
+    private void bindSourceChunks(List<Flashcard> cards, String docUuid, int startChunk, int endChunk) {
+        for (Flashcard c : cards) {
+            try {
+                dev.langchain4j.data.embedding.Embedding qe = embeddingModel.embed(c.getQuestion()).content();
+                dev.langchain4j.store.embedding.EmbeddingSearchRequest req =
+                        dev.langchain4j.store.embedding.EmbeddingSearchRequest.builder()
+                                .queryEmbedding(qe)
+                                .maxResults(1)
+                                .minScore(0.5)
+                                .filter(new dev.langchain4j.store.embedding.filter.comparison.IsEqualTo("document_id", docUuid))
+                                .build();
+                List<EmbeddingMatch<TextSegment>> result = embeddingStore.search(req).matches();
+                if (!result.isEmpty()) {
+                    String chunkIndexStr = result.get(0).embedded().metadata().getString("chunk_index");
+                    if (chunkIndexStr != null) {
+                        c.setSourceChunkIndex(Integer.parseInt(chunkIndexStr));
+                    }
+                    c.setSourceSegment(truncate(result.get(0).embedded().text(), 1000));
+                }
+            } catch (Exception e) {
+                log.debug("Source chunk bind failed for flashcard: {}", e.getMessage());
+            }
+        }
+    }
+
     /** 从 LLM 响应中提取 deckTitle */
     private String extractDeckTitle(String llmResponse) {
         try {

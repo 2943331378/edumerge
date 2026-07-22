@@ -16,6 +16,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
+import { ExamModeToggle } from "@/components/ExamModeToggle";
 import {
   Upload,
   FileText,
@@ -50,6 +51,8 @@ export interface UploadedDoc {
   pageCount?: number | null;
   folderId?: number | null;
   archived?: number;
+  studyMode?: string | null;
+  examTrack?: string | null;
 }
 
 export interface FolderInfo {
@@ -76,6 +79,8 @@ interface AppSidebarProps {
   onMoveDocument?: (sessionId: number, folderId: number | null) => Promise<void>;
   onReorderFolders?: (orderedIds: number[]) => Promise<void>;
   onArchiveDocument?: (sessionId: number) => Promise<void>;
+  onStudyModeChange?: (sessionId: number, mode: string) => void;
+  onExamTrackChange?: (sessionId: number, track: string) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
   loading?: boolean;
@@ -124,6 +129,8 @@ export function AppSidebar({
   onMoveDocument,
   onReorderFolders,
   onArchiveDocument,
+  onStudyModeChange,
+  onExamTrackChange,
   collapsed,
   onToggleCollapse,
   loading = false,
@@ -586,6 +593,17 @@ export function AppSidebar({
               <Archive className="h-3 w-3" />
             )}
           </button>
+        )}
+        {onStudyModeChange && onExamTrackChange && (
+          <span className="shrink-0 flex items-center">
+            <ExamModeToggle
+              studyMode={doc.studyMode || "UNDERSTAND"}
+              examTrack={doc.examTrack || null}
+              onModeChange={(mode) => onStudyModeChange(doc.sessionId, mode)}
+              onTrackChange={(track) => onExamTrackChange(doc.sessionId, track)}
+              minimal
+            />
+          </span>
         )}
         <button
           type="button"

@@ -34,6 +34,11 @@ public class Document {
     private Integer vectorCount;
     private Integer pageCount;
     private String subjectType;
+    private String studyMode;
+    private String examTrack;
+    private java.time.LocalDate examDate;
+    private String suggestedExamTrack;
+    private String suggestedStudyMode;
     private Long folderId;
     private Integer archived;
 
