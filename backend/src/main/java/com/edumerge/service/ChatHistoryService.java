@@ -18,12 +18,15 @@ public class ChatHistoryService {
 
     private final ChatHistoryMapper chatHistoryMapper;
     private final ConversationService conversationService;
+    private final LearnerMemoryService learnerMemoryService;
 
     @Autowired
     public ChatHistoryService(ChatHistoryMapper chatHistoryMapper,
-                               ConversationService conversationService) {
+                               ConversationService conversationService,
+                               LearnerMemoryService learnerMemoryService) {
         this.chatHistoryMapper = chatHistoryMapper;
         this.conversationService = conversationService;
+        this.learnerMemoryService = learnerMemoryService;
     }
 
     /** 保存对话记录, 同时确保 conversation 会话存在 */
@@ -62,6 +65,15 @@ public class ChatHistoryService {
         }
         chatHistoryMapper.updateById(record);
         log.info("对话反馈已记录: id={}, isHelpful={}, reason={}", id, isHelpful, reason);
+
+        // Phase 3: 负反馈 → learner_memory
+        if (isHelpful == 0) {
+            try {
+                learnerMemoryService.onNegativeFeedback(record);
+            } catch (Exception e) {
+                log.warn("记忆写入失败 (negative feedback): {}", e.getMessage());
+            }
+        }
     }
 
     /** 按会话查询最近对话历史（含用户隔离） */

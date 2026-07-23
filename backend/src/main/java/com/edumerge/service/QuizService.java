@@ -33,6 +33,7 @@ public class QuizService {
     private final SessionService sessionService;
     private final DocumentService documentService;
     private final StatsService statsService;
+    private final LearnerMemoryService learnerMemoryService;
     private final ObjectMapper objectMapper;
 
     @Autowired
@@ -43,6 +44,7 @@ public class QuizService {
                        SessionService sessionService,
                        DocumentService documentService,
                        StatsService statsService,
+                       LearnerMemoryService learnerMemoryService,
                        ObjectMapper objectMapper) {
         this.quizMapper = quizMapper;
         this.quizAttemptMapper = quizAttemptMapper;
@@ -51,6 +53,7 @@ public class QuizService {
         this.sessionService = sessionService;
         this.documentService = documentService;
         this.statsService = statsService;
+        this.learnerMemoryService = learnerMemoryService;
         this.objectMapper = objectMapper;
     }
 
@@ -183,6 +186,14 @@ public class QuizService {
         quizAttemptMapper.insert(attempt);
         statsService.clearRecapCache(attempt.getUserId());
         log.info("测验记录已保存: id={}, docId={}, score={}%", attempt.getId(), attempt.getDocId(), attempt.getScorePercent());
+        // Phase 3: 错题写入 learner_memory
+        if (attempt.getScorePercent() != null && attempt.getScorePercent() < 80) {
+            try {
+                learnerMemoryService.onQuizAttempt(attempt);
+            } catch (Exception e) {
+                log.warn("记忆写入失败 (quiz attempt): {}", e.getMessage());
+            }
+        }
         return attempt;
     }
 

@@ -465,6 +465,13 @@ public class MilvusEmbeddingStore implements EmbeddingStore<TextSegment> {
         if (filter instanceof Not not) {
             return "not (" + toMilvusExpr(not.expression()) + ")";
         }
+        // 章节约束检索: chunk 范围过滤
+        if (filter instanceof dev.langchain4j.store.embedding.filter.comparison.IsGreaterThanOrEqualTo gte) {
+            return gte.key() + " >= " + gte.comparisonValue();
+        }
+        if (filter instanceof dev.langchain4j.store.embedding.filter.comparison.IsLessThanOrEqualTo lte) {
+            return lte.key() + " <= " + lte.comparisonValue();
+        }
         log.warn("不支持的 Filter 类型: {}", filter.getClass().getSimpleName());
         return "";
     }

@@ -6,7 +6,9 @@ import com.edumerge.dto.SectionCoverageResponse;
 import com.edumerge.dto.StudyProfileRequest;
 import com.edumerge.enums.ExamTrack;
 import com.edumerge.security.SecurityUtils;
+import com.edumerge.entity.DocumentOutline;
 import com.edumerge.service.ChapterGenerateService;
+import com.edumerge.service.DocumentOutlineService;
 import com.edumerge.service.DocumentService;
 import com.edumerge.service.SectionCoverageService;
 import com.edumerge.service.StudyProfileService;
@@ -29,6 +31,7 @@ public class ExamController {
     private final StudyProfileService studyProfileService;
     private final SectionCoverageService sectionCoverageService;
     private final ChapterGenerateService chapterGenerateService;
+    private final DocumentOutlineService outlineService;
 
     // ===== 学习档案 (study-profile) =====
 
@@ -52,6 +55,19 @@ public class ExamController {
     public Result<SectionCoverageResponse> getSections(@PathVariable Long docId) {
         documentService.verifyOwnership(docId);
         return Result.success(sectionCoverageService.getSections(docId));
+    }
+
+    /** 从已有大纲回填 section_coverage — 适用于已有大纲但缺少覆盖数据的文档 */
+    @PostMapping("/documents/{docId}/sections/init")
+    public Result<Integer> initSectionsFromOutline(@PathVariable Long docId) {
+        documentService.verifyOwnership(docId);
+        DocumentOutline outline = outlineService.getByDocId(docId);
+        if (outline == null || outline.getOutlineJson() == null) {
+            return Result.error("文档尚无大纲，请先生成大纲");
+        }
+        Long userId = SecurityUtils.getCurrentUserId();
+        int count = sectionCoverageService.initFromOutline(docId, userId, outline.getOutlineJson());
+        return Result.success("已初始化 " + count + " 个章节覆盖", count);
     }
 
     @PostMapping("/documents/{docId}/sections/{sectionId}/generate")

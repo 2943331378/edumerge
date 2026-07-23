@@ -23,10 +23,10 @@ public class GenerateExamNoteTool implements TutorTool {
     public ToolSpecification spec() {
         return ToolSpecification.builder()
                 .name("generate_exam_note")
-                .description("从最近的对话中提取考点速记笔记并保存。当用户想总结笔记、整理考点时，直接调用此工具。")
+                .description("从最近的对话中提取考点速记笔记并保存。当用户想总结笔记、整理考点时，直接调用此工具。topic 不传则自动提取全量对话考点。")
                 .parameters(JsonObjectSchema.builder()
                         .addProperty("topic", JsonStringSchema.builder()
-                                .description("笔记主题/范围描述")
+                                .description("笔记主题/范围描述（可选，不传提取全量对话考点）")
                                 .build())
                         .build())
                 .build();

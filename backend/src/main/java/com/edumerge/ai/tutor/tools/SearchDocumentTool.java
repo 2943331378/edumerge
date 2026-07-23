@@ -41,7 +41,7 @@ public class SearchDocumentTool implements TutorTool {
         if (query == null || query.isBlank()) return "{\"error\":\"缺少 query 参数\"}";
         if (ctx.docUuid() == null) return "{\"error\":\"未指定文档\"}";
         try {
-            List<EmbeddingMatch<TextSegment>> matches = aiRagService.retrieveMatches(query, ctx.docUuid());
+            List<EmbeddingMatch<TextSegment>> matches = aiRagService.retrieveMatches(query, ctx.docUuid(), null);
             List<Map<String, Object>> results = new ArrayList<>();
             int limit = Math.min(3, matches.size());
             for (int i = 0; i < limit; i++) {

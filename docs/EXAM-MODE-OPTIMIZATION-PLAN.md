@@ -1,9 +1,10 @@
 # EduMerge 考公/考研应试模式优化方案
 
-> **文档版本**: v1.1  
+> **文档版本**: v1.2  
 > **创建日期**: 2026-07-22  
-> **最后更新**: 2026-07-22  
-> **状态**: Phase 1 已实施（feat/exam-mode-phase1, 3 commits, 32 files）  
+> **最后更新**: 2026-07-23  
+> **状态**: Phase 1 已实施 + Tutor Agent 系统对接完成（feat/exam-mode-phase1）  
+> **关键集成**: `ChapterGenerateService` + `SectionCoverageService` 已被 Tutor Agent 系统的 `generate_quiz_for_section` / `generate_cards_for_section` / `generate_exam_note` 工具调用，形成"对话编排 → 章节生成"闭环。章节约束检索利用 SectionCoverage 的 startChunk/endChunk 实现 Milvus chunk 范围过滤。会话内 DRILL 模式支持 MCQ/填空即时答题。  
 > **关联诊断**: 产品壳子完整，但 AI 内容目标函数偏「文档理解」，与考公/考研「考点覆盖 + 真题风格刷题」错位。
 
 ---
@@ -1527,10 +1528,9 @@ Client                API                   ChapterGenerateService           LLM
 |------|------|------|
 | v1.0 | 2026-07-22 | 初版：Prompt + Taxonomy + 章节覆盖数据流/API + 优化清单 |
 | v1.1 | 2026-07-22 | Phase 1 实施完成：32 文件/1944+ 行, 3 commits on feat/exam-mode-phase1 |
+| v1.2 | 2026-07-23 | Tutor Agent 系统对接：SectionCoverage 被 Tutor 工具链调用，章节约束检索实现，DRILL 内嵌答题。与 CHAT-TUTOR-OPTIMIZATION-PLAN v1.6 同步 |
 
-**下一步**：启动后端验证新端点 → 前端联调模式切换 → Phase 2 (AnswerVerifier + 今日任务 + 限流)
-
-**下一步建议**：评审本方案 → 锁定 Phase 1 范围（建议 2 个 track）→ 开 migration 与 `ChapterGenerateService` 骨架实现。
+**下一步**：Phase 2 (AnswerVerifier + 今日任务 + 限流)
 
 ---
 

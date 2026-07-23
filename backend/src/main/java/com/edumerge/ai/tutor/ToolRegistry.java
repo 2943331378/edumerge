@@ -38,9 +38,10 @@ public class ToolRegistry {
         register(new GetWeaknessTool(quizService, objectMapper));
         register(new GetDueFlashcardsTool(flashcardService, objectMapper));
         register(new GetErrorBookTool(quizService, objectMapper));
-        register(new GenerateQuizTool(chapterGenerateService, objectMapper));
-        register(new GenerateCardsTool(chapterGenerateService, objectMapper));
+        register(new GenerateQuizTool(chapterGenerateService, outlineService, objectMapper));
+        register(new GenerateCardsTool(chapterGenerateService, outlineService, objectMapper));
         register(new GenerateExamNoteTool(flowNoteService, objectMapper));
+        register(new AskClarifyTool(objectMapper));
         register(new OpenLearningActionTool());
     }
 
@@ -55,6 +56,14 @@ public class ToolRegistry {
                 .toList();
     }
 
+    /** 仅生成类工具（需要确认的），用于 Agent 路径减少模型认知负荷 */
+    public List<ToolSpecification> generationSpecs() {
+        return tools.values().stream()
+                .filter(TutorTool::requiresConfirmation)
+                .map(TutorTool::spec)
+                .toList();
+    }
+
     public List<ToolSpecification> allSpecs() {
         return tools.values().stream()
                 .map(TutorTool::spec)
@@ -63,6 +72,11 @@ public class ToolRegistry {
 
     public TutorTool get(String name) {
         return tools.get(name);
+    }
+
+    public ToolSpecification getSpec(String name) {
+        TutorTool tool = tools.get(name);
+        return tool != null ? tool.spec() : null;
     }
 
     public String execute(String toolName, String argumentsJson, ToolContext ctx) {
@@ -94,6 +108,7 @@ public class ToolRegistry {
             case "generate_quiz_for_section" -> "生成章节测验";
             case "generate_cards_for_section" -> "生成章节闪卡";
             case "generate_exam_note" -> "生成考点笔记";
+            case "ask_clarify" -> "询问偏好";
             case "open_learning_action" -> "跳转学习页面";
             default -> toolName;
         };

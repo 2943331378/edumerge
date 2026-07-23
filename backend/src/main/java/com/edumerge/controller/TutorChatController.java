@@ -6,9 +6,13 @@ import com.edumerge.ai.tutor.ToolContext;
 import com.edumerge.ai.tutor.ToolRegistry;
 import com.edumerge.ai.tutor.TutorRuntime;
 import com.edumerge.dto.ChatStreamRequest;
+import com.edumerge.entity.Flashcard;
+import com.edumerge.entity.Quiz;
 import com.edumerge.enums.TutorMode;
 import com.edumerge.security.SecurityUtils;
 import com.edumerge.service.DocumentService;
+import com.edumerge.service.FlashcardService;
+import com.edumerge.service.QuizService;
 import com.edumerge.service.SessionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +27,9 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -38,19 +45,25 @@ public class TutorChatController {
     private final DocumentService documentService;
     private final PendingActionStore pendingActionStore;
     private final ToolRegistry toolRegistry;
+    private final QuizService quizService;
+    private final FlashcardService flashcardService;
     private final ObjectMapper objectMapper;
     private final ExecutorService asyncExecutor;
 
     @Autowired
     public TutorChatController(TutorRuntime tutorRuntime, SessionService sessionService,
                                DocumentService documentService, PendingActionStore pendingActionStore,
-                               ToolRegistry toolRegistry, ObjectMapper objectMapper,
+                               ToolRegistry toolRegistry, QuizService quizService,
+                               FlashcardService flashcardService,
+                               ObjectMapper objectMapper,
                                @Qualifier("asyncExecutor") ExecutorService asyncExecutor) {
         this.tutorRuntime = tutorRuntime;
         this.sessionService = sessionService;
         this.documentService = documentService;
         this.pendingActionStore = pendingActionStore;
         this.toolRegistry = toolRegistry;
+        this.quizService = quizService;
+        this.flashcardService = flashcardService;
         this.objectMapper = objectMapper;
         this.asyncExecutor = asyncExecutor;
     }
@@ -188,6 +201,8 @@ public class TutorChatController {
                             "toolName", action.toolName(),
                             "result", result
                     ));
+                    // DRILL 模式: 生成后直接发送题卡数据供前端内嵌答题
+                    sendDrillIfApplicable(action, result, writer);
                 }
                 writer.writeDoneAndComplete("AGENT", System.currentTimeMillis() - start);
             } catch (Exception e) {
@@ -200,5 +215,58 @@ public class TutorChatController {
         }, asyncExecutor);
 
         return emitter;
+    }
+
+    /** 生成完成后发送 DRILL 内嵌答题数据 */
+    private void sendDrillIfApplicable(PendingActionStore.PendingAction action,
+                                        String resultJson, SseEventWriter writer) {
+        try {
+            Map<String, Object> result = objectMapper.readValue(resultJson, Map.class);
+            if (result.containsKey("error")) return;
+
+            if ("generate_quiz_for_section".equals(action.toolName())
+                    && result.get("quizDeckId") instanceof Number deckId) {
+                List<Quiz> quizzes = quizService.listByDeckId(deckId.longValue());
+                if (!quizzes.isEmpty()) {
+                    List<Map<String, Object>> drillItems = new ArrayList<>();
+                    for (Quiz q : quizzes) {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("id", q.getId());
+                        item.put("question", q.getQuestion());
+                        item.put("options", safelyParseArray(q.getOptions()));
+                        item.put("quizType", q.getQuizType() != null ? q.getQuizType() : "MCQ");
+                        drillItems.add(item);
+                    }
+                    writer.writePart("drill", Map.of("type", "quiz", "items", drillItems));
+                }
+            } else if ("generate_cards_for_section".equals(action.toolName())
+                    && result.get("cardDeckId") instanceof Number deckId) {
+                List<Flashcard> cards = flashcardService.listByDeckId(deckId.longValue());
+                if (!cards.isEmpty()) {
+                    List<Map<String, Object>> drillItems = new ArrayList<>();
+                    for (Flashcard c : cards) {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("id", c.getId());
+                        item.put("question", c.getQuestion());
+                        item.put("answer", c.getAnswer());
+                        item.put("explanation", c.getExplanation() != null ? c.getExplanation() : "");
+                        drillItems.add(item);
+                    }
+                    writer.writePart("drill", Map.of("type", "flashcard", "items", drillItems));
+                }
+            }
+        } catch (Exception e) {
+            log.warn("发送 drill 数据失败: {}", e.getMessage());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Object safelyParseArray(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return objectMapper.readValue(json, List.class);
+        } catch (Exception e) {
+            return List.of(json);
+        }
     }
 }

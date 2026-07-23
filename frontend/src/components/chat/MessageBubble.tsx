@@ -17,6 +17,8 @@ import { FollowUpChips } from "./FollowUpChips";
 import { ToolActivityList } from "./ToolActivityList";
 import { ConfirmActionCard } from "./ConfirmActionCard";
 import { ActionCard } from "./ActionCard";
+import { ClarifyPart } from "./ClarifyPart";
+import { DrillPart } from "./DrillPart";
 import { renderWithCitations } from "./citation-utils";
 
 export interface SourceRef {
@@ -108,7 +110,17 @@ function scoreLabel(score: number): string {
   return "部分相关";
 }
 
-export const MessageBubble = memo(function MessageBubble({ message, onRetry, docId, isLast, onFollowUp, onConfirmAction, onCancelAction }: { message: MessageData & { confirmState?: string; confirmResult?: string }; onRetry?: () => void; docId?: number | null; isLast?: boolean; onFollowUp?: (q: string) => void; onConfirmAction?: (actionId: string, msgId: string) => void; onCancelAction?: (msgId: string) => void }) {
+/** 从 sources 聚合置信度 */
+function overallConfidence(sources?: SourceRef[]): { label: string; color: string; level: "high" | "medium" | "low" } | null {
+  if (!sources || sources.length === 0) return null;
+  const max = Math.max(...sources.map((s) => s.score));
+  const avg = sources.reduce((a, b) => a + b.score, 0) / sources.length;
+  if (max >= 0.85 && avg >= 0.75) return { label: "依据充分", color: "text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/30", level: "high" };
+  if (max >= 0.75) return { label: "依据一般", color: "text-amber-600 bg-amber-50 dark:text-amber-400 dark:bg-amber-950/30", level: "medium" };
+  return { label: "依据不足", color: "text-slate-500 bg-slate-100 dark:text-slate-400 dark:bg-slate-900/30", level: "low" };
+}
+
+export const MessageBubble = memo(function MessageBubble({ message, onRetry, docId, isLast, onFollowUp, onConfirmAction, onCancelAction, onClarifySelect }: { message: MessageData & { confirmState?: string; confirmResult?: string }; onRetry?: () => void; docId?: number | null; isLast?: boolean; onFollowUp?: (q: string) => void; onConfirmAction?: (actionId: string, msgId: string) => void; onCancelAction?: (msgId: string) => void; onClarifySelect?: (option: string) => void }) {
   const isUser = message.role === "user";
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const expandSources = useCallback(() => setSourcesExpanded(true), []);
@@ -118,6 +130,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
   const [saving, setSaving] = useState(false);
   const isLoading = message.loading === true && (!message.content || message.stopped);
   const isError = message.error === true;
+  const confidence = overallConfidence(message.sources);
 
   const handleFeedback = async (isHelpful: number) => {
     if (feedback !== null || !message.chatHistoryId) return;
@@ -179,7 +192,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
             ? "bg-primary/10 text-primary"
             : isError
               ? "bg-destructive/10 text-destructive"
-              : "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
+              : "bg-gradient-to-br from-emerald-100 to-teal-100 text-emerald-700 dark:from-emerald-900/30 dark:to-teal-900/30 dark:text-emerald-400 ring-1 ring-emerald-200/50 dark:ring-emerald-800/30"
         )}
       >
         {isUser ? <User className="h-3.5 w-3.5" /> : isError ? <AlertCircle className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
@@ -221,8 +234,27 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                 confirming={message.confirmState === "confirming"}
                 confirmed={message.confirmState === "confirmed"}
                 cancelled={message.confirmState === "cancelled"}
+                result={message.confirmResult}
                 onConfirm={(actionId) => onConfirmAction?.(actionId, message.id || "")}
                 onCancel={() => onCancelAction?.(message.id || "")}
+              />
+            ))}
+            {/* Clarify part — 澄清轮可点击选项 */}
+            {message.parts?.filter((p) => p.type === "clarify").map((p, i) => (
+              <ClarifyPart
+                key={i}
+                question={p.data.question as string}
+                options={p.data.options as string[]}
+                onSelect={(option) => onClarifySelect?.(option)}
+              />
+            ))}
+            {/* DRILL part — 内嵌答题（测验/闪卡） */}
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+            {message.parts?.filter((p) => p.type === "drill").map((p, i) => (
+              <DrillPart
+                key={i}
+                type={(p.data.type as string) === "flashcard" ? "flashcard" : "quiz"}
+                items={(p.data.items ?? []) as any[]}
               />
             ))}
             {/* Action result / navigation card */}
@@ -376,21 +408,35 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
               </div>
             )}
 
-            {/* Sources section (AI only) */}
+            {/* Confidence badge + Sources section (AI only) */}
             {!isUser && message.sources && message.sources.length > 0 && (
-              <div className="pt-1">
-                <button
-                  onClick={() => setSourcesExpanded((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
-                >
-                  <FileText className="h-3 w-3" />
-                  参考来源 ({message.sources.length})
-                  {sourcesExpanded ? (
-                    <ChevronUp className="h-3 w-3" />
-                  ) : (
-                    <ChevronDown className="h-3 w-3" />
+              <div className="pt-1 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setSourcesExpanded((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+                  >
+                    <FileText className="h-3 w-3" />
+                    参考来源 ({message.sources.length})
+                    {sourcesExpanded ? (
+                      <ChevronUp className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" />
+                    )}
+                  </button>
+                  {confidence && (
+                    <span className={cn(
+                      "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium",
+                      confidence.color
+                    )}>
+                      <span className={cn(
+                        "block h-1.5 w-1.5 rounded-full",
+                        confidence.level === "high" ? "bg-emerald-500" : confidence.level === "medium" ? "bg-amber-500" : "bg-slate-400"
+                      )} />
+                      {confidence.label}
+                    </span>
                   )}
-                </button>
+                </div>
 
                 {sourcesExpanded && (
                   <div className="mt-2 space-y-1.5">

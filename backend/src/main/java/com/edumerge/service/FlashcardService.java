@@ -30,6 +30,7 @@ public class FlashcardService {
     private final SessionService sessionService;
     private final DocumentService documentService;
     private final StatsService statsService;
+    private final LearnerMemoryService learnerMemoryService;
 
     @Autowired
     public FlashcardService(FlashcardMapper flashcardMapper,
@@ -37,13 +38,15 @@ public class FlashcardService {
                             AiFlashcardGenerator aiFlashcardGenerator,
                             SessionService sessionService,
                             DocumentService documentService,
-                            StatsService statsService) {
+                            StatsService statsService,
+                            LearnerMemoryService learnerMemoryService) {
         this.flashcardMapper = flashcardMapper;
         this.reviewLogMapper = reviewLogMapper;
         this.aiFlashcardGenerator = aiFlashcardGenerator;
         this.sessionService = sessionService;
         this.documentService = documentService;
         this.statsService = statsService;
+        this.learnerMemoryService = learnerMemoryService;
     }
 
     // ═══════ CRUD ═══════
@@ -247,6 +250,15 @@ public class FlashcardService {
                 .build();
         reviewLogMapper.insert(reviewLog);
         statsService.clearRecapCache(userId);
+
+        // Phase 3: quality ≤ 2 写入 learner_memory
+        if (quality <= 2) {
+            try {
+                learnerMemoryService.onWeakCard(userId, card, quality);
+            } catch (Exception e) {
+                log.warn("记忆写入失败 (weak card): {}", e.getMessage());
+            }
+        }
 
         log.info("SM-2 复习完成: cardId={}, quality={}, newEF={}, newInterval={}天, nextReview={}",
                 cardId, quality, String.format("%.2f", newEF), newInterval, nextReview);

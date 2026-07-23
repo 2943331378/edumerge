@@ -16,10 +16,11 @@ function randomId(): string {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { MessageBubble } from "./MessageBubble";
-import type { MessageData } from "./MessageBubble";
+import type { MessageData, PartData, SourceRef } from "./MessageBubble";
 import { ChatInput } from "./ChatInput";
 import { ContextCard } from "./ContextCard";
 import { chatStreamV2, confirmAction, chatHistory, listConversations, deleteConversation, renameConversation } from "@/lib/api";
+import { parseSSEStream } from "@/lib/sse";
 import { ArrowDown, Plus, Trash2, MessageSquare, Sparkles, Search, XIcon, Pencil } from "lucide-react";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 
@@ -279,117 +280,77 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
       const reader = stream.getReader();
       if (!reader) throw new Error("不支持流式读取");
 
-      // TODO: Extract this SSE parsing logic into lib/sse.ts to avoid duplication
-      // with other SSE consumers (e.g., StudyNoteView, MindMapViewer). The parsing
-      // handles: buffer splitting, multi-line data accumulation, [DONE] sentinel,
-      // and event boundary detection (blank lines).
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let streamDone = false;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-
-        // SSE spec: accumulate multiple data: fields until a blank line (event boundary),
-        // then join with "\n" and process as one event.
-        let dataBuf = "";
-        const processPayload = (payload: string) => {
-          if (payload === "[DONE]") { streamDone = true; return; }
-          try {
-            const data = JSON.parse(payload);
-            // 仅在当前会话仍为目标会话时更新消息，防止切换会话后 token 写入错误会话
-            if (activeIdRef.current !== convId) return;
-            if (data.token) {
-              resetStreamTimeout();
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId ? { ...m, content: m.content + data.token } : m
-                )
-              );
-            } else if (data.activity) {
-              if (data.activity.kind === "tool") {
-                setMessages((prev) =>
-                  prev.map((m) => {
-                    if (m.id !== assistantMsgId) return m;
-                    const steps = [...(m.toolSteps || [])];
-                    const existing = steps.findIndex(
-                      (s) => s.title === data.activity.title && s.status === "running"
-                    );
-                    if (data.activity.status === "done" && existing >= 0) {
-                      steps[existing] = { ...steps[existing], status: "done", detail: data.activity.detail };
-                    } else {
-                      steps.push({
-                        toolName: data.activity.title,
-                        title: data.activity.title,
-                        status: data.activity.status,
-                        detail: data.activity.detail,
-                      });
-                    }
-                    return { ...m, toolSteps: steps };
-                  })
+      for await (const { data } of parseSSEStream(reader, controller.signal)) {
+        // 仅在当前会话仍为目标会话时更新消息，防止切换会话后 token 写入错误会话
+        if (activeIdRef.current !== convId) continue;
+        if (data.token) {
+          resetStreamTimeout();
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId ? { ...m, content: m.content + (data.token as string) } : m
+            )
+          );
+        } else if (data.activity) {
+          const act = data.activity as { kind: string; title: string; status: string; detail?: string };
+          if (act.kind === "tool") {
+            setMessages((prev) =>
+              prev.map((m) => {
+                if (m.id !== assistantMsgId) return m;
+                const steps = [...(m.toolSteps || [])];
+                const existing = steps.findIndex(
+                  (s) => s.title === act.title && s.status === "running"
                 );
-              } else {
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantMsgId ? { ...m, activity: data.activity } : m
-                  )
-                );
-              }
-            } else if (data.sources) {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId ? { ...m, sources: data.sources } : m
-                )
-              );
-            } else if (data.error) {
-              const errText = String(data.error);
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId
-                    ? { ...m, content: errText, error: true }
-                    : m
-                )
-              );
-              toast.error("生成失败", { description: errText });
-            } else if (data.part) {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId
-                    ? { ...m, parts: [...(m.parts || []), data.part], ...(data.part.type === "confirm_action" ? { loading: false } : {}) }
-                    : m
-                )
-              );
-            } else if (data.done) {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId
-                    ? { ...m, path: data.done.path, latencyMs: data.done.latencyMs }
-                    : m
-                )
-              );
-            }
-          } catch { /* skip unparseable */ }
-        };
-        for (const line of lines) {
-          const trimmed = line.trim();
-          // Empty line = event boundary — flush accumulated data
-          if (!trimmed) {
-            if (dataBuf) { processPayload(dataBuf); dataBuf = ""; }
-            if (streamDone) break;
-            continue;
+                if (act.status === "done" && existing >= 0) {
+                  steps[existing] = { ...steps[existing], status: "done", detail: act.detail };
+                } else {
+                  steps.push({
+                    toolName: act.title,
+                    title: act.title,
+                    status: act.status as "running" | "done",
+                    detail: act.detail,
+                  });
+                }
+                return { ...m, toolSteps: steps };
+              })
+            );
+          } else {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId ? { ...m, activity: act } : m
+              )
+            );
           }
-          if (!trimmed.startsWith("data:")) continue;
-          const field = trimmed.slice(5).trimStart();
-          dataBuf = dataBuf ? dataBuf + "\n" + field : field;
+        } else if (data.sources) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId ? { ...m, sources: data.sources as SourceRef[] } : m
+            )
+          );
+        } else if (data.error) {
+          const errText = String(data.error);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId ? { ...m, content: errText, error: true } : m
+            )
+          );
+          toast.error("生成失败", { description: errText });
+        } else if (data.part) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? { ...m, parts: [...(m.parts || []), data.part as PartData], ...((data.part as PartData).type === "confirm_action" ? { loading: false } : {}) }
+                : m
+            )
+          );
+        } else if (data.done) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? { ...m, path: (data.done as { path: string }).path, latencyMs: (data.done as { latencyMs: number }).latencyMs }
+                : m
+            )
+          );
         }
-        // Flush remaining data if stream ended without a trailing blank line
-        if (dataBuf && !streamDone) { processPayload(dataBuf); dataBuf = ""; }
-        if (streamDone) break;
       }
       reader.cancel();
 
@@ -476,51 +437,28 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
     try {
       const stream = await confirmAction(actionId);
       const reader = stream.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
       let resultContent = "";
+      const drillParts: PartData[] = [];
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        let dataBuf = "";
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) {
-            if (dataBuf) {
-              if (dataBuf === "[DONE]") break;
-              try {
-                const data = JSON.parse(dataBuf);
-                if (data.token) resultContent += data.token;
-                if (data.part?.type === "action_result") {
-                  resultContent = JSON.stringify(data.part.data);
-                }
-                if (data.error) resultContent = "执行失败: " + data.error;
-              } catch { /* skip */ }
-              dataBuf = "";
-            }
-            continue;
+      for await (const { data } of parseSSEStream(reader)) {
+        if (data.token) resultContent += data.token as string;
+        if (data.part) {
+          const part = data.part as PartData;
+          if (part.type === "action_result") {
+            resultContent = JSON.stringify(part.data);
           }
-          if (!trimmed.startsWith("data:")) continue;
-          dataBuf = dataBuf ? dataBuf + "\n" + trimmed.slice(5).trimStart() : trimmed.slice(5).trimStart();
+          if (part.type === "drill") {
+            drillParts.push(part);
+          }
         }
-        if (dataBuf && dataBuf !== "[DONE]") {
-          try {
-            const data = JSON.parse(dataBuf);
-            if (data.token) resultContent += data.token;
-            if (data.part?.type === "action_result") resultContent = JSON.stringify(data.part.data);
-            if (data.error) resultContent = "执行失败: " + data.error;
-          } catch { /* skip */ }
-        }
+        if (data.error) resultContent = "执行失败: " + String(data.error);
       }
       reader.cancel();
 
       setMessages((prev) =>
         prev.map((m) => m.id === msgId
-          ? { ...m, confirmState: "confirmed" as const, confirmResult: resultContent || "执行完成" }
+          ? { ...m, confirmState: "confirmed" as const, confirmResult: resultContent || "执行完成",
+              parts: [...(m.parts || []), ...drillParts] }
           : m)
       );
     } catch (e) {
@@ -708,6 +646,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
                   onFollowUp={(q) => { if (!loading) doSend(q); }}
                   onConfirmAction={handleConfirmAction}
                   onCancelAction={handleCancelAction}
+                  onClarifySelect={(option) => { if (!loading) doSend(option); }}
                 />
               ))}
               <div ref={bottomRef} className="h-1" />
@@ -820,15 +759,15 @@ function EmptyState({
 
   return (
     <div className="flex flex-col items-center justify-center h-full gap-5 text-muted-foreground px-6">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted/60">
-        <span className="text-2xl">📚</span>
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 ring-1 ring-primary/10">
+        <span className="text-2xl">🎓</span>
       </div>
-      <div className="text-center space-y-1">
-        <p className="text-sm font-medium">智融 EduMerge AI</p>
-        <p className="text-xs text-muted-foreground/60">
+      <div className="text-center space-y-1.5">
+        <p className="text-sm font-semibold text-foreground">Merge 导师</p>
+        <p className="text-xs text-muted-foreground/50 max-w-[240px] leading-relaxed">
           {!docId
-            ? "上传学习资料后开始提问"
-            : "试试下面的问题，或直接输入你的疑问"}
+            ? "上传学习资料后，我会帮你学透每一个知识点"
+            : "选好章节，试试 /出题 或直接告诉我你想学什么"}
         </p>
       </div>
       {docId && (

@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { X, Pin, PinOff, ArrowLeft } from "lucide-react";
+import { X, Pin, PinOff, ArrowLeft, Brain } from "lucide-react";
 
 const MODE_LABELS: Record<string, string> = {
   EXPLAIN: "讲解",
@@ -15,9 +15,10 @@ interface TutorTopBarProps {
   pinned: boolean;
   onClose: () => void;
   onTogglePin: () => void;
+  onOpenMemory: () => void;
 }
 
-export function TutorTopBar({ mode, docName, tutorMode, pinned, onClose, onTogglePin }: TutorTopBarProps) {
+export function TutorTopBar({ mode, docName, tutorMode, pinned, onClose, onTogglePin, onOpenMemory }: TutorTopBarProps) {
   const router = useRouter();
   const modeLabel = MODE_LABELS[tutorMode ?? "EXPLAIN"] ?? "讲解";
   const subtitle = docName ? `${modeLabel} · ${docName}` : modeLabel;
@@ -44,6 +45,15 @@ export function TutorTopBar({ mode, docName, tutorMode, pinned, onClose, onToggl
       </div>
 
       <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={onOpenMemory}
+          className="flex items-center justify-center h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          title="导师记忆与偏好"
+          aria-label="导师记忆与偏好"
+        >
+          <Brain className="h-4 w-4" />
+        </button>
         {mode !== "full" && (
           <button
             type="button"

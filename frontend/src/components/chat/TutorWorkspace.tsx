@@ -1,7 +1,8 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState, useRef } from "react";
 import { ChatRoom } from "./ChatRoom";
 import { TutorTopBar } from "./TutorTopBar";
+import { MemoryPanel } from "./MemoryPanel";
 
 interface TutorWorkspaceProps {
   mode: "docked" | "overlay" | "full";
@@ -21,15 +22,32 @@ export function TutorWorkspace({
   mode, open, onClose, onTogglePin, pinned,
   docUuid, docId, activityType, contextHint, docName, tutorMode,
 }: TutorWorkspaceProps) {
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const overlayRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (mode !== "overlay" || !open) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
+    // Focus trap: keep Tab cycling within the dialog
+    const trapFocus = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || !overlayRef.current) return;
+      const focusable = overlayRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
     document.addEventListener("keydown", handler);
+    document.addEventListener("keydown", trapFocus);
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", handler);
+      document.removeEventListener("keydown", trapFocus);
       document.body.style.overflow = "";
     };
   }, [mode, open, onClose]);
@@ -46,14 +64,22 @@ export function TutorWorkspace({
       pinned={pinned}
       onClose={onClose}
       onTogglePin={onTogglePin}
+      onOpenMemory={() => setMemoryOpen(true)}
     />
+  );
+
+  const chatArea = (
+    <div className="flex-1 min-h-0 relative">
+      {chatRoom}
+      <MemoryPanel open={memoryOpen} onClose={() => setMemoryOpen(false)} />
+    </div>
   );
 
   if (mode === "docked") {
     return (
-      <aside className="w-[400px] shrink-0 border-l border-border flex flex-col h-full animate-in slide-in-from-right duration-200">
+      <aside className="w-[400px] shrink-0 border-l border-border flex flex-col h-full animate-in slide-in-from-right duration-200 motion-reduce:animate-none">
         {topBar}
-        <div className="flex-1 min-h-0">{chatRoom}</div>
+        {chatArea}
       </aside>
     );
   }
@@ -62,7 +88,7 @@ export function TutorWorkspace({
     return (
       <div className="flex flex-col h-full">
         {topBar}
-        <div className="flex-1 min-h-0">{chatRoom}</div>
+        {chatArea}
       </div>
     );
   }
@@ -72,17 +98,18 @@ export function TutorWorkspace({
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm transition-opacity duration-200"
+        className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm transition-opacity duration-200 motion-reduce:transition-none"
         onClick={onClose}
       />
       <div
+        ref={overlayRef}
         role="dialog"
         aria-modal="true"
         aria-label="Merge 导师"
-        className="fixed z-50 right-0 top-0 bottom-0 w-full max-w-[512px] flex flex-col bg-card shadow-2xl border-l border-border animate-in slide-in-from-right duration-200"
+        className="fixed z-50 right-0 top-0 bottom-0 w-full max-w-[512px] flex flex-col bg-card shadow-2xl border-l border-border animate-in slide-in-from-right duration-200 motion-reduce:animate-none"
       >
         {topBar}
-        <div className="flex-1 min-h-0">{chatRoom}</div>
+        {chatArea}
       </div>
     </>
   );

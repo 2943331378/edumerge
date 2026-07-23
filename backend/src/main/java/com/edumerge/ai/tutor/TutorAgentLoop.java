@@ -1,8 +1,10 @@
 package com.edumerge.ai.tutor;
 
 import com.edumerge.ai.AiGeneratorBase;
+import com.edumerge.service.LearnerMemoryService;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.model.chat.request.ToolChoice;
 import dev.langchain4j.data.message.*;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.ChatModel;
@@ -36,6 +38,7 @@ public class TutorAgentLoop {
     private final ToolRegistry toolRegistry;
     private final PendingActionStore pendingActionStore;
     private final Function<String, ChatMemory> chatMemoryProvider;
+    private final LearnerMemoryService learnerMemoryService;
 
     @Value("${app.tutor.agent.max-iterations:6}")
     private int maxIterations;
@@ -43,22 +46,30 @@ public class TutorAgentLoop {
     @Value("${app.tutor.agent.max-wall-time-ms:120000}")
     private long maxWallTimeMs;
 
-    public TutorAgentLoop(@Qualifier("chatLanguageModel") ChatModel chatModel,
-                          @Qualifier("streamingChatLanguageModel") StreamingChatModel streamingChatModel,
+    @Value("${app.tutor.agent.tool-choice:auto}")
+    private String toolChoiceConfig;
+
+    public TutorAgentLoop(@Qualifier("agentChatModel") ChatModel chatModel,
+                          @Qualifier("agentStreamingChatModel") StreamingChatModel streamingChatModel,
                           ToolRegistry toolRegistry, PendingActionStore pendingActionStore,
-                          @Qualifier("chatMemoryProvider") Function<String, ChatMemory> chatMemoryProvider) {
+                          @Qualifier("chatMemoryProvider") Function<String, ChatMemory> chatMemoryProvider,
+                          LearnerMemoryService learnerMemoryService) {
         this.chatModel = chatModel;
         this.streamingChatModel = streamingChatModel;
         this.toolRegistry = toolRegistry;
         this.pendingActionStore = pendingActionStore;
         this.chatMemoryProvider = chatMemoryProvider;
+        this.learnerMemoryService = learnerMemoryService;
     }
 
-    /** @return 最终回答文本（用于持久化），confirm/cancel/error 时返回 null */
+    /** @return 最终回答文本（用于持久化），confirm/cancel/clarify/error 时返回 null */
     public String execute(ToolContext ctx, String userMessage, String docTitle,
                         SseEventWriter writer, AtomicBoolean cancelled, SecurityContext sc) {
         long startTime = System.currentTimeMillis();
-        List<ToolSpecification> specs = toolRegistry.allSpecs();
+
+        // 首轮：生成工具 + 澄清工具（意图模糊时用于询问用户）
+        List<ToolSpecification> specs = new ArrayList<>(toolRegistry.generationSpecs());
+        specs.add(toolRegistry.getSpec("ask_clarify"));
         List<ChatMessage> messages = new ArrayList<>();
         messages.add(new SystemMessage(buildSystemPrompt(ctx, docTitle)));
 
@@ -83,23 +94,31 @@ public class TutorAgentLoop {
                 return null;
             }
 
+            // 首轮仅 3 个生成工具 + 强化 Prompt，v4-pro 在 auto 下即可正确调用
+            ToolChoice tc = ToolChoice.AUTO;
+            List<ToolSpecification> roundSpecs = (i == 0) ? specs : toolRegistry.allSpecs();
+
+            long iterStart = System.currentTimeMillis();
             ChatResponse response;
             try {
                 response = AiGeneratorBase.AI_CIRCUIT_BREAKER.execute(() ->
                         chatModel.chat(ChatRequest.builder()
                                 .messages(messages)
-                                .toolSpecifications(specs)
+                                .toolSpecifications(roundSpecs)
+                                .toolChoice(tc)
                                 .build()));
             } catch (Exception e) {
                 log.error("Agent LLM 调用失败: {}", e.getMessage());
                 writer.writeError("AI 服务暂时不可用: " + e.getMessage());
                 return null;
             }
+            long llmMs = System.currentTimeMillis() - iterStart;
 
             AiMessage aiMessage = response.aiMessage();
             messages.add(aiMessage);
 
             if (!aiMessage.hasToolExecutionRequests()) {
+                log.info("Agent: iter={}, llm_ms={}, tools=0 → final_answer", i, llmMs);
                 return streamFinalAnswer(aiMessage.text(), messages, writer, cancelled, sc);
             }
 
@@ -108,6 +127,15 @@ public class TutorAgentLoop {
                 String toolName = toolReq.name();
                 String displayName = toolRegistry.displayName(toolName);
                 var tool = toolRegistry.get(toolName);
+
+                log.info("Agent: iter={}, llm_ms={}, tool={}", i, llmMs, toolName);
+
+                // 澄清轮: emit clarify part 让前端渲染可点击芯片
+                if ("ask_clarify".equals(toolName)) {
+                    String result = toolRegistry.execute(toolName, toolReq.arguments(), ctx);
+                    writer.writePart("clarify", parseArgs(result));
+                    return null;
+                }
 
                 if (tool != null && tool.requiresConfirmation()) {
                     String actionId = java.util.UUID.randomUUID().toString();
@@ -182,24 +210,37 @@ public class TutorAgentLoop {
     }
 
     private String buildSystemPrompt(ToolContext ctx, String docTitle) {
-        return """
-                你是 EduMerge AI 学习助手，正在帮助学生复习文档「%s」。
-                你可以使用工具来查看学生的学习数据并执行操作（出题、生成闪卡、生成笔记等）。
+        String base = """
+                你是 EduMerge AI 学习助手，学生正在学习文档「%s」。
+                你的核心职责是调用工具来完成学生请求，而不是自己生成内容。
 
-                核心原则 — 行动优先，必须调用工具：
-                - 当学生想出题/做练习/测试 → 先调 get_outline_sections 获取章节ID，然后必须调 generate_quiz_for_section
-                - 当学生想做闪卡/背知识点 → 先调 get_outline_sections，然后必须调 generate_cards_for_section
-                - 当学生想总结笔记/整理考点 → 必须调 generate_exam_note
-                - 绝对不要只说"我可以帮你出题"而不调用工具，必须实际执行
-                - 使用合理默认值：未指定数量默认 10 道题/15 张卡；未指定章节则用第一个章节
-                - 只在完全无法推断意图时才追问
+                ⚠️ 铁律 — 违反即错误：
+                1. 当学生想出题/做练习/测试/刷题 → 直接调用 generate_quiz_for_section，不要写任何文字
+                2. 当学生想做闪卡/背知识点 → 直接调用 generate_cards_for_section
+                3. 当学生想总结笔记/整理考点 → 直接调用 generate_exam_note
+                4. 禁止在文本回复中写题目！写题目 = 严重违规。题目必须通过工具生成
+                5. 不要先说"好的我来出题"再写文字，不要说任何话，直接执行工具调用
+                6. 如果不知道该调用哪个工具，选最相关的那个，不要犹豫
+                7. 所有参数都有合理默认值，不传也能正常工作
+                8. 当学生请求模糊（如"帮我复习"、"出点题"但不说类型/数量/范围）→ 调用 ask_clarify 提供2-4个可点击选项让学生明确意图，不要猜
 
-                其他规则：
-                - 先用工具获取真实数据，再基于数据回答，不要编造
-                - 用通俗易懂的语言总结，像一位耐心的老师
-                - 回答要简洁有条理
-                - 查看数据后主动给出下一步建议
+                调用工具后系统会自动处理确认和执行流程，你不需要解释接下来会发生什么。
                 """.formatted(docTitle != null ? docTitle : "未知文档");
+
+        // Phase 3: 注入长期记忆摘要
+        if (ctx.userId() != null) {
+            try {
+                String memorySummary = learnerMemoryService.getMemorySummary(ctx.userId(), ctx.docId());
+                if (!memorySummary.isBlank()) {
+                    base += "\n\n📋 关于这位学生的长期学习记忆（基于历史数据）:\n" + memorySummary
+                          + "\n请利用以上信息为学生提供个性化指导。薄弱点多提醒练习，偏好简短则言简意赅。";
+                }
+            } catch (Exception e) {
+                log.debug("加载记忆摘要失败: {}", e.getMessage());
+            }
+        }
+
+        return base;
     }
 
     private String truncate(String s, int maxLen) {
@@ -232,4 +273,19 @@ public class TutorAgentLoop {
             return Map.of();
         }
     }
+
+    /**
+     * 解析 toolChoice 配置为 LangChain4j ToolChoice 枚举。
+     * 默认 "auto"，可配置为 "required" 或 "none"。
+     * "required" 强制模型必须调用工具（可用于解决 DeepSeek 不主动调生成工具的问题）。
+     */
+    private ToolChoice resolveToolChoice() {
+        if (toolChoiceConfig == null) return ToolChoice.AUTO;
+        return switch (toolChoiceConfig.trim().toLowerCase()) {
+            case "required" -> ToolChoice.REQUIRED;
+            case "none" -> ToolChoice.NONE;
+            default -> ToolChoice.AUTO;
+        };
+    }
+
 }

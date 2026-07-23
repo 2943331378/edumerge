@@ -39,14 +39,21 @@ function splitAndRender(
       parts.push(text.slice(lastIndex, match.index));
     }
     const idx = parseInt(match[1] ?? match[2], 10);
-    parts.push(
-      <CitationChip
-        key={`cite-${match.index}`}
-        index={idx}
-        sources={sources}
-        onExpandSources={onExpandSources}
-      />
-    );
+    // CitationBinder: 仅当引用标号对应有效 source 时才渲染芯片，否则还原为纯文本
+    const valid = sources?.some((s) => s.index === idx);
+    if (valid) {
+      parts.push(
+        <CitationChip
+          key={`cite-${match.index}`}
+          index={idx}
+          sources={sources}
+          onExpandSources={onExpandSources}
+        />
+      );
+    } else {
+      // 无效引用 → 还原为纯文本，避免误导用户
+      parts.push(`[${idx}]`);
+    }
     lastIndex = re.lastIndex;
   }
   if (lastIndex < text.length) {

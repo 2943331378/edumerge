@@ -5,11 +5,13 @@ import com.edumerge.dto.ChatContextResponse;
 import com.edumerge.dto.ChatStreamRequest;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.DocumentOutline;
+import com.edumerge.entity.LearnerMemory;
 import com.edumerge.enums.TutorMode;
 import com.edumerge.mapper.FlashcardMapper;
 import com.edumerge.security.SecurityUtils;
 import com.edumerge.service.DocumentOutlineService;
 import com.edumerge.service.DocumentService;
+import com.edumerge.service.LearnerMemoryService;
 import com.edumerge.service.QuizService;
 import com.edumerge.service.SessionService;
 import com.edumerge.common.result.Result;
@@ -52,6 +54,7 @@ public class LearningChatController {
     private final QuizService quizService;
     private final DocumentOutlineService outlineService;
     private final FlashcardMapper flashcardMapper;
+    private final LearnerMemoryService learnerMemoryService;
     private final ObjectMapper objectMapper;
     private final ExecutorService asyncExecutor;
 
@@ -59,6 +62,7 @@ public class LearningChatController {
     public LearningChatController(AiRagService aiRagService, SessionService sessionService,
                                   DocumentService documentService, QuizService quizService,
                                   DocumentOutlineService outlineService, FlashcardMapper flashcardMapper,
+                                  LearnerMemoryService learnerMemoryService,
                                   ObjectMapper objectMapper,
                                   @Qualifier("asyncExecutor") ExecutorService asyncExecutor) {
         this.aiRagService = aiRagService;
@@ -67,6 +71,7 @@ public class LearningChatController {
         this.quizService = quizService;
         this.outlineService = outlineService;
         this.flashcardMapper = flashcardMapper;
+        this.learnerMemoryService = learnerMemoryService;
         this.objectMapper = objectMapper;
         this.asyncExecutor = asyncExecutor;
     }
@@ -212,6 +217,7 @@ public class LearningChatController {
         int dueCount = flashcardMapper.countDueForDoc(userId, docId, LocalDateTime.now());
 
         List<ChatContextResponse.WeaknessEntry> weaknesses = new ArrayList<>();
+        double minAccuracy = 100;
         try {
             List<Map<String, Object>> rawWeakness = quizService.getWeakness(docId);
             for (int i = 0; i < Math.min(3, rawWeakness.size()); i++) {
@@ -219,6 +225,7 @@ public class LearningChatController {
                 Object deckIdObj = w.get("deckId");
                 long accuracy = w.get("accuracyRate") instanceof Number
                         ? ((Number) w.get("accuracyRate")).longValue() : 0;
+                if (accuracy < minAccuracy) minAccuracy = accuracy;
                 weaknesses.add(ChatContextResponse.WeaknessEntry.builder()
                         .deckName(deckIdObj != null ? "知识单元 #" + deckIdObj : "未知")
                         .accuracyRate(accuracy)
@@ -249,12 +256,92 @@ public class LearningChatController {
             log.debug("获取大纲章节失败: {}", e.getMessage());
         }
 
+        // Phase 3: 生成主动建议
+        String proactiveSuggestion = buildProactiveSuggestion(userId, docId, dueCount, weaknesses, minAccuracy);
+
         return Result.success(ChatContextResponse.builder()
                 .docName(docName)
                 .dueCardsCount(dueCount)
                 .topWeaknesses(weaknesses)
                 .currentSections(sections)
+                .proactiveSuggestion(proactiveSuggestion)
                 .build());
+    }
+
+    // ═══════ Phase 3: 记忆与偏好 API ═══════
+
+    @GetMapping("/v2/memory")
+    public Result<ChatContextResponse.MemoryListResponse> getMemory(@RequestParam(required = false) Long docId) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        List<LearnerMemory> memories = learnerMemoryService.listByUser(userId, docId);
+        List<ChatContextResponse.MemoryEntry> entries = memories.stream()
+                .map(m -> ChatContextResponse.MemoryEntry.builder()
+                        .id(m.getId())
+                        .kind(m.getKind())
+                        .content(m.getContent())
+                        .evidence(m.getEvidence())
+                        .docId(m.getDocId())
+                        .createdAt(m.getCreatedAt())
+                        .build())
+                .toList();
+        return Result.success(ChatContextResponse.MemoryListResponse.builder()
+                .memories(entries)
+                .preferences(learnerMemoryService.getPreferences(userId))
+                .build());
+    }
+
+    @DeleteMapping("/v2/memory/{id}")
+    public Result<Void> deleteMemory(@PathVariable Long id) {
+        LearnerMemory memory = learnerMemoryService.listByUser(SecurityUtils.getCurrentUserId(), null)
+                .stream().filter(m -> m.getId().equals(id)).findFirst().orElse(null);
+        if (memory == null) {
+            return Result.error("记忆不存在 (404)");
+        }
+        if (!memory.getUserId().equals(SecurityUtils.getCurrentUserId())) {
+            return Result.error("无权操作此记忆 (403)");
+        }
+        learnerMemoryService.softDelete(id);
+        return Result.success("已删除", null);
+    }
+
+    @PutMapping("/v2/preferences")
+    public Result<Void> updatePreferences(@RequestBody Map<String, String> prefs) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        learnerMemoryService.updatePreferences(userId, prefs);
+        return Result.success("偏好已更新", null);
+    }
+
+    // ═══════ Phase 3: 主动建议生成 ═══════
+
+    private String buildProactiveSuggestion(Long userId, Long docId, int dueCount,
+                                            List<ChatContextResponse.WeaknessEntry> weaknesses,
+                                            double minAccuracy) {
+        StringBuilder sb = new StringBuilder();
+
+        if (dueCount > 0) {
+            sb.append("你有 ").append(dueCount).append(" 张到期闪卡待复习");
+        }
+        if (!weaknesses.isEmpty() && minAccuracy < 80) {
+            if (sb.length() > 0) sb.append("，");
+            sb.append("第 ").append(weaknesses.get(0).getDeckName())
+              .append(" 正确率仅 ").append((int) minAccuracy).append("%");
+        }
+
+        if (sb.length() == 0) {
+            // 无薄弱也无到期，给通用建议
+            sb.append("学习进度正常。可以试试出题检验掌握情况，或生成考点笔记巩固知识");
+        } else {
+            sb.append("。");
+            if (dueCount > 0 && minAccuracy < 80) {
+                sb.append("建议先刷错题变式还是先背到期卡片？");
+            } else if (dueCount > 0) {
+                sb.append("建议先复习到期闪卡，巩固记忆");
+            } else {
+                sb.append("建议针对薄弱单元出题练习，查漏补缺");
+            }
+        }
+
+        return sb.toString();
     }
 
     private void emit(SseEmitter emitter, AtomicBoolean cancelled, Object data) {

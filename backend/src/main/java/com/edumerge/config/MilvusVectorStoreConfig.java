@@ -103,6 +103,38 @@ public class MilvusVectorStoreConfig {
     }
 
     /**
+     * Agent 路径专用 Chat 模型 (deepseek-v4-pro, 更强 tool calling 能力)
+     */
+    @Bean("agentChatModel")
+    public ChatModel agentChatModel(
+            @Value("${app.ai.agent.model:deepseek-v4-pro}") String agentModel) {
+        log.info("初始化 Agent 专用 Chat 模型: {} (baseUrl={})", agentModel, baseUrl);
+        return OpenAiChatModel.builder()
+                .baseUrl(baseUrl)
+                .apiKey(apiKey)
+                .modelName(agentModel)
+                .temperature(0.1)
+                .timeout(Duration.ofSeconds(300))
+                .build();
+    }
+
+    /**
+     * Agent 路径专用 Streaming 模型 (deepseek-v4-pro, 用于 final answer 流式输出)
+     */
+    @Bean("agentStreamingChatModel")
+    public StreamingChatModel agentStreamingChatModel(
+            @Value("${app.ai.agent.model:deepseek-v4-pro}") String agentModel) {
+        log.info("初始化 Agent 专用 Streaming 模型: {} (baseUrl={})", agentModel, baseUrl);
+        return OpenAiStreamingChatModel.builder()
+                .baseUrl(baseUrl)
+                .apiKey(apiKey)
+                .modelName(agentModel)
+                .temperature(0.1)
+                .timeout(Duration.ofSeconds(300))
+                .build();
+    }
+
+    /**
      * 大纲生成专用快速模型 (deepseek-v4-flash, 用于大纲/学科分类等轻量任务)
      */
     @Bean("outlineChatModel")

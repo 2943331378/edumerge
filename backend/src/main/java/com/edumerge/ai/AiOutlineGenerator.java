@@ -44,6 +44,9 @@ public class AiOutlineGenerator extends AiGeneratorBase {
     @Autowired
     private DocumentChunkMapper documentChunkMapper;
 
+    @Autowired
+    private com.edumerge.service.SectionCoverageService coverageService;
+
     /** 防重复生成锁: docId → true 表示正在生成中 */
     private final ConcurrentHashMap<Long, Boolean> generatingLocks = new ConcurrentHashMap<>();
 
@@ -129,6 +132,9 @@ public class AiOutlineGenerator extends AiGeneratorBase {
                 .version(1)
                 .build();
         outlineService.create(outline);
+
+        // 7. 从大纲初始化所有章节的 section_coverage 行
+        coverageService.initFromOutline(docId, userId, json);
 
         log.info("文档大纲已生成并持久化: docId={}, docType={}, version={}, 总耗时={}ms",
                 docId, docType, 1, System.currentTimeMillis() - startTime);

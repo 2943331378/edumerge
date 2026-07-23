@@ -3,24 +3,32 @@ package com.edumerge.ai.tutor;
 import com.edumerge.ai.AiRagService;
 import com.edumerge.entity.ChatHistory;
 import com.edumerge.entity.Document;
+import com.edumerge.entity.DocumentOutline;
 import com.edumerge.enums.TutorMode;
 import com.edumerge.mapper.ChatHistoryMapper;
+import com.edumerge.mapper.FlashcardMapper;
 import com.edumerge.security.SecurityUtils;
 import com.edumerge.service.ConversationService;
+import com.edumerge.service.DocumentOutlineService;
 import com.edumerge.service.DocumentService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -36,31 +44,70 @@ public class TutorRuntime {
     private final DocumentService documentService;
     private final ChatHistoryMapper chatHistoryMapper;
     private final ConversationService conversationService;
+    private final FlashcardMapper flashcardMapper;
+    private final DocumentOutlineService outlineService;
+    private final ObjectMapper objectMapper;
+
+    // 模糊消息模式：短、缺具体参数、纯意图动词
+    private static final List<String> AMBIGUOUS_PATTERNS = List.of(
+            "帮我复习", "整理一下", "出点题", "讲讲", "帮我学",
+            "复习", "练习", "学这个", "帮我弄", "总结",
+            "出题", "帮我准备", "做点题", "刷题", "背一下",
+            "帮我", "回顾", "梳理", "归纳"
+    );
 
     public TutorRuntime(IntentRouter intentRouter, AiRagService aiRagService,
                         TutorAgentLoop agentLoop, DocumentService documentService,
-                        ChatHistoryMapper chatHistoryMapper, ConversationService conversationService) {
+                        ChatHistoryMapper chatHistoryMapper, ConversationService conversationService,
+                        FlashcardMapper flashcardMapper,
+                        DocumentOutlineService outlineService,
+                        ObjectMapper objectMapper) {
         this.intentRouter = intentRouter;
         this.aiRagService = aiRagService;
         this.agentLoop = agentLoop;
         this.documentService = documentService;
         this.chatHistoryMapper = chatHistoryMapper;
         this.conversationService = conversationService;
+        this.flashcardMapper = flashcardMapper;
+        this.outlineService = outlineService;
+        this.objectMapper = objectMapper;
     }
 
     public void handle(String message, String docUuid, String sessionId, Long docId,
                        String activityType, String contextHint, TutorMode mode, String sectionId,
                        SseEventWriter writer, AtomicBoolean cancelled, SecurityContext securityContext) {
         long start = System.currentTimeMillis();
+        String runId = UUID.randomUUID().toString().substring(0, 8);
+        MDC.put("runId", runId);
+        try {
+            _handle(runId, message, docUuid, sessionId, docId, activityType,
+                    contextHint, mode, sectionId, writer, cancelled, securityContext, start);
+        } finally {
+            MDC.remove("runId");
+        }
+    }
+
+    private void _handle(String runId, String message, String docUuid, String sessionId, Long docId,
+                       String activityType, String contextHint, TutorMode mode, String sectionId,
+                       SseEventWriter writer, AtomicBoolean cancelled, SecurityContext securityContext,
+                       long start) {
+        // ═══════ 歧义检测（路由前）—— 所有消息必经此关 ═══════
+        Long userId = null;
+        try { userId = SecurityUtils.getCurrentUserId(); } catch (Exception ignored) {}
+        if (isAmbiguous(message)) {
+            handleClarify(runId, message, docId, userId, writer, start);
+            return;
+        }
+
         IntentRouter.Intent intent = intentRouter.classify(message, docUuid, sectionId);
-        log.info("TutorRuntime 路由: intent={}, msgLen={}", intent, message.length());
+        log.info("路由: path={}, msgLen={}", intent, message.length());
 
         switch (intent) {
             case FAST -> handleFast(message, docUuid, sessionId, docId, activityType,
                     contextHint, mode, sectionId, writer, cancelled, securityContext, start);
             case AGENT -> handleAgent(message, docUuid, sessionId, docId, activityType,
                     contextHint, mode, sectionId, writer, cancelled, securityContext, start);
-            case CLARIFY -> handleClarify(writer, start);
+            case CLARIFY -> handleClarify(runId, message, docId, userId, writer, start);
         }
     }
 
@@ -123,7 +170,9 @@ public class TutorRuntime {
             writer.writeError(errMsg != null ? errMsg : "生成失败");
         }
 
-        writer.writeDoneAndComplete("FAST", System.currentTimeMillis() - start);
+        long totalMs = System.currentTimeMillis() - start;
+        log.info("请求完成: path=FAST, total_ms={}", totalMs);
+        writer.writeDoneAndComplete("FAST", totalMs);
     }
 
     private void handleAgent(String message, String docUuid, String sessionId, Long docId,
@@ -144,7 +193,9 @@ public class TutorRuntime {
 
         ToolContext ctx = new ToolContext(userId, docId, docUuid, sessionId, mode);
         SecurityContextHolder.setContext(sc);
+        long agentStart = System.currentTimeMillis();
         String answer = agentLoop.execute(ctx, message, docTitle, writer, cancelled, sc);
+        long agentMs = System.currentTimeMillis() - agentStart;
 
         // 持久化对话记录，保持多轮历史
         if (answer != null && sessionId != null && !sessionId.isBlank()) {
@@ -166,20 +217,70 @@ public class TutorRuntime {
         }
 
         if (!writer.isCancelled()) {
-            writer.writeDoneAndComplete("AGENT", System.currentTimeMillis() - start);
+            long totalMs = System.currentTimeMillis() - start;
+            log.info("请求完成: path=AGENT, agent_ms={}, total_ms={}, answer_len={}",
+                    agentMs, totalMs, answer != null ? answer.length() : 0);
+            writer.writeDoneAndComplete("AGENT", totalMs);
         }
     }
 
-    private void handleClarify(SseEventWriter writer, long start) {
-        writer.writePart("clarify", Map.of(
-                "question", "你想先从哪一块开始？",
-                "options", List.of(
-                        Map.of("id", "weak", "label", "从我的薄弱点开始"),
-                        Map.of("id", "chapter", "label", "按大纲章节学习"),
-                        Map.of("id", "due", "label", "先复习到期闪卡")
-                )
-        ));
-        writer.writeDoneAndComplete("CLARIFY", System.currentTimeMillis() - start);
+    private void handleClarify(String runId, String message, Long docId, Long userId,
+                               SseEventWriter writer, long start) {
+        Map<String, Object> options = buildClarifyOptions(docId, userId);
+        writer.writeToken("让我帮你明确一下：\n\n");
+        writer.writePart("clarify", options);
+        long latency = System.currentTimeMillis() - start;
+        log.info("请求完成: path=CLARIFY, latency={}ms", latency);
+        writer.writeDoneAndComplete("CLARIFY", latency);
+    }
+
+    // ═══════ 歧义检测（所有路径共享）═══��══
+
+    private boolean isAmbiguous(String message) {
+        if (message == null || message.isBlank()) return false;
+        String trimmed = message.trim();
+        if (trimmed.length() > 15) return false;
+        if (trimmed.matches(".*\\d+.*")) return false;
+        if (trimmed.contains("错题") || trimmed.contains("薄弱") || trimmed.contains("到期")
+                || trimmed.contains("章节") || trimmed.contains("生成") || trimmed.contains("闪卡")
+                || trimmed.contains("笔记") || trimmed.contains("测验")) return false;
+        return AMBIGUOUS_PATTERNS.stream().anyMatch(trimmed::contains);
+    }
+
+    private Map<String, Object> buildClarifyOptions(Long docId, Long userId) {
+        List<String> options = new ArrayList<>();
+        try {
+            if (userId != null && docId != null) {
+                int due = flashcardMapper.countDueForDoc(userId, docId, LocalDateTime.now());
+                if (due > 0) options.add("复习 " + due + " 张到期闪卡");
+            }
+            if (docId != null) {
+                DocumentOutline outline = outlineService.getByDocId(docId);
+                if (outline != null && outline.getOutlineJson() != null) {
+                    Map<String, Object> data = objectMapper.readValue(
+                            outline.getOutlineJson(), new TypeReference<Map<String, Object>>() {});
+                    Object sectionsObj = data.get("sections");
+                    if (sectionsObj instanceof List<?> sectionList && !sectionList.isEmpty()) {
+                        if (sectionList.get(0) instanceof Map<?, ?> firstSec) {
+                            Object title = firstSec.get("title");
+                            String secName = title != null ? title.toString() : "当前章节";
+                            if (secName.length() > 12) secName = secName.substring(0, 12) + "...";
+                            options.add("按「" + secName + "」出题练习");
+                            if (options.size() <= 2) options.add("按章节生成闪卡");
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("构建澄清选项失败: {}", e.getMessage());
+        }
+        if (options.size() < 2) { options.add("讲解核心概念"); options.add("生成考点笔记"); }
+        if (options.size() < 4) options.add("生成测验题");
+        List<String> finalOptions = options.subList(0, Math.min(4, options.size()));
+        return new LinkedHashMap<>() {{
+            put("question", "好的，你想怎么做？");
+            put("options", finalOptions);
+        }};
     }
 
     private List<Map<String, Object>> buildSources(List<EmbeddingMatch<TextSegment>> matches) {

@@ -123,10 +123,43 @@ export interface ChatContext {
   dueCardsCount: number;
   topWeaknesses: { deckName: string; accuracyRate: number }[];
   currentSections: string[];
+  proactiveSuggestion?: string;
 }
 
 export async function getChatContext(docId: number): Promise<ChatContext> {
   return request<ChatContext>(`/chat/v2/context?docId=${docId}`);
+}
+
+// ===== Phase 3: 长期记忆 (Learner Memory) =====
+
+export interface MemoryEntry {
+  id: number;
+  kind: string;
+  content: string;
+  evidence?: string;
+  docId?: number;
+  createdAt: string;
+}
+
+export interface MemoryListResponse {
+  memories: MemoryEntry[];
+  preferences: Record<string, string>;
+}
+
+export async function getMemoryList(docId?: number): Promise<MemoryListResponse> {
+  const params = docId ? `?docId=${docId}` : "";
+  return request<MemoryListResponse>(`/chat/v2/memory${params}`);
+}
+
+export async function deleteMemory(id: number): Promise<void> {
+  return request<void>(`/chat/v2/memory/${id}`, { method: "DELETE" });
+}
+
+export async function updatePreferences(prefs: Record<string, string>): Promise<void> {
+  return request<void>(`/chat/v2/preferences`, {
+    method: "PUT",
+    body: JSON.stringify(prefs),
+  });
 }
 
 // ===== 学习会话 (EduMerge Session) =====

@@ -1,17 +1,21 @@
 package com.edumerge.ai;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.edumerge.config.RedisConfig;
 import com.edumerge.entity.ChatHistory;
 import com.edumerge.entity.Document;
+import com.edumerge.entity.SectionCoverage;
 import com.edumerge.enums.TutorMode;
 import com.edumerge.mapper.ChatHistoryMapper;
 import com.edumerge.mapper.DocumentMapper;
 import com.edumerge.security.SecurityUtils;
 import com.edumerge.service.ConversationService;
 import com.edumerge.service.FlowNoteService;
+import com.edumerge.service.SectionCoverageService;
 import com.edumerge.store.MilvusEmbeddingStore;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
@@ -28,6 +32,9 @@ import dev.langchain4j.store.embedding.EmbeddingMatch;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.filter.Filter;
 import dev.langchain4j.store.embedding.filter.comparison.IsEqualTo;
+import dev.langchain4j.store.embedding.filter.comparison.IsGreaterThanOrEqualTo;
+import dev.langchain4j.store.embedding.filter.comparison.IsLessThanOrEqualTo;
+import dev.langchain4j.store.embedding.filter.logical.And;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -36,6 +43,9 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -44,6 +54,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -67,6 +78,8 @@ public class AiRagService {
     private final ObjectMapper objectMapper;
     private final ExecutorService documentTaskExecutor;
     private final PedagogyPolicy pedagogyPolicy;
+    private final SectionCoverageService sectionCoverageService;
+    private final RedisConfig.RedisCache redisCache;
 
     // FlowNote 自动提取：每 5 轮对话触发一次 (已持久化到 conversations.exchange_count)
 
@@ -100,7 +113,13 @@ public class AiRagService {
     @Value("${app.rag.fast-path.high-confidence-threshold:0.7}")
     private double fastPathHighConfidence;
 
+    @Value("${app.rag.retrieve-cache-ttl-seconds:120}")
+    private int cacheTtlSeconds;
+
     public record RetrievalTiming(long rewriteMs, long searchMs, long filterMs, long totalMs) {}
+
+    /** 缓存存储的简化检索结果 */
+    public record CachedMatch(String text, double score, String documentId, int chunkIndex) {}
 
     private final ThreadLocal<RetrievalTiming> lastRetrievalTiming = new ThreadLocal<>();
 
@@ -126,7 +145,9 @@ public class AiRagService {
                         FlowNoteService flowNoteService,
                         ObjectMapper objectMapper,
                         @Qualifier("documentTaskExecutor") ExecutorService documentTaskExecutor,
-                        PedagogyPolicy pedagogyPolicy) {
+                        PedagogyPolicy pedagogyPolicy,
+                        SectionCoverageService sectionCoverageService,
+                        RedisConfig.RedisCache redisCache) {
         this.embeddingModel = embeddingModel;
         this.embeddingStore = embeddingStore;
         this.chatLanguageModel = chatLanguageModel;
@@ -139,6 +160,8 @@ public class AiRagService {
         this.objectMapper = objectMapper;
         this.documentTaskExecutor = documentTaskExecutor;
         this.pedagogyPolicy = pedagogyPolicy;
+        this.sectionCoverageService = sectionCoverageService;
+        this.redisCache = redisCache;
     }
 
     /** 同步 RAG 对话 — 带上下文记忆 */
@@ -158,7 +181,7 @@ public class AiRagService {
         try {
             log.info("开始 RAG 流程: 问题='{}', 文档ID='{}', activityType='{}', contextHint='{}'",
                     userMessage, documentId, activityType, contextHint);
-            List<EmbeddingMatch<TextSegment>> matches = retrieveMatches(userMessage, documentId);
+            List<EmbeddingMatch<TextSegment>> matches = retrieveMatches(userMessage, documentId, null);
             if (matches.isEmpty()) {
                 return AiRagResult.empty("未在知识库中找到相关内容，无法回答该问题。");
             }
@@ -236,7 +259,7 @@ public class AiRagService {
                                                          TutorMode mode, String sectionId) {
         List<EmbeddingMatch<TextSegment>> matches;
         try {
-            matches = retrieveMatches(userMessage, documentId);
+            matches = retrieveMatches(userMessage, documentId, sectionId);
         } catch (Exception e) {
             log.error("流式 RAG 检索异常: {}", e.getMessage(), e);
             String errorMsg = "检索失败: " + e.getMessage();
@@ -315,9 +338,29 @@ public class AiRagService {
     }
 
     /** 从 Milvus 检索匹配的文本块 — 增强管线: 查询改写 → 多查询检索 → 相关性过滤 */
-    public List<EmbeddingMatch<TextSegment>> retrieveMatches(String userMessage, String documentId) {
+    public List<EmbeddingMatch<TextSegment>> retrieveMatches(String userMessage, String documentId, String sectionId) {
         long totalStart = System.currentTimeMillis();
-        Filter docFilter = buildDocumentFilter(documentId);
+
+        // ── 检索缓存: 同 doc + 同 query → 秒回 ──
+        String cacheKey = "rag:cache:" + (documentId != null ? documentId : "global") + ":" + hashQuery(userMessage);
+        try {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> cached = (List<Map<String, Object>>) redisCache.get(cacheKey);
+            if (cached != null && !cached.isEmpty()) {
+                log.info("RAG cache hit: key={}, matches={}", cacheKey, cached.size());
+                List<EmbeddingMatch<TextSegment>> matches = new ArrayList<>();
+                for (Map<String, Object> m : cached) {
+                    matches.add(rehydrateMatch(m));
+                }
+                long totalMsCache = System.currentTimeMillis() - totalStart;
+                lastRetrievalTiming.set(new RetrievalTiming(0, totalMsCache, 0, totalMsCache));
+                return matches;
+            }
+        } catch (Exception e) {
+            log.debug("RAG cache read 失败 (忽略): {}", e.getMessage());
+        }
+
+        final Filter finalFilter = buildCombinedFilter(documentId, sectionId);
 
         // 步骤 1+2: 查询改写 + 变体生成 (合并为单次 LLM 调用减少延迟)
         long rewriteStart = System.currentTimeMillis();
@@ -330,6 +373,9 @@ public class AiRagService {
         String searchQuery = queries.get(0);
         long rewriteMs = System.currentTimeMillis() - rewriteStart;
 
+        // Parent-child: 用更大窗口检索，后续从窗口中选择邻居块
+        int fetchK = topK * 3;
+
         // 步骤 3: 并行嵌入 + 检索, 合并去重
         long searchStart = System.currentTimeMillis();
         List<List<EmbeddingMatch<TextSegment>>> allResults;
@@ -337,14 +383,14 @@ public class AiRagService {
             List<CompletableFuture<List<EmbeddingMatch<TextSegment>>>> futures = new ArrayList<>();
             for (String q : queries) {
                 futures.add(CompletableFuture.supplyAsync(
-                        () -> searchMilvus(q, docFilter, topK), documentTaskExecutor));
+                        () -> searchMilvus(q, finalFilter, fetchK), documentTaskExecutor));
             }
             allResults = new ArrayList<>();
             for (var f : futures) {
                 try { allResults.add(f.get()); } catch (Exception e) { log.warn("并行检索异常: {}", e.getMessage()); }
             }
         } else {
-            allResults = List.of(searchMilvus(queries.get(0), docFilter, topK));
+            allResults = List.of(searchMilvus(queries.get(0), finalFilter, fetchK));
         }
 
         List<EmbeddingMatch<TextSegment>> allMatches = new ArrayList<>();
@@ -359,11 +405,40 @@ public class AiRagService {
             }
         }
 
-        // 按 score 降序排列, 取 top-K
+        // 按 score 降序排列
         allMatches.sort((a, b) -> Double.compare(b.score(), a.score()));
+        // 取 top-K 作为主结果
+        List<EmbeddingMatch<TextSegment>> topMatches;
         if (allMatches.size() > topK) {
-            allMatches = new ArrayList<>(allMatches.subList(0, topK));
+            topMatches = new ArrayList<>(allMatches.subList(0, topK));
+        } else {
+            topMatches = new ArrayList<>(allMatches);
         }
+
+        // Parent-child 扩展: 将 top-K 块的 ±1 邻居也加入（如果在大集合中且尚未包含）
+        for (EmbeddingMatch<TextSegment> m : topMatches) {
+            TextSegment seg = m.embedded();
+            String docId = seg.metadata().getString("document_id");
+            int ci = seg.metadata().getInteger("chunk_index");
+            for (int delta = -1; delta <= 1; delta += 2) { // -1, +1
+                if (delta == 0) continue;
+                String neighborKey = docId + ":" + (ci + delta);
+                if (!seen.contains(neighborKey)) {
+                    // 扫描剩余结果查找邻居
+                    for (EmbeddingMatch<TextSegment> candidate : allMatches) {
+                        TextSegment cSeg = candidate.embedded();
+                        String cKey = cSeg.metadata().getString("document_id") + ":"
+                                + cSeg.metadata().getInteger("chunk_index");
+                        if (cKey.equals(neighborKey)) {
+                            topMatches.add(candidate);
+                            seen.add(neighborKey);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        allMatches = topMatches;
         long searchMs = System.currentTimeMillis() - searchStart;
 
         // 步骤 4: 相关性过滤 (快速路径可跳过)
@@ -378,6 +453,25 @@ public class AiRagService {
         lastRetrievalTiming.set(new RetrievalTiming(rewriteMs, searchMs, filterMs, totalMs));
         log.info("RAG检索管线: query='{}', variants={}, matches={}, rewrite_ms={}, search_ms={}, filter_ms={}, total_ms={}",
                 truncateForLog(searchQuery), queries.size(), allMatches.size(), rewriteMs, searchMs, filterMs, totalMs);
+
+        // ── 写入缓存 (非空且有效结果) ──
+        if (!allMatches.isEmpty() && cacheTtlSeconds > 0) {
+            try {
+                List<Map<String, Object>> cachePayload = new ArrayList<>();
+                for (EmbeddingMatch<TextSegment> m : allMatches) {
+                    cachePayload.add(Map.of(
+                            "text", m.embedded().text(),
+                            "score", m.score(),
+                            "documentId", m.embedded().metadata().getString("document_id"),
+                            "chunkIndex", m.embedded().metadata().getInteger("chunk_index")
+                    ));
+                }
+                redisCache.set(cacheKey, cachePayload, cacheTtlSeconds, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                log.debug("RAG cache write 失败 (忽略): {}", e.getMessage());
+            }
+        }
+
         return allMatches;
     }
 
@@ -656,9 +750,64 @@ public class AiRagService {
         return new SystemMessage(prompt);
     }
 
+    /** 组合文档过滤 + 章节过滤 */
+    private Filter buildCombinedFilter(String documentId, String sectionId) {
+        Filter docFilter = buildDocumentFilter(documentId);
+        Filter chunkFilter = buildSectionChunkFilter(sectionId);
+        if (chunkFilter != null) {
+            return docFilter != null ? new And(docFilter, chunkFilter) : chunkFilter;
+        }
+        return docFilter;
+    }
+
+    /** 查询哈希 — 用于缓存 key */
+    private String hashQuery(String query) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] digest = md.digest(query.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            return String.valueOf(query.hashCode());
+        }
+    }
+
+    /** 从缓存重建 EmbeddingMatch */
+    @SuppressWarnings("unchecked")
+    private EmbeddingMatch<TextSegment> rehydrateMatch(Map<String, Object> m) {
+        String text = (String) m.get("text");
+        double score = m.get("score") instanceof Number n ? n.doubleValue() : 0;
+        Metadata metadata = new Metadata();
+        metadata.put("document_id", String.valueOf(m.getOrDefault("documentId", "")));
+        metadata.put("chunk_index", m.get("chunkIndex") instanceof Number n ? n.intValue() : 0);
+        TextSegment segment = TextSegment.from(text, metadata);
+        String id = String.valueOf(m.getOrDefault("documentId", "")) + "_" + m.getOrDefault("chunkIndex", "0");
+        return new EmbeddingMatch<>(score, id, null, segment);
+    }
+
     private Filter buildDocumentFilter(String documentId) {
         if (documentId != null && !documentId.isBlank()) return new IsEqualTo("document_id", documentId);
         return null;
+    }
+
+    /** 章节约束检索: 根据 sectionId 获取 chunk 范围，构造 Milvus 过滤表达式 */
+    private Filter buildSectionChunkFilter(String sectionId) {
+        if (sectionId == null || sectionId.isBlank()) return null;
+        try {
+            SectionCoverage cov = sectionCoverageService.getByDocAndSection(null, sectionId);
+            if (cov == null) return null;
+            int start = cov.getStartChunk() != null ? cov.getStartChunk() : 0;
+            int end = cov.getEndChunk() != null ? cov.getEndChunk() : 0;
+            if (start <= 0 || end <= 0 || start >= end) return null;
+            log.info("章节约束检索: sectionId={}, chunkRange=[{}, {}]", sectionId, start, end);
+            return new And(
+                    new IsGreaterThanOrEqualTo("chunk_index", start),
+                    new IsLessThanOrEqualTo("chunk_index", end));
+        } catch (Exception e) {
+            log.debug("获取章节 chunk 范围失败: sectionId={}, error={}", sectionId, e.getMessage());
+            return null;
+        }
     }
 
     private List<SourceReference> buildSources(List<EmbeddingMatch<TextSegment>> matches) {

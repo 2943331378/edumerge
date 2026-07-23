@@ -14,6 +14,35 @@ interface ConfirmActionCardProps {
   confirmed?: boolean;
   cancelled?: boolean;
   onCancel?: () => void;
+  result?: string;
+}
+
+function parseResultSummary(result?: string): string | null {
+  if (!result) return null;
+  try {
+    const top = JSON.parse(result);
+    // action_result SSE 事件格式: { toolName, result: "<inner json>" }
+    const inner = typeof top.result === "string" ? JSON.parse(top.result) : top;
+    const parts: string[] = [];
+    // ChapterGenerateService 返回字段: quizzesGenerated, cardsGenerated, quizDeckId, cardDeckId
+    if (inner.quizzesGenerated != null) parts.push(`${inner.quizzesGenerated} 道测验题`);
+    if (inner.cardsGenerated != null) parts.push(`${inner.cardsGenerated} 张闪卡`);
+    if ((inner.quizDeckId != null || inner.cardDeckId != null) && parts.length > 0) {
+      return `已生成 ${parts.join("、")}`;
+    }
+    // 也兼容顶层直接有 quizCount/cardCount 的情况
+    const topParts: string[] = [];
+    if (top.quizCount != null) topParts.push(`${top.quizCount} 道测验题`);
+    if (top.cardCount != null) topParts.push(`${top.cardCount} 张闪卡`);
+    if (topParts.length > 0) return `已生成 ${topParts.join("、")}`;
+    if (inner.error) return `生成失败: ${inner.error}`;
+    if (inner.message) return inner.message;
+    if (inner.extracted != null) return `已提取 ${inner.extracted} 条考点笔记`;
+    if (top.error) return `生成失败: ${top.error}`;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export function ConfirmActionCard({
@@ -25,12 +54,19 @@ export function ConfirmActionCard({
   confirmed,
   cancelled,
   onCancel,
+  result,
 }: ConfirmActionCardProps) {
   if (confirmed) {
+    const summary = parseResultSummary(result);
     return (
-      <div className="flex items-center gap-2 py-2 px-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-400">
-        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-        <span>{description} — 已确认执行</span>
+      <div className="py-2 px-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs">
+        <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+          <span>{description} — 已确认执行</span>
+        </div>
+        {summary && (
+          <p className="mt-1.5 text-emerald-600 dark:text-emerald-300">{summary}</p>
+        )}
       </div>
     );
   }

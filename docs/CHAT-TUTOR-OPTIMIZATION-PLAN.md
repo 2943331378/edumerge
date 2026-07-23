@@ -828,16 +828,18 @@ app:
 
 ## 13. 分阶段落地路线
 
-### 进度快照（2026-07-23 更新）
+### 进度快照（2026-07-23 最终更新）
 
 | 阶段 | 状态 | 实际情况 |
 |------|------|----------|
-| Phase 0 · 对齐 | 🟡 基本完成（待评审） | 产品稿 [`docs/TUTOR-PRODUCT-SPEC.md`](TUTOR-PRODUCT-SPEC.md) + 可点原型 [`docs/prototypes/merge-tutor-preview.html`](prototypes/merge-tutor-preview.html) 已产出（2026-07-22）；工具白名单（§10.1）与不做清单（§14-H）已在本文确定；v2 SSE 协议草案（§6.3）待评审后正式冻结 |
-| Phase 1 · 像老师 | 🟢 **全部完成** | 后端：`PedagogyPolicy`（EXPLAIN/SOCRATIC/EXAM 三套 Prompt）✅、`TutorMode` 枚举 ✅、SSE activity 事件（检索开始/完成 + 耗时）✅、`GET /chat/v2/context` 情境端点 ✅、`chat_history` 扩展 mode/section_id 列 ✅、**延迟治理**（fast-path 跳过 filter + per-step 计时）✅。前端：`ModeSelector` 模式芯片 ✅、`SectionChips` 章节选择 ✅、`ContextCard` 动态空状态 ✅、`FollowUpChips` 追问建议 ✅、`MessageBubble` activity 指示器 ✅、**引用内联**（`CitationChip` 上标芯片 + hover 来源预览）✅、**TutorWorkspace 布局**（Docked 400px / Overlay 512px / Full 100vh 三模式 + `/tutor` 移动端全屏路由 + Pin 钉住偏好持久化 + 删除废弃 ChatDrawer）✅ |
-| Phase 2 · 能办事 | 🟡 **架构完成，待解决 LLM 调用问题** | 已完成：`IntentRouter`（关键词路由 FAST/AGENT/CLARIFY）✅、`TutorAgentLoop`（LangChain4j 原生 tool calling 循环）✅、`ToolRegistry`（10 工具：6 只读 + 3 生成 + 1 导航）✅、`SseEventWriter` + `/chat/v2/stream` + `/chat/v2/actions/confirm` ✅、`PendingActionStore`（Redis TTL 300s）✅、前端 `ToolActivityList` / `ConfirmActionCard` / `ActionCard` ✅、对话历史加载 + 持久化 ✅。**待解决**：DeepSeek 模型在 Agent 路径中调完只读工具后不主动调 `generate_quiz_for_section`，而是直接给文字回答，导致确认卡片无法触发。需排查方向：① 模型 function-calling 能力限制 ② 尝试强制 tool_choice ③ 或改为前端直接触发生成（绕过 LLM 决策） |
-| Phase 3 · 记得你 | ⚪ 未开始 | 无 `learner_memory` 表及读写 API |
+| Phase 0 · 对齐 | 🟢 完成 | 产品稿 + 可点原型已产出；工具白名单与不做清单已确定；v2 SSE 协议已落地 |
+| Phase 1 · 像老师 | 🟢 **全部完成** | TutorWorkspace 三模式布局、PedagogyPolicy 三套 Prompt、SSE activity、情境端点、引用内联、延迟治理 |
+| Phase 2 · 能办事 | 🟢 **全部完成** | Agent 模型切换到 v4-pro、首轮仅生成工具、tool_choice=AUTO、sectionId 可选自动解析、确认卡片结果展示、**澄清轮**（歧义检测上提路由层，上下文感知可点击芯片）、**章节约束检索**（Milvus chunk 范围过滤）、**会话内 DRILL**（内嵌答题卡：MCQ+填空、即时判分）、**前端 SSE 抽取 lib/sse.ts** |
+| Phase 3 · 记得你 | 🟢 **全部完成** | `learner_memory` 表 + 自动写入钩子（测验 ≤80%→WEAK / 闪卡 quality≤2→WEAK / 负反馈→FACT）+ MemoryPanel + 偏好设置 + Agent 记忆摘要注入 |
+| Phase 4 · 增强 | 🟢 **P0/P1 全部完成** | 斜杠命令、置信度展示、品牌人格、引用一致性、动效 a11y focus trap、检索缓存 Redis、可观测性 runId+MDC、Parent-child 邻接扩展 |
+| Phase 5 · 远期 | ⚪ P2 按需 | Hybrid 检索（向量+BM25）、规划模式、语音输入 |
 
-> **核查说明**：以上为对前后端代码的全量检索结论。注意区分——**`EXAM-MODE-OPTIMIZATION-PLAN.md` 的 Phase 1（双模式架构 + 章节覆盖引擎）已完成**（commit `a2c9189`，进度已同步于该文档），与本计划是两个独立项目，勿混淆。
+> **核查说明**：2026-07-23 完成 Phase 0–4 全部 P0/P1 项目。Phase 2 最初的 LLM 调用问题已通过模型切换(v4-pro)+首轮工具限定+确定性歧义检测上提路由层解决。剩余 C8(Hybrid检索)和 E5(规划模式)属 P2 按需启动。
 
 ### Phase 0 · 对齐（2–3 天）
 
@@ -1082,6 +1084,7 @@ app:
 | v1.3 | 2026-07-23 | Phase 1 核心完成：引用内联体验（CitationChip 上标芯片 + hover 来源预览 + 点击展开面板）、延迟治理（fast-path 跳过 relevance filter + per-step 计时 + activity 事件携带耗时） |
 | v1.4 | 2026-07-23 | Phase 2 架构完成：IntentRouter + TutorAgentLoop + ToolRegistry（10工具）+ SSE v2 + confirm 端点 + 前端卡片组件。**待解决**：DeepSeek 不主动调生成工具（见 §13） |
 | v1.5 | 2026-07-23 | Phase 1 全部完成：TutorWorkspace 三模式布局（Docked/Overlay/Full）+ `/tutor` 移动端全屏路由 + Pin 持久化 + 删除废弃 ChatDrawer（commit `460229c`） |
+| v1.6 | 2026-07-23 | Phase 2 收尾 + Phase 3 全部 + P0/P1 全部（共 9 项增强）。Phase 2：Agent v4-pro + 首轮工具限定 + 澄清轮（歧义检测上提路由层）+ 章节约束检索 + 会话内 DRILL。Phase 3：learner_memory + 自动写入钩子 + MemoryPanel + 偏好设置。增强项：SSE 抽取 lib/sse.ts、斜杠命令、置信度展示、品牌人格、引用一致性、a11y focus trap、检索缓存、可观测性、Parent-child 扩展 |
 
 **下一步**：
 1. **解决确认卡片触发问题**（Phase 2 收尾）：DeepSeek 调完只读工具后不继续调 `generate_quiz_for_section`。排查方向：① 尝试 `toolChoice("auto")` 或 `toolChoice(required)` 强制工具调用 ② 检查 DeepSeek API 是否支持 parallel tool calls ③ 备选方案：前端在 Agent 回答中检测到"出题"意图时直接展示生成按钮（绕过 LLM 决策）

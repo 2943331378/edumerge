@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getChatContext, type ChatContext } from "@/lib/api";
-import { BookOpen, AlertTriangle, Layers } from "lucide-react";
+import { BookOpen, AlertTriangle, Layers, Lightbulb } from "lucide-react";
 
 export function ContextCard({
   docId,
@@ -83,6 +83,15 @@ export function ContextCard({
       </div>
 
       <div className="space-y-1.5">
+        {/* Phase 3: 主动建议 */}
+        {ctx.proactiveSuggestion && (
+          <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 mb-2">
+            <p className="flex items-start gap-1.5 text-xs text-foreground/80">
+              <Lightbulb className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+              <span>{ctx.proactiveSuggestion}</span>
+            </p>
+          </div>
+        )}
         <p className="text-[11px] text-muted-foreground/60">试试问导师：</p>
         {suggestions.map((s) => (
           <button

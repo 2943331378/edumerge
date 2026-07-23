@@ -176,6 +176,7 @@ app:
       enabled: true
       max-length: 20                    # 简单问题最大字符数
       high-confidence-threshold: 0.7    # 所有片段 score >= 此值时跳过 filter
+    retrieve-cache-ttl-seconds: 120     # RAG 检索缓存 TTL (秒), 同 doc+query 秒回
 
   tutor:
     enabled: true
@@ -184,6 +185,9 @@ app:
     agent:
       max-iterations: 6
       max-wall-time-ms: 120000
+      # 工具调用策略: auto(默认,模型自行决策) | required(强制调用) | none(禁止)
+      # 使用 deepseek-v4-pro 后 auto 应已足够；如仍需强制可改为 required
+      tool-choice: auto
     confirm:
       ttl-seconds: 300
 
