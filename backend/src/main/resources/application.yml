@@ -172,6 +172,20 @@ app:
     relevance-filter:
       enabled: true
       min-relevance: 0.4  # 最低相关性阈值 (0-1)
+    fast-path:
+      enabled: true
+      max-length: 20                    # 简单问题最大字符数
+      high-confidence-threshold: 0.7    # 所有片段 score >= 此值时跳过 filter
+
+  tutor:
+    enabled: true
+    intent-router:
+      agent-keywords: "生成,出题,做套卷,帮我准备,规划复习,针对错题,薄弱,到期复习,出几道,做练习,帮我出,总结一下笔记,道题,出点题,出个题,做个题,来几道,来点题,帮我做,帮我生成,帮我总结"
+    agent:
+      max-iterations: 6
+      max-wall-time-ms: 120000
+    confirm:
+      ttl-seconds: 300
 
   chat:
     # 对话记忆窗口: 每个会话保留最近 N 轮对话 (1 轮 = 1 条 ChatHistory = 2 条 ChatMessage)

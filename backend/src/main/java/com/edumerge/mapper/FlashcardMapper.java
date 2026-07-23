@@ -38,4 +38,15 @@ public interface FlashcardMapper extends BaseMapper<Flashcard> {
             "AND (d.archived IS NULL OR d.archived = 0) " +
             "GROUP BY f.doc_id")
     List<Map<String, Object>> countByDoc(@Param("userId") Long userId);
+
+    /** 统计指定文档的到期闪卡数 */
+    @Select("SELECT COUNT(*) FROM flashcards f " +
+            "INNER JOIN documents d ON f.doc_id = d.id AND d.deleted = 0 " +
+            "WHERE f.user_id = #{userId} AND f.doc_id = #{docId} " +
+            "AND f.status = 'ACTIVE' AND f.deleted = 0 " +
+            "AND (f.next_review_at <= #{now} OR f.next_review_at IS NULL) " +
+            "AND (d.archived IS NULL OR d.archived = 0)")
+    int countDueForDoc(@Param("userId") Long userId,
+                       @Param("docId") Long docId,
+                       @Param("now") LocalDateTime now);
 }

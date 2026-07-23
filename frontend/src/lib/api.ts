@@ -116,6 +116,19 @@ export async function deleteConversation(sessionId: string): Promise<void> {
   return request<void>(`/conversations/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
 }
 
+// ===== 导师上下文 (Tutor Context) =====
+
+export interface ChatContext {
+  docName: string;
+  dueCardsCount: number;
+  topWeaknesses: { deckName: string; accuracyRate: number }[];
+  currentSections: string[];
+}
+
+export async function getChatContext(docId: number): Promise<ChatContext> {
+  return request<ChatContext>(`/chat/v2/context?docId=${docId}`);
+}
+
 // ===== 学习会话 (EduMerge Session) =====
 
 export interface SessionRecord {
@@ -314,13 +327,15 @@ export interface SourceRef {
   score: number;
 }
 
-export async function chatStream(message: string, documentId?: string, sessionId?: string, docId?: number, activityType?: string, contextHint?: string, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+export async function chatStream(message: string, documentId?: string, sessionId?: string, docId?: number, activityType?: string, contextHint?: string, signal?: AbortSignal, mode?: string, sectionId?: string): Promise<ReadableStream<Uint8Array>> {
   const body: Record<string, unknown> = { message };
   if (sessionId) body.sessionId = sessionId;
   if (documentId) body.documentId = documentId;
   if (docId != null) body.docId = docId;
   if (activityType) body.activityType = activityType;
   if (contextHint) body.contextHint = contextHint;
+  if (mode) body.mode = mode;
+  if (sectionId) body.sectionId = sectionId;
   const res = await fetch(`${BASE}/chat/stream`, {
     method: "POST",
     headers: getAuthHeaders(),
@@ -340,6 +355,74 @@ export async function chatStream(message: string, documentId?: string, sessionId
         if (retryRes.ok && retryRes.body) return retryRes.body;
         clearAuthAndRedirect();
         throw new Error(retryRes.body ? `HTTP ${retryRes.status}` : "服务器未返回数据流");
+      }
+      clearAuthAndRedirect();
+    }
+    throw new Error(`HTTP ${res.status}`);
+  }
+  if (!res.body) throw new Error("服务器未返回数据流");
+  return res.body;
+}
+
+export async function chatStreamV2(message: string, documentId?: string, sessionId?: string, docId?: number, activityType?: string, contextHint?: string, signal?: AbortSignal, mode?: string, sectionId?: string): Promise<ReadableStream<Uint8Array>> {
+  const body: Record<string, unknown> = { message };
+  if (sessionId) body.sessionId = sessionId;
+  if (documentId) body.documentId = documentId;
+  if (docId != null) body.docId = docId;
+  if (activityType) body.activityType = activityType;
+  if (contextHint) body.contextHint = contextHint;
+  if (mode) body.mode = mode;
+  if (sectionId) body.sectionId = sectionId;
+  const url = `${BASE}/chat/v2/stream`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) {
+    if (res.status === 401) {
+      const refreshed = await tryRefreshToken();
+      if (refreshed) {
+        const retryRes = await fetch(url, {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify(body),
+          signal,
+        });
+        if (retryRes.ok && retryRes.body) return retryRes.body;
+        clearAuthAndRedirect();
+        throw new Error(retryRes.body ? `HTTP ${retryRes.status}` : "服务器未返回数据流");
+      }
+      clearAuthAndRedirect();
+    }
+    throw new Error(`HTTP ${res.status}`);
+  }
+  if (!res.body) throw new Error("服务器未返回数据流");
+  return res.body;
+}
+
+export async function confirmAction(actionId: string, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  const url = `${BASE}/chat/v2/actions/confirm`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ actionId }),
+    signal,
+  });
+  if (!res.ok) {
+    if (res.status === 401) {
+      const refreshed = await tryRefreshToken();
+      if (refreshed) {
+        const retryRes = await fetch(url, {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ actionId }),
+          signal,
+        });
+        if (retryRes.ok && retryRes.body) return retryRes.body;
+        clearAuthAndRedirect();
+        throw new Error(`HTTP ${retryRes.status}`);
       }
       clearAuthAndRedirect();
     }

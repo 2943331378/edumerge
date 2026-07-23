@@ -34,6 +34,16 @@ public class ChatHistory {
     @TableField("activity_type")
     private String activityType;
 
+    /** 导师模式: EXPLAIN/SOCRATIC/EXAM */
+    private String mode;
+
+    /** 聚焦章节 ID */
+    @TableField("section_id")
+    private String sectionId;
+
+    /** 结构化 parts JSON (Agent 工具结果、确认卡片等) */
+    private String partsJson;
+
     @TableLogic
     private Integer deleted;
 

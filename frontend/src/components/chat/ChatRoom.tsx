@@ -18,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { MessageBubble } from "./MessageBubble";
 import type { MessageData } from "./MessageBubble";
 import { ChatInput } from "./ChatInput";
-import { chatStream, chatHistory, listConversations, deleteConversation, renameConversation } from "@/lib/api";
+import { ContextCard } from "./ContextCard";
+import { chatStreamV2, confirmAction, chatHistory, listConversations, deleteConversation, renameConversation } from "@/lib/api";
 import { ArrowDown, Plus, Trash2, MessageSquare, Sparkles, Search, XIcon, Pencil } from "lucide-react";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 
@@ -33,6 +34,8 @@ interface Conversation {
 interface Message extends MessageData {
   id: string;
   error?: boolean;
+  confirmState?: "confirming" | "confirmed" | "cancelled";
+  confirmResult?: string;
 }
 
 interface ChatRoomProps {
@@ -49,6 +52,8 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
   const [loading, setLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const [mode, setMode] = useState("EXPLAIN");
+  const [sectionId, setSectionId] = useState<string | null>(null);
 
   // Windowed rendering — only render last N messages to keep DOM light
   const MAX_RENDERED = 100;
@@ -261,7 +266,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
     resetStreamTimeout();
 
     try {
-      const stream = await chatStream(text, docUuid ?? undefined, convId, docId ?? undefined, activityType ?? undefined, contextHint ?? undefined, controller.signal);
+      const stream = await chatStreamV2(text, docUuid ?? undefined, convId, docId ?? undefined, activityType ?? undefined, contextHint ?? undefined, controller.signal, mode, sectionId ?? undefined);
       if (!stream) {
         setMessages((prev) =>
           prev.map((m) =>
@@ -306,6 +311,35 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
                   m.id === assistantMsgId ? { ...m, content: m.content + data.token } : m
                 )
               );
+            } else if (data.activity) {
+              if (data.activity.kind === "tool") {
+                setMessages((prev) =>
+                  prev.map((m) => {
+                    if (m.id !== assistantMsgId) return m;
+                    const steps = [...(m.toolSteps || [])];
+                    const existing = steps.findIndex(
+                      (s) => s.title === data.activity.title && s.status === "running"
+                    );
+                    if (data.activity.status === "done" && existing >= 0) {
+                      steps[existing] = { ...steps[existing], status: "done", detail: data.activity.detail };
+                    } else {
+                      steps.push({
+                        toolName: data.activity.title,
+                        title: data.activity.title,
+                        status: data.activity.status,
+                        detail: data.activity.detail,
+                      });
+                    }
+                    return { ...m, toolSteps: steps };
+                  })
+                );
+              } else {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantMsgId ? { ...m, activity: data.activity } : m
+                  )
+                );
+              }
             } else if (data.sources) {
               setMessages((prev) =>
                 prev.map((m) =>
@@ -322,6 +356,22 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
                 )
               );
               toast.error("生成失败", { description: errText });
+            } else if (data.part) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, parts: [...(m.parts || []), data.part], ...(data.part.type === "confirm_action" ? { loading: false } : {}) }
+                    : m
+                )
+              );
+            } else if (data.done) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, path: data.done.path, latencyMs: data.done.latencyMs }
+                    : m
+                )
+              );
             }
           } catch { /* skip unparseable */ }
         };
@@ -342,6 +392,22 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
         if (streamDone) break;
       }
       reader.cancel();
+
+      // Clear loading flag on normal completion so parts/cards render
+      setMessages((prev) =>
+        prev.map((m) => m.id === assistantMsgId ? { ...m, loading: false } : m)
+      );
+
+      // Generate follow-up suggestions from the response
+      if (activeIdRef.current === convId) {
+        setMessages((prev) => {
+          const msg = prev.find((m) => m.id === assistantMsgId);
+          if (!msg || !msg.content || msg.error) return prev;
+          const followUps = generateFollowUps(msg.content);
+          if (followUps.length === 0) return prev;
+          return prev.map((m) => m.id === assistantMsgId ? { ...m, followUps } : m);
+        });
+      }
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === "AbortError") {
         // Keep partial content if any was received
@@ -376,7 +442,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
       setLoading(false);
       abortRef.current = null;
     }
-  }, [docUuid, docId, activityType, contextHint, activeId]);
+  }, [docUuid, docId, activityType, contextHint, activeId, mode, sectionId]);
 
   const handleSend = useCallback(() => {
     const text = input.trim();
@@ -401,6 +467,75 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
       prev.map((m) => m.role === "assistant" && m.loading ? { ...m, stopped: true } : m)
     );
     abortRef.current?.abort();
+  }, []);
+
+  const handleConfirmAction = useCallback(async (actionId: string, msgId: string) => {
+    setMessages((prev) =>
+      prev.map((m) => m.id === msgId ? { ...m, confirmState: "confirming" as const } : m)
+    );
+    try {
+      const stream = await confirmAction(actionId);
+      const reader = stream.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let resultContent = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        let dataBuf = "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) {
+            if (dataBuf) {
+              if (dataBuf === "[DONE]") break;
+              try {
+                const data = JSON.parse(dataBuf);
+                if (data.token) resultContent += data.token;
+                if (data.part?.type === "action_result") {
+                  resultContent = JSON.stringify(data.part.data);
+                }
+                if (data.error) resultContent = "执行失败: " + data.error;
+              } catch { /* skip */ }
+              dataBuf = "";
+            }
+            continue;
+          }
+          if (!trimmed.startsWith("data:")) continue;
+          dataBuf = dataBuf ? dataBuf + "\n" + trimmed.slice(5).trimStart() : trimmed.slice(5).trimStart();
+        }
+        if (dataBuf && dataBuf !== "[DONE]") {
+          try {
+            const data = JSON.parse(dataBuf);
+            if (data.token) resultContent += data.token;
+            if (data.part?.type === "action_result") resultContent = JSON.stringify(data.part.data);
+            if (data.error) resultContent = "执行失败: " + data.error;
+          } catch { /* skip */ }
+        }
+      }
+      reader.cancel();
+
+      setMessages((prev) =>
+        prev.map((m) => m.id === msgId
+          ? { ...m, confirmState: "confirmed" as const, confirmResult: resultContent || "执行完成" }
+          : m)
+      );
+    } catch (e) {
+      setMessages((prev) =>
+        prev.map((m) => m.id === msgId
+          ? { ...m, confirmState: "confirmed" as const, confirmResult: "执行失败: " + (e instanceof Error ? e.message : "网络错误") }
+          : m)
+      );
+    }
+  }, []);
+
+  const handleCancelAction = useCallback((msgId: string) => {
+    setMessages((prev) =>
+      prev.map((m) => m.id === msgId ? { ...m, confirmState: "cancelled" as const } : m)
+    );
   }, []);
 
   return (
@@ -520,7 +655,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
       </div>
 
       {/* 消息列表 */}
-      <div className="flex-1 relative">
+      <div className="flex-1 relative overflow-hidden">
         <div
           ref={listRef}
           onScroll={handleScroll}
@@ -542,7 +677,13 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
               </div>
             </div>
           ) : messages.length === 0 ? (
-            <EmptyState activityType={activityType} docId={docId} contextHint={contextHint} onSelectQuestion={(q) => { if (!loading) doSend(q); }} />
+            docId ? (
+              <div className="flex flex-col items-center justify-center h-full">
+                <ContextCard docId={docId} onSuggestionClick={(q) => { if (!loading) doSend(q); }} />
+              </div>
+            ) : (
+              <EmptyState activityType={activityType} docId={docId} contextHint={contextHint} onSelectQuestion={(q) => { if (!loading) doSend(q); }} />
+            )
           ) : (
             <div className="mx-auto max-w-3xl">
               {messages.length > MAX_RENDERED && (
@@ -557,8 +698,17 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
                   </Button>
                 </div>
               )}
-              {visibleMessages.map((m) => (
-                <MessageBubble key={m.id} message={m} onRetry={handleRetry} docId={docId} />
+              {visibleMessages.map((m, idx) => (
+                <MessageBubble
+                  key={m.id}
+                  message={m}
+                  onRetry={handleRetry}
+                  docId={docId}
+                  isLast={idx === visibleMessages.length - 1}
+                  onFollowUp={(q) => { if (!loading) doSend(q); }}
+                  onConfirmAction={handleConfirmAction}
+                  onCancelAction={handleCancelAction}
+                />
               ))}
               <div ref={bottomRef} className="h-1" />
             </div>
@@ -586,10 +736,25 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
         onSend={handleSend}
         onStop={handleStop}
         loading={loading}
+        mode={mode}
+        onModeChange={setMode}
+        docId={docId}
+        sectionId={sectionId}
+        onSectionChange={setSectionId}
       />
       {confirmDialog}
     </div>
   );
+}
+
+function generateFollowUps(response: string): string[] {
+  const chips: string[] = [];
+  const boldTerms = [...response.matchAll(/\*\*([^*]{2,20})\*\*/g)].map((m) => m[1]);
+  const unique = [...new Set(boldTerms)].slice(0, 3);
+  if (unique.length >= 1) chips.push(`能详细讲讲「${unique[0]}」吗？`);
+  if (unique.length >= 2) chips.push(`「${unique[0]}」和「${unique[1]}」有什么区别？`);
+  chips.push("能举个例子说明吗？");
+  return chips.slice(0, 3);
 }
 
 const SUGGESTED_QUESTIONS: Record<string, string[]> = {

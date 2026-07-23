@@ -1,14 +1,26 @@
 package com.edumerge.controller;
 
 import com.edumerge.ai.AiRagService;
+import com.edumerge.dto.ChatContextResponse;
 import com.edumerge.dto.ChatStreamRequest;
+import com.edumerge.entity.Document;
+import com.edumerge.entity.DocumentOutline;
+import com.edumerge.enums.TutorMode;
+import com.edumerge.mapper.FlashcardMapper;
+import com.edumerge.security.SecurityUtils;
+import com.edumerge.service.DocumentOutlineService;
 import com.edumerge.service.DocumentService;
+import com.edumerge.service.QuizService;
 import com.edumerge.service.SessionService;
+import com.edumerge.common.result.Result;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
 
+import java.time.LocalDateTime;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +31,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.springframework.security.core.context.SecurityContext;
@@ -28,10 +41,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * 流式 RAG 对话接口
- * 控制器仅负责 HTTP 参数解析与 SSE 推送, 所有业务逻辑委托给 RagChatService
- */
 @Slf4j
 @RestController
 @RequestMapping("/chat")
@@ -40,22 +49,31 @@ public class LearningChatController {
     private final AiRagService aiRagService;
     private final SessionService sessionService;
     private final DocumentService documentService;
+    private final QuizService quizService;
+    private final DocumentOutlineService outlineService;
+    private final FlashcardMapper flashcardMapper;
+    private final ObjectMapper objectMapper;
     private final ExecutorService asyncExecutor;
 
     @Autowired
     public LearningChatController(AiRagService aiRagService, SessionService sessionService,
-                                  DocumentService documentService,
+                                  DocumentService documentService, QuizService quizService,
+                                  DocumentOutlineService outlineService, FlashcardMapper flashcardMapper,
+                                  ObjectMapper objectMapper,
                                   @Qualifier("asyncExecutor") ExecutorService asyncExecutor) {
         this.aiRagService = aiRagService;
         this.sessionService = sessionService;
         this.documentService = documentService;
+        this.quizService = quizService;
+        this.outlineService = outlineService;
+        this.flashcardMapper = flashcardMapper;
+        this.objectMapper = objectMapper;
         this.asyncExecutor = asyncExecutor;
     }
 
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestBody ChatStreamRequest body,
                               HttpServletResponse response) {
-        // SSE 必需响应头 — 防止 Nginx/浏览器缓存
         response.setHeader("Cache-Control", "no-cache");
         response.setHeader("X-Accel-Buffering", "no");
 
@@ -65,8 +83,9 @@ public class LearningChatController {
         String docIdStr = body.getDocId();
         String activityType = body.getActivityType();
         String contextHint = body.getContextHint();
+        TutorMode mode = TutorMode.from(body.getMode());
+        String sectionId = body.getSectionId();
 
-        // 解析 docId（数据库主键，用于 FlowNote 精确关联）
         Long docId = null;
         if (docIdStr != null && !docIdStr.isBlank()) {
             try { docId = Long.parseLong(docIdStr); } catch (NumberFormatException ignored) {}
@@ -86,6 +105,8 @@ public class LearningChatController {
         final String finalSessionId = sessionIdStr;
         final String finalActivityType = activityType;
         final String finalContextHint = contextHint;
+        final TutorMode finalMode = mode;
+        final String finalSectionId = sectionId;
 
         if (message == null || message.isBlank()) {
             SseEmitter err = new SseEmitter();
@@ -94,16 +115,14 @@ public class LearningChatController {
         }
 
         SseEmitter emitter = new SseEmitter(600_000L);
-        log.info("流式对话请求: msgLen={}, documentId='{}'", message.length(), finalDocId);
+        log.info("流式对话请求: msgLen={}, documentId='{}', mode={}", message.length(), finalDocId, mode);
 
         AtomicBoolean cancelled = new AtomicBoolean(false);
-        AtomicBoolean completed = new AtomicBoolean(false); // 防止 sendDoneAndComplete 重入
+        AtomicBoolean completed = new AtomicBoolean(false);
         emitter.onTimeout(() -> { cancelled.set(true); log.warn("SSE 超时 (600s)"); });
         emitter.onError(throwable -> { cancelled.set(true); log.warn("SSE 连接错误: {}", throwable.getMessage()); });
         emitter.onCompletion(() -> { cancelled.set(true); log.debug("SSE 连接关闭，标记取消"); });
 
-        // 捕获主线程的 SecurityContext，传递给异步线程
-        // CompletableFuture.runAsync 使用专用线程池，不继承 ThreadLocal
         SecurityContext securityContext = SecurityContextHolder.getContext();
 
         CompletableFuture.runAsync(() -> {
@@ -111,7 +130,10 @@ public class LearningChatController {
             try {
                 if (cancelled.get()) return;
 
-                // 通过 AtomicReference 回传 matches，避免双重 Milvus 检索
+                // Activity: 检索开始
+                emit(emitter, cancelled, Map.of("activity", Map.of(
+                        "kind", "retrieve", "title", "检索文档片段", "status", "running")));
+
                 AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesRef = new AtomicReference<>(List.of());
                 aiRagService.chatStream(message, finalDocId, finalSessionId,
                         finalDocId2, finalActivityType, finalContextHint,
@@ -152,7 +174,21 @@ public class LearningChatController {
                                     sendDoneAndComplete(emitter, response, completed);
                                 }
                             }
-                        }, matchesRef);
+                        }, matchesRef, finalMode, finalSectionId);
+
+                // Activity: 检索完成
+                if (!cancelled.get()) {
+                    List<EmbeddingMatch<TextSegment>> matches = matchesRef.get();
+                    double maxScore = matches.stream().mapToDouble(EmbeddingMatch::score).max().orElse(0);
+                    AiRagService.RetrievalTiming timing = aiRagService.getLastRetrievalTiming();
+                    String detail = "命中 " + matches.size() + " 段 · 最高相关 " + String.format("%.2f", maxScore);
+                    if (timing != null) {
+                        detail += " · 耗时 " + timing.totalMs() + "ms";
+                    }
+                    emit(emitter, cancelled, Map.of("activity", Map.of(
+                            "kind", "retrieve", "title", "检索完成", "status", "done",
+                            "detail", detail)));
+                }
             } catch (Exception e) {
                 log.error("流式对话异常: {}", e.getMessage(), e);
                 if (!cancelled.get()) {
@@ -165,6 +201,62 @@ public class LearningChatController {
         return emitter;
     }
 
+    @GetMapping("/v2/context")
+    public Result<ChatContextResponse> getContext(@RequestParam Long docId) {
+        documentService.verifyOwnership(docId);
+        Long userId = SecurityUtils.getCurrentUserId();
+
+        Document doc = documentService.getById(docId);
+        String docName = doc != null ? doc.getTitle() : "未知文档";
+
+        int dueCount = flashcardMapper.countDueForDoc(userId, docId, LocalDateTime.now());
+
+        List<ChatContextResponse.WeaknessEntry> weaknesses = new ArrayList<>();
+        try {
+            List<Map<String, Object>> rawWeakness = quizService.getWeakness(docId);
+            for (int i = 0; i < Math.min(3, rawWeakness.size()); i++) {
+                Map<String, Object> w = rawWeakness.get(i);
+                Object deckIdObj = w.get("deckId");
+                long accuracy = w.get("accuracyRate") instanceof Number
+                        ? ((Number) w.get("accuracyRate")).longValue() : 0;
+                weaknesses.add(ChatContextResponse.WeaknessEntry.builder()
+                        .deckName(deckIdObj != null ? "知识单元 #" + deckIdObj : "未知")
+                        .accuracyRate(accuracy)
+                        .build());
+            }
+        } catch (Exception e) {
+            log.debug("获取薄弱点失败: {}", e.getMessage());
+        }
+
+        List<String> sections = new ArrayList<>();
+        try {
+            DocumentOutline outline = outlineService.getByDocId(docId);
+            if (outline != null && outline.getOutlineJson() != null) {
+                Map<String, Object> outlineData = objectMapper.readValue(outline.getOutlineJson(),
+                        new TypeReference<Map<String, Object>>() {});
+                Object sectionsObj = outlineData.get("sections");
+                if (sectionsObj instanceof List<?> sectionList) {
+                    for (Object s : sectionList) {
+                        if (s instanceof Map<?, ?> sm) {
+                            Object title = sm.get("title");
+                            if (title != null) sections.add(title.toString());
+                        }
+                        if (sections.size() >= 8) break;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("获取大纲章节失败: {}", e.getMessage());
+        }
+
+        return Result.success(ChatContextResponse.builder()
+                .docName(docName)
+                .dueCardsCount(dueCount)
+                .topWeaknesses(weaknesses)
+                .currentSections(sections)
+                .build());
+    }
+
     private void emit(SseEmitter emitter, AtomicBoolean cancelled, Object data) {
         try {
             emitter.send(SseEmitter.event().data(data));
@@ -174,13 +266,8 @@ public class LearningChatController {
         }
     }
 
-    /** Send raw [DONE] marker, flush to TCP, then complete after a short delay.
-     *  The flush + delay prevents ERR_INCOMPLETE_CHUNKED_ENCODING in the browser.
-     *  All exceptions are caught to prevent bubbling up to the servlet container,
-     *  which would trigger ErrorMvcAutoConfiguration's "Cannot render error page" error.
-     *  @param doneGuard prevents multiple concurrent calls from racing on flushBuffer/complete */
     private void sendDoneAndComplete(SseEmitter emitter, HttpServletResponse response, AtomicBoolean doneGuard) {
-        if (!doneGuard.compareAndSet(false, true)) return; // 已调用过，跳过
+        if (!doneGuard.compareAndSet(false, true)) return;
         try {
             emitter.send(SseEmitter.event().data("[DONE]"));
         } catch (Exception e) {
@@ -191,7 +278,6 @@ public class LearningChatController {
         } catch (Exception e) {
             log.debug("SSE flush 失败: {}", e.getMessage());
         }
-        // 内联延迟 complete，避免嵌套 CompletableFuture 持有已返回的 Servlet 资源引用
         try { Thread.sleep(200); } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.debug("SSE delay interrupted");

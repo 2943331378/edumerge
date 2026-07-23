@@ -14,4 +14,6 @@ public class ChatStreamRequest {
     private String docId;
     private String activityType;
     private String contextHint;
+    private String mode;
+    private String sectionId;
 }

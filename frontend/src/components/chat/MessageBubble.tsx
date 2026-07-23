@@ -12,7 +12,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { createFlowNote, markChatHelpful } from "@/lib/api";
-import { User, Bot, ChevronDown, ChevronUp, FileText, Copy, Check, RefreshCw, AlertCircle, ThumbsUp, ThumbsDown, BookmarkPlus } from "lucide-react";
+import { User, Bot, ChevronDown, ChevronUp, FileText, Copy, Check, RefreshCw, AlertCircle, ThumbsUp, ThumbsDown, BookmarkPlus, Loader2, CheckCircle2 } from "lucide-react";
+import { FollowUpChips } from "./FollowUpChips";
+import { ToolActivityList } from "./ToolActivityList";
+import { ConfirmActionCard } from "./ConfirmActionCard";
+import { ActionCard } from "./ActionCard";
+import { renderWithCitations } from "./citation-utils";
 
 export interface SourceRef {
   index: number;
@@ -20,6 +25,11 @@ export interface SourceRef {
   chunkIndex: number;
   content: string;
   score: number;
+}
+
+export interface PartData {
+  type: string;
+  data: Record<string, unknown>;
 }
 
 export interface MessageData {
@@ -31,6 +41,12 @@ export interface MessageData {
   error?: boolean;
   stopped?: boolean;
   chatHistoryId?: number;
+  activity?: { kind: string; title: string; status: string; detail?: string };
+  followUps?: string[];
+  parts?: PartData[];
+  path?: string;
+  latencyMs?: number;
+  toolSteps?: Array<{ toolName: string; title: string; status: "running" | "done"; detail?: string }>;
 }
 
 /** 代码块组件 — rehype-highlight 语法高亮 + 复制按钮 */
@@ -92,9 +108,10 @@ function scoreLabel(score: number): string {
   return "部分相关";
 }
 
-export const MessageBubble = memo(function MessageBubble({ message, onRetry, docId }: { message: MessageData; onRetry?: () => void; docId?: number | null }) {
+export const MessageBubble = memo(function MessageBubble({ message, onRetry, docId, isLast, onFollowUp, onConfirmAction, onCancelAction }: { message: MessageData & { confirmState?: string; confirmResult?: string }; onRetry?: () => void; docId?: number | null; isLast?: boolean; onFollowUp?: (q: string) => void; onConfirmAction?: (actionId: string, msgId: string) => void; onCancelAction?: (msgId: string) => void }) {
   const isUser = message.role === "user";
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
+  const expandSources = useCallback(() => setSourcesExpanded(true), []);
   const [feedback, setFeedback] = useState<number | null>(null);
   const [showReasonInput, setShowReasonInput] = useState(false);
   const [reasonText, setReasonText] = useState("");
@@ -172,13 +189,52 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
       <div className="flex-1 min-w-0 space-y-2">
         {isLoading ? (
           <div className="space-y-2 py-1">
+            {message.activity && (
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground/60">
+                {message.activity.status === "running" ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3 w-3 text-lime-500" />
+                )}
+                <span>{message.activity.title}</span>
+                {message.activity.detail && <span className="text-muted-foreground/40">· {message.activity.detail}</span>}
+              </div>
+            )}
             <Skeleton className="h-4 w-3/4 rounded-md" />
             <Skeleton className="h-4 w-1/2 rounded-md" />
             <Skeleton className="h-4 w-2/3 rounded-md" />
-            <p className="text-[11px] text-muted-foreground/50 pt-1">AI 正在思考...</p>
+            {!message.activity && <p className="text-[11px] text-muted-foreground/50 pt-1">AI 正在思考...</p>}
           </div>
         ) : (
           <>
+            {/* Tool execution steps */}
+            {message.toolSteps && message.toolSteps.length > 0 && (
+              <ToolActivityList steps={message.toolSteps} />
+            )}
+            {/* Confirm action card */}
+            {message.parts?.filter((p) => p.type === "confirm_action").map((p, i) => (
+              <ConfirmActionCard
+                key={i}
+                actionId={p.data.actionId as string}
+                toolName={p.data.toolName as string}
+                description={p.data.description as string}
+                confirming={message.confirmState === "confirming"}
+                confirmed={message.confirmState === "confirmed"}
+                cancelled={message.confirmState === "cancelled"}
+                onConfirm={(actionId) => onConfirmAction?.(actionId, message.id || "")}
+                onCancel={() => onCancelAction?.(message.id || "")}
+              />
+            ))}
+            {/* Action result / navigation card */}
+            {message.parts?.filter((p) => p.type === "action_result").map((p, i) => {
+              const result = p.data.result as string | undefined;
+              if (!result) return null;
+              try {
+                const parsed = JSON.parse(result);
+                if (parsed.action) return <ActionCard key={i} action={parsed.action} targetId={parsed.targetId} />;
+              } catch { /* not a navigation action */ }
+              return null;
+            })}
             {/* Markdown content */}
             <div className="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed break-words">
               <ReactMarkdown
@@ -210,10 +266,16 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                     <ol className="list-decimal pl-5 my-1.5 space-y-0.5">{children}</ol>
                   ),
                   p: ({ children }) => (
-                    <p className="my-1.5 leading-relaxed">{children}</p>
+                    <p className="my-1.5 leading-relaxed">{renderWithCitations(children, message.sources, expandSources)}</p>
+                  ),
+                  li: ({ children }) => (
+                    <li>{renderWithCitations(children, message.sources, expandSources)}</li>
                   ),
                   strong: ({ children }) => (
-                    <strong className="font-semibold text-foreground">{children}</strong>
+                    <strong className="font-semibold text-foreground">{renderWithCitations(children, message.sources, expandSources)}</strong>
+                  ),
+                  em: ({ children }) => (
+                    <em>{renderWithCitations(children, message.sources, expandSources)}</em>
                   ),
                   blockquote: ({ children }) => (
                     <blockquote className="border-l-2 border-primary/30 pl-4 my-2 italic text-muted-foreground">
@@ -356,6 +418,11 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                   </div>
                 )}
               </div>
+            )}
+
+            {/* Follow-up suggestions (last AI message only) */}
+            {!isUser && isLast && !isLoading && !isError && !message.stopped && message.followUps && message.followUps.length > 0 && onFollowUp && (
+              <FollowUpChips suggestions={message.followUps} onSelect={onFollowUp} />
             )}
           </>
         )}

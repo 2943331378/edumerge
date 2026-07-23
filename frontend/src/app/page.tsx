@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { ChatDrawer } from "@/components/chat/ChatDrawer";
+import { TutorWorkspace } from "@/components/chat/TutorWorkspace";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { ExamModeToggle, getTrackLabel } from "@/components/ExamModeToggle";
 import { AppSidebar, type UploadedDoc, type FolderInfo } from "@/components/app-sidebar";
 import { listFolders, createFolder, deleteFolder, updateFolder, moveDocumentToFolder, updateStudyProfile, getStudyProfile } from "@/lib/api";
@@ -216,6 +218,7 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
 
 export default function HomePage() {
   const auth = useAuth();
+  const router = useRouter();
 
   const { currentStep, setCurrentStep, goStep, goNext, goPrev } = useStepNavigation();
 
@@ -229,6 +232,11 @@ export default function HomePage() {
   const [chatOpen, setChatOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [chatContext, setChatContext] = useState("");
+  const [tutorPinned, setTutorPinned] = useState(() =>
+    typeof window !== "undefined" && localStorage.getItem("tutor_docked") === "1"
+  );
+  const isDockEligible = useMediaQuery("(min-width: 1280px)");
+  const tutorMode = tutorPinned && isDockEligible ? "docked" : "overlay";
   const [showKnowledgeGraph, setShowKnowledgeGraph] = useState(false);
   const [docSearch, setDocSearch] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -681,6 +689,26 @@ export default function HomePage() {
   // 全局键盘快捷键: 1-6 跳转步骤, Ctrl+/ 对话, Ctrl+Shift+D 暗黑模式, ? 快捷键帮助
   // step 4(卡片) 时禁用数字键 1-4（卡片自评用），5-6 仍可跳转
   const toggleChat = useCallback(() => setChatOpen((v) => !v), []);
+  const togglePin = useCallback(() => {
+    setTutorPinned((v) => {
+      localStorage.setItem("tutor_docked", v ? "0" : "1");
+      return !v;
+    });
+  }, []);
+  const openTutor = useCallback(() => {
+    if (window.innerWidth < 768) {
+      sessionStorage.setItem("edumerge_tutor_context", JSON.stringify({
+        docUuid: activeSession?.docUuid ?? null,
+        docId: activeSession?.docId ?? null,
+        activityType: STEP_ACTIVITY_MAP[currentStep] ?? null,
+        contextHint: chatContext || null,
+        docName: activeSession ? (activeSession.fileName ?? activeSession.title) : null,
+      }));
+      router.push("/tutor");
+    } else {
+      setChatOpen(true);
+    }
+  }, [activeSession, currentStep, chatContext, router]);
   const toggleShortcuts = useCallback(() => setShortcutsOpen((v) => !v), []);
   useGlobalKeyboard({
     onGoStep: goStep,
@@ -1009,7 +1037,7 @@ export default function HomePage() {
       />
 
       <main id="main-content" role="main" className="flex-1 flex flex-col min-w-0">
-        <header className="flex items-center justify-between px-3 md:px-4 py-2 border-b border-border/50 bg-background/50 backdrop-blur shrink-0">
+        <header className="relative z-30 flex items-center justify-between px-3 md:px-4 py-2 border-b border-border/50 bg-background/50 backdrop-blur shrink-0">
           <div className="flex items-center gap-2 md:gap-3">
             <button
               type="button"
@@ -1044,7 +1072,7 @@ export default function HomePage() {
               variant="ghost"
               size="icon"
               className="h-8 w-8 rounded-lg"
-              onClick={() => setChatOpen(true)}
+              onClick={openTutor}
               title="AI 对话助手"
               aria-label="AI 对话助手"
             >
@@ -1168,7 +1196,7 @@ export default function HomePage() {
             <button
               type="button"
               aria-label="打开 AI 对话"
-              onClick={() => setChatOpen(true)}
+              onClick={openTutor}
               className="absolute bottom-4 right-4 z-20 flex items-center gap-2 px-4 py-2.5 rounded-full bg-primary text-primary-foreground shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all text-sm font-medium"
             >
               <MessageSquare className="h-4 w-4" />
@@ -1208,13 +1236,32 @@ export default function HomePage() {
         )}
       </main>
 
-      <ChatDrawer
-        open={chatOpen}
+      {/* Tutor Workspace — Docked (inline panel) or Overlay (floating) */}
+      {chatOpen && tutorMode === "docked" && (
+        <TutorWorkspace
+          mode="docked"
+          open={chatOpen}
+          onClose={() => setChatOpen(false)}
+          onTogglePin={togglePin}
+          pinned={tutorPinned}
+          docUuid={activeSession?.docUuid ?? null}
+          docId={activeSession?.docId ?? null}
+          activityType={STEP_ACTIVITY_MAP[currentStep] ?? null}
+          contextHint={chatContext || null}
+          docName={activeSession ? (activeSession.fileName ?? activeSession.title) : null}
+        />
+      )}
+      <TutorWorkspace
+        mode="overlay"
+        open={chatOpen && tutorMode === "overlay"}
         onClose={() => setChatOpen(false)}
+        onTogglePin={togglePin}
+        pinned={tutorPinned}
         docUuid={activeSession?.docUuid ?? null}
         docId={activeSession?.docId ?? null}
         activityType={STEP_ACTIVITY_MAP[currentStep] ?? null}
         contextHint={chatContext || null}
+        docName={activeSession ? (activeSession.fileName ?? activeSession.title) : null}
       />
 
       {/* 个人中心面板 — 桌面端侧边面板（移动端通过 /dashboard 全屏页面） */}

@@ -3,6 +3,7 @@ package com.edumerge.ai;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.entity.ChatHistory;
 import com.edumerge.entity.Document;
+import com.edumerge.enums.TutorMode;
 import com.edumerge.mapper.ChatHistoryMapper;
 import com.edumerge.mapper.DocumentMapper;
 import com.edumerge.security.SecurityUtils;
@@ -65,6 +66,7 @@ public class AiRagService {
     private final FlowNoteService flowNoteService;
     private final ObjectMapper objectMapper;
     private final ExecutorService documentTaskExecutor;
+    private final PedagogyPolicy pedagogyPolicy;
 
     // FlowNote 自动提取：每 5 轮对话触发一次 (已持久化到 conversations.exchange_count)
 
@@ -89,6 +91,29 @@ public class AiRagService {
     @Value("${app.rag.relevance-filter.min-relevance:0.4}")
     private double minRelevance;
 
+    @Value("${app.rag.fast-path.enabled:true}")
+    private boolean fastPathEnabled;
+
+    @Value("${app.rag.fast-path.max-length:20}")
+    private int fastPathMaxLength;
+
+    @Value("${app.rag.fast-path.high-confidence-threshold:0.7}")
+    private double fastPathHighConfidence;
+
+    public record RetrievalTiming(long rewriteMs, long searchMs, long filterMs, long totalMs) {}
+
+    private final ThreadLocal<RetrievalTiming> lastRetrievalTiming = new ThreadLocal<>();
+
+    public RetrievalTiming getLastRetrievalTiming() {
+        RetrievalTiming t = lastRetrievalTiming.get();
+        lastRetrievalTiming.remove();
+        return t;
+    }
+
+    private static final Set<String> MULTI_PART_INDICATORS = Set.of(
+            "和", "与", "比较", "区别", "对比", "异同", "以及", "还有", "另外"
+    );
+
     @Autowired
     public AiRagService(EmbeddingModel embeddingModel,
                         MilvusEmbeddingStore embeddingStore,
@@ -100,7 +125,8 @@ public class AiRagService {
                         DocumentMapper documentMapper,
                         FlowNoteService flowNoteService,
                         ObjectMapper objectMapper,
-                        @Qualifier("documentTaskExecutor") ExecutorService documentTaskExecutor) {
+                        @Qualifier("documentTaskExecutor") ExecutorService documentTaskExecutor,
+                        PedagogyPolicy pedagogyPolicy) {
         this.embeddingModel = embeddingModel;
         this.embeddingStore = embeddingStore;
         this.chatLanguageModel = chatLanguageModel;
@@ -112,6 +138,7 @@ public class AiRagService {
         this.flowNoteService = flowNoteService;
         this.objectMapper = objectMapper;
         this.documentTaskExecutor = documentTaskExecutor;
+        this.pedagogyPolicy = pedagogyPolicy;
     }
 
     /** 同步 RAG 对话 — 带上下文记忆 */
@@ -195,6 +222,18 @@ public class AiRagService {
                                                          String contextHint,
                                                          StreamingChatResponseHandler handler,
                                                          AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesOut) {
+        return chatStream(userMessage, documentId, sessionId, docId, activityType, contextHint,
+                handler, matchesOut, TutorMode.EXPLAIN, null);
+    }
+
+    /** 流式 RAG 对话 — 完整版：支持导师模式 + 章节聚焦 */
+    public List<EmbeddingMatch<TextSegment>> chatStream(String userMessage, String documentId,
+                                                         String sessionId,
+                                                         Long docId, String activityType,
+                                                         String contextHint,
+                                                         StreamingChatResponseHandler handler,
+                                                         AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesOut,
+                                                         TutorMode mode, String sectionId) {
         List<EmbeddingMatch<TextSegment>> matches;
         try {
             matches = retrieveMatches(userMessage, documentId);
@@ -203,7 +242,8 @@ public class AiRagService {
             String errorMsg = "检索失败: " + e.getMessage();
             handler.onPartialResponse(errorMsg);
             handler.onCompleteResponse(null);
-            saveExchange(sessionId, documentId, docId, userMessage, errorMsg, activityType, 0, null);
+            saveExchange(sessionId, documentId, docId, userMessage, errorMsg, activityType, 0, null,
+                    mode != null ? mode.name() : null, sectionId);
             return List.of();
         }
         log.info("流式 RAG: 检索到 {} 个块, activityType={}, contextHint={}", matches.size(), activityType, contextHint);
@@ -217,17 +257,20 @@ public class AiRagService {
             String fallback = "在该材料中未找到相关内容。";
             handler.onPartialResponse(fallback);
             handler.onCompleteResponse(null);
-            saveExchange(sessionId, documentId, docId, userMessage, fallback, activityType, 0, null);
+            saveExchange(sessionId, documentId, docId, userMessage, fallback, activityType, 0, null,
+                    mode != null ? mode.name() : null, sectionId);
             return matches;
         }
 
-        List<ChatMessage> messages = buildMessagesWithMemory(userMessage, buildContext(matches), contextHint, memory);
+        List<ChatMessage> messages = buildMessagesWithMemory(userMessage, buildContext(matches), contextHint, memory, mode);
 
         // 流式 handler 包装
         final String finalDocId = documentId;
         final Long finalDocId2 = docId;
         final String finalActivityType = activityType;
         final int finalRetrievedCount = matches.size();
+        final String finalMode = mode != null ? mode.name() : null;
+        final String finalSectionId = sectionId;
         // 捕获当前线程的 SecurityContext（来自控制器的 CompletableFuture 线程），
         // 因为 onComplete/onError 由 LLM 提供商的线程调用，不继承 ThreadLocal
         final SecurityContext securityContext =
@@ -249,7 +292,7 @@ public class AiRagService {
                     if (response != null && response.metadata() != null && response.metadata().tokenUsage() != null) {
                         tokensUsed = (int) response.metadata().tokenUsage().totalTokenCount();
                     }
-                    saveExchange(sessionId, finalDocId, finalDocId2, userMessage, fullAnswer.toString(), finalActivityType, finalRetrievedCount, tokensUsed);
+                    saveExchange(sessionId, finalDocId, finalDocId2, userMessage, fullAnswer.toString(), finalActivityType, finalRetrievedCount, tokensUsed, finalMode, finalSectionId);
                 } finally {
                     SecurityContextHolder.clearContext();
                 }
@@ -260,7 +303,7 @@ public class AiRagService {
                 try {
                     log.error("流式生成错误: sessionId={}, error={}", sessionId, error.getMessage(), error);
                     handler.onError(error);
-                    saveExchange(sessionId, finalDocId, finalDocId2, userMessage, "生成失败: " + error.getMessage(), finalActivityType, finalRetrievedCount, null);
+                    saveExchange(sessionId, finalDocId, finalDocId2, userMessage, "生成失败: " + error.getMessage(), finalActivityType, finalRetrievedCount, null, finalMode, finalSectionId);
                 } finally {
                     SecurityContextHolder.clearContext();
                 }
@@ -273,10 +316,11 @@ public class AiRagService {
 
     /** 从 Milvus 检索匹配的文本块 — 增强管线: 查询改写 → 多查询检索 → 相关性过滤 */
     public List<EmbeddingMatch<TextSegment>> retrieveMatches(String userMessage, String documentId) {
-        long start = System.currentTimeMillis();
+        long totalStart = System.currentTimeMillis();
         Filter docFilter = buildDocumentFilter(documentId);
 
         // 步骤 1+2: 查询改写 + 变体生成 (合并为单次 LLM 调用减少延迟)
+        long rewriteStart = System.currentTimeMillis();
         List<String> queries;
         if (queryRewriteEnabled || multiQueryEnabled) {
             queries = expandQuery(userMessage, multiQueryEnabled ? multiQueryCount : 1);
@@ -284,8 +328,10 @@ public class AiRagService {
             queries = List.of(userMessage);
         }
         String searchQuery = queries.get(0);
+        long rewriteMs = System.currentTimeMillis() - rewriteStart;
 
         // 步骤 3: 并行嵌入 + 检索, 合并去重
+        long searchStart = System.currentTimeMillis();
         List<List<EmbeddingMatch<TextSegment>>> allResults;
         if (queries.size() > 1) {
             List<CompletableFuture<List<EmbeddingMatch<TextSegment>>>> futures = new ArrayList<>();
@@ -318,15 +364,44 @@ public class AiRagService {
         if (allMatches.size() > topK) {
             allMatches = new ArrayList<>(allMatches.subList(0, topK));
         }
+        long searchMs = System.currentTimeMillis() - searchStart;
 
-        // 步骤 4: 相关性过滤 (可选)
-        if (relevanceFilterEnabled && allMatches.size() > 1) {
+        // 步骤 4: 相关性过滤 (快速路径可跳过)
+        long filterMs = 0;
+        if (shouldFilter(userMessage, allMatches)) {
+            long filterStart = System.currentTimeMillis();
             allMatches = filterByRelevance(userMessage, allMatches);
+            filterMs = System.currentTimeMillis() - filterStart;
         }
 
-        log.info("增强检索完成: query='{}', variants={}, matches={}, 耗时={}ms",
-                truncateForLog(searchQuery), queries.size(), allMatches.size(), System.currentTimeMillis() - start);
+        long totalMs = System.currentTimeMillis() - totalStart;
+        lastRetrievalTiming.set(new RetrievalTiming(rewriteMs, searchMs, filterMs, totalMs));
+        log.info("RAG检索管线: query='{}', variants={}, matches={}, rewrite_ms={}, search_ms={}, filter_ms={}, total_ms={}",
+                truncateForLog(searchQuery), queries.size(), allMatches.size(), rewriteMs, searchMs, filterMs, totalMs);
         return allMatches;
+    }
+
+    private boolean shouldFilter(String userMessage, List<EmbeddingMatch<TextSegment>> matches) {
+        if (!relevanceFilterEnabled || matches.size() <= 1) return false;
+        if (!fastPathEnabled) return true;
+        boolean allHighConfidence = matches.stream().allMatch(m -> m.score() >= fastPathHighConfidence);
+        if (allHighConfidence) {
+            log.info("快速路径: 所有片段 score >= {}, 跳过相关性过滤", fastPathHighConfidence);
+            return false;
+        }
+        if (isSimpleQuestion(userMessage)) {
+            log.info("快速路径: 简单问题 (len={}), 跳过相关性过滤", userMessage.length());
+            return false;
+        }
+        return true;
+    }
+
+    private boolean isSimpleQuestion(String q) {
+        if (q == null || q.length() > fastPathMaxLength) return false;
+        for (String indicator : MULTI_PART_INDICATORS) {
+            if (q.contains(indicator)) return false;
+        }
+        return true;
     }
 
     /** Milvus 单次向量检索 (带阈值回退) */
@@ -474,18 +549,27 @@ public class AiRagService {
     private void saveExchange(String sessionId, String documentId, Long docId,
                                String userMessage, String aiResponse, String activityType,
                                int retrievedCount, Integer tokensUsed) {
+        saveExchange(sessionId, documentId, docId, userMessage, aiResponse, activityType,
+                retrievedCount, tokensUsed, null, null);
+    }
+
+    private void saveExchange(String sessionId, String documentId, Long docId,
+                               String userMessage, String aiResponse, String activityType,
+                               int retrievedCount, Integer tokensUsed,
+                               String mode, String sectionId) {
         if (sessionId == null || sessionId.isBlank()) return;
         try {
             Long userId = SecurityUtils.getCurrentUserId();
             String title = userMessage.length() > 40 ? userMessage.substring(0, 40) + "..." : userMessage;
-            log.info("saveExchange: sessionId={}, docId={}, userId={}, msgLen={}, activityType={}, retrievedCount={}, tokensUsed={}",
-                    sessionId, docId, userId, userMessage.length(), activityType, retrievedCount, tokensUsed);
+            log.info("saveExchange: sessionId={}, docId={}, userId={}, msgLen={}, activityType={}, retrievedCount={}, tokensUsed={}, mode={}",
+                    sessionId, docId, userId, userMessage.length(), activityType, retrievedCount, tokensUsed, mode);
             conversationService.ensure(sessionId, userId, title, docId, documentId);
             ChatHistory record = ChatHistory.builder()
                     .userId(userId).sessionId(sessionId)
                     .query(userMessage).response(aiResponse)
                     .retrievedDocuments(retrievedCount).tokensUsed(tokensUsed).deleted(0)
                     .activityType(activityType)
+                    .mode(mode).sectionId(sectionId)
                     .build();
             chatHistoryMapper.insert(record);
             log.info("对话已持久化: sessionId={}, id={}, activityType={}, tokensUsed={}", sessionId, record.getId(), activityType, tokensUsed);
@@ -536,22 +620,26 @@ public class AiRagService {
     /** 拼装: System Prompt (静态指令) + 历史对话记忆 + 当前用户问题 (含动态上下文) */
     public List<ChatMessage> buildMessagesWithMemory(String userQuestion, String context,
                                                       String stepContext, ChatMemory memory) {
+        return buildMessagesWithMemory(userQuestion, context, stepContext, memory, TutorMode.EXPLAIN);
+    }
+
+    public List<ChatMessage> buildMessagesWithMemory(String userQuestion, String context,
+                                                      String stepContext, ChatMemory memory,
+                                                      TutorMode mode) {
         List<ChatMessage> messages = new ArrayList<>();
-        // SystemMessage: 仅静态指令（prefix cache 友好，同文档会话共享同一 prefix）
-        messages.add(buildSystemMessage(context));
+        messages.add(buildSystemMessage(context, mode));
         for (ChatMessage m : memory.messages()) {
             if (!(m instanceof SystemMessage)) {
                 messages.add(m);
             }
         }
-        // UserMessage: 动态内容（文档上下文 + 步骤上下文 + 用户问题）
         StringBuilder userSb = new StringBuilder();
         if (!context.isBlank()) {
             userSb.append("# 参考文档\n").append(context).append("\n");
         }
         if (stepContext != null && !stepContext.isBlank()) {
             userSb.append("# 用户当前活动上下文\n").append(stepContext).append("\n");
-            userSb.append("请结合此上下文理解用户的问题。如果用户使用“这个”、“这里”、“刚才那个”等指示代词，请根据上述活动上下文推断其所指。\n\n");
+            userSb.append("请结合此上下文理解用户的问题。如果用户使用「这个」、「这里」、「刚才那个」等指示代词，请根据上述活动上下文推断其所指。\n\n");
         }
         userSb.append(userQuestion);
         messages.add(new UserMessage(userSb.toString()));
@@ -560,25 +648,11 @@ public class AiRagService {
 
     /** 构建 System Prompt — 仅静态指令（不包含动态上下文，最大化 prefix cache 命中率） */
     public SystemMessage buildSystemMessage(String context) {
-        String prompt = context.isBlank()
-            ? """
-               你是一个严谨的 AI 学习导师。
-               当前未在知识库中检索到与用户问题相关的文档内容。
-               无论用户问题或历史对话使用什么语言，最终都必须使用简体中文回答。
-               请结合历史对话上下文，诚实回答"在该材料中未找到相关内容"。
-               不要猜测或编造任何信息。"""
-            : """
-               你是一个严谨的 AI 学习导师。结合历史对话和参考文档回答问题。
+        return buildSystemMessage(context, TutorMode.EXPLAIN);
+    }
 
-               # 核心规则
-               1. 以参考文档为事实依据，严禁编造
-               2. 找不到答案时诚实回答"在该材料中未找到相关内容"，并建议换个角度提问
-               3. 回答末尾标注参考段落序号 [段落N]
-               4. 使用简体中文；英文文档翻译归纳，术语首次保留原词如"形成性评价（formative assessment）"
-               5. 结合历史对话保持连贯性（如追问时回顾上轮主题）
-               6. 回答精准简洁、结构化；总结类问题按"概述→核心知识点→可复习问题"组织
-               7. 面向深度理解，回答要覆盖"为什么"和"怎么用"，不要停留在"是什么"层面
-               8. 涉及对比、辨析、应用场景时，用具体例子说明而非泛泛而谈""";
+    public SystemMessage buildSystemMessage(String context, TutorMode mode) {
+        String prompt = pedagogyPolicy.systemPromptFor(mode, !context.isBlank());
         return new SystemMessage(prompt);
     }
 
