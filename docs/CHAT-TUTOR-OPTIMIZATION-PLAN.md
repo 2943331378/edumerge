@@ -833,7 +833,7 @@ app:
 | 阶段 | 状态 | 实际情况 |
 |------|------|----------|
 | Phase 0 · 对齐 | 🟡 基本完成（待评审） | 产品稿 [`docs/TUTOR-PRODUCT-SPEC.md`](TUTOR-PRODUCT-SPEC.md) + 可点原型 [`docs/prototypes/merge-tutor-preview.html`](prototypes/merge-tutor-preview.html) 已产出（2026-07-22）；工具白名单（§10.1）与不做清单（§14-H）已在本文确定；v2 SSE 协议草案（§6.3）待评审后正式冻结 |
-| Phase 1 · 像老师 | 🟢 **核心完成** | 后端：`PedagogyPolicy`（EXPLAIN/SOCRATIC/EXAM 三套 Prompt）✅、`TutorMode` 枚举 ✅、SSE activity 事件（检索开始/完成 + 耗时）✅、`GET /chat/v2/context` 情境端点 ✅、`chat_history` 扩展 mode/section_id 列 ✅、**延迟治理**（fast-path 跳过 filter + per-step 计时）✅。前端：`ModeSelector` 模式芯片 ✅、`SectionChips` 章节选择 ✅、`ContextCard` 动态空状态 ✅、`FollowUpChips` 追问建议 ✅、`MessageBubble` activity 指示器 ✅、**引用内联**（`CitationChip` 上标芯片 + hover 来源预览）✅。**待做**：完整 TutorWorkspace 布局、移动全屏 `/tutor` 路由 |
+| Phase 1 · 像老师 | 🟢 **全部完成** | 后端：`PedagogyPolicy`（EXPLAIN/SOCRATIC/EXAM 三套 Prompt）✅、`TutorMode` 枚举 ✅、SSE activity 事件（检索开始/完成 + 耗时）✅、`GET /chat/v2/context` 情境端点 ✅、`chat_history` 扩展 mode/section_id 列 ✅、**延迟治理**（fast-path 跳过 filter + per-step 计时）✅。前端：`ModeSelector` 模式芯片 ✅、`SectionChips` 章节选择 ✅、`ContextCard` 动态空状态 ✅、`FollowUpChips` 追问建议 ✅、`MessageBubble` activity 指示器 ✅、**引用内联**（`CitationChip` 上标芯片 + hover 来源预览）✅、**TutorWorkspace 布局**（Docked 400px / Overlay 512px / Full 100vh 三模式 + `/tutor` 移动端全屏路由 + Pin 钉住偏好持久化 + 删除废弃 ChatDrawer）✅ |
 | Phase 2 · 能办事 | 🟡 **架构完成，待解决 LLM 调用问题** | 已完成：`IntentRouter`（关键词路由 FAST/AGENT/CLARIFY）✅、`TutorAgentLoop`（LangChain4j 原生 tool calling 循环）✅、`ToolRegistry`（10 工具：6 只读 + 3 生成 + 1 导航）✅、`SseEventWriter` + `/chat/v2/stream` + `/chat/v2/actions/confirm` ✅、`PendingActionStore`（Redis TTL 300s）✅、前端 `ToolActivityList` / `ConfirmActionCard` / `ActionCard` ✅、对话历史加载 + 持久化 ✅。**待解决**：DeepSeek 模型在 Agent 路径中调完只读工具后不主动调 `generate_quiz_for_section`，而是直接给文字回答，导致确认卡片无法触发。需排查方向：① 模型 function-calling 能力限制 ② 尝试强制 tool_choice ③ 或改为前端直接触发生成（绕过 LLM 决策） |
 | Phase 3 · 记得你 | ⚪ 未开始 | 无 `learner_memory` 表及读写 API |
 
@@ -1081,8 +1081,8 @@ app:
 | v1.2 | 2026-07-23 | Phase 1 最小切片（附录C）实现完成：PedagogyPolicy 三模式 Prompt、SSE activity 事件、动态空状态情境卡、模式/章节 Composer 芯片、Follow-up 追问建议 |
 | v1.3 | 2026-07-23 | Phase 1 核心完成：引用内联体验（CitationChip 上标芯片 + hover 来源预览 + 点击展开面板）、延迟治理（fast-path 跳过 relevance filter + per-step 计时 + activity 事件携带耗时） |
 | v1.4 | 2026-07-23 | Phase 2 架构完成：IntentRouter + TutorAgentLoop + ToolRegistry（10工具）+ SSE v2 + confirm 端点 + 前端卡片组件。**待解决**：DeepSeek 不主动调生成工具（见 §13） |
+| v1.5 | 2026-07-23 | Phase 1 全部完成：TutorWorkspace 三模式布局（Docked/Overlay/Full）+ `/tutor` 移动端全屏路由 + Pin 持久化 + 删除废弃 ChatDrawer（commit `460229c`） |
 
 **下一步**：
 1. **解决确认卡片触发问题**（Phase 2 收尾）：DeepSeek 调完只读工具后不继续调 `generate_quiz_for_section`。排查方向：① 尝试 `toolChoice("auto")` 或 `toolChoice(required)` 强制工具调用 ② 检查 DeepSeek API 是否支持 parallel tool calls ③ 备选方案：前端在 Agent 回答中检测到"出题"意图时直接展示生成按钮（绕过 LLM 决策）
-2. **Phase 1 剩余**：TutorWorkspace 全屏布局 + 移动适配（独立排期）
-3. **Phase 3**：learner_memory 记忆系统
+2. **Phase 3 · 记得你**：`learner_memory` 表 + 读写 API + 打开时主动建议 + 偏好学习
