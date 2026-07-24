@@ -363,3 +363,19 @@
 .prose pre code .hljs-tag { color: oklch(0.60 0.14 175); }          /* teal */
 .prose pre code .hljs-name { color: oklch(0.60 0.14 175); }         /* teal */
 .prose pre code .hljs-attribute { color: oklch(0.62 0.18 300); }    /* purple */
+
+/* ─── KaTeX 数学公式：跟随主题色 + 长公式横向滚动 ─── */
+.prose .katex { color: inherit; }
+.prose .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+.prose .katex-display::-webkit-scrollbar { height: 4px; }
+.dark .prose .katex { color: var(--foreground); }
+.dark .prose .katex .mord, .dark .prose .katex .mbin, .dark .prose .katex .mrel { color: var(--foreground); }
+
+/* ─── Markdown 表格：横竖边框 + 表头底色 + 斑马纹 ─── */
+.prose table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; overflow: hidden; border-radius: 8px; border: 1px solid var(--border); }
+.prose thead { background: var(--muted); }
+.prose th, .prose td { border: 1px solid var(--border); padding: 7px 11px; text-align: left; }
+.prose th { font-weight: 600; color: var(--foreground); }
+.prose tbody tr:nth-child(even) { background: oklch(0.96 0.01 70 / 0.5); }
+.dark .prose tbody tr:nth-child(even) { background: oklch(1 0 0 / 0.03); }
+.prose tbody tr:hover { background: var(--accent); }

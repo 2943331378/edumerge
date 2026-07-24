@@ -21,7 +21,8 @@ import { ChatInput } from "./ChatInput";
 import { ContextCard } from "./ContextCard";
 import { chatStreamV2, confirmAction, chatHistory, listConversations, deleteConversation, renameConversation } from "@/lib/api";
 import { parseSSEStream } from "@/lib/sse";
-import { ArrowDown, Plus, Trash2, MessageSquare, Sparkles, Search, XIcon, Pencil } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { ArrowDown, Plus, Trash2, MessageSquare, Sparkles, Search, XIcon, Pencil, ChevronDown } from "lucide-react";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 
 const ACTIVE_KEY = "active_chat_id";
@@ -75,6 +76,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
   const activeIdRef = useRef(activeId);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
+  const [convDropdownOpen, setConvDropdownOpen] = useState(false);
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
 
   // Conversation search
@@ -137,7 +139,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
         if (cancelled) return;
         if (!Array.isArray(items)) { setHistoryLoading(false); return; }
         const msgs: Message[] = [];
-        for (const h of items) {
+        for (const h of [...items].reverse()) {
           msgs.push({ id: `q-${h.id}`, role: "user", content: h.query, chatHistoryId: h.id });
           msgs.push({ id: `a-${h.id}`, role: "assistant", content: h.response, chatHistoryId: h.id });
         }
@@ -352,7 +354,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
           );
         }
       }
-      reader.cancel();
+      await reader.cancel().catch(() => { /* abort 或 stream 已关闭，忽略 */ });
 
       // Clear loading flag on normal completion so parts/cards render
       setMessages((prev) =>
@@ -370,7 +372,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
         });
       }
     } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === "AbortError") {
+      if ((err instanceof DOMException && err.name === "AbortError") || (err instanceof Error && (err.name === "AbortError" || /aborted/i.test(err.message)))) {
         // Keep partial content if any was received
         setMessages((prev) =>
           prev.map((m) =>
@@ -405,8 +407,8 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
     }
   }, [docUuid, docId, activityType, contextHint, activeId, mode, sectionId]);
 
-  const handleSend = useCallback(() => {
-    const text = input.trim();
+  const handleSend = useCallback((overrideText?: string) => {
+    const text = (overrideText ?? input).trim();
     if (!text || loading) return;
     doSend(text);
   }, [input, loading, doSend]);
@@ -478,118 +480,139 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
 
   return (
     <div className="flex flex-col h-full">
-      {/* 会话列表 Header */}
-      <div className="border-b bg-muted/20 shrink-0">
-        {/* 搜索栏 */}
-        <div className="px-3 pt-2 pb-1.5">
-          <div className="relative flex items-center">
-            <Search className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground/50 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索对话..."
-              className="w-full h-[44px] min-h-[44px] pl-8 pr-8 text-xs bg-background border border-border/60 rounded-lg outline-none focus:border-primary/40 focus:ring-1 focus:ring-primary/20 transition-colors placeholder:text-muted-foreground/40"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => { setSearchQuery(""); setDebouncedQuery(""); }}
-                className="absolute right-2 p-1.5 -mr-1 rounded-md hover:bg-muted/60 text-muted-foreground/50 hover:text-foreground transition-colors"
-                aria-label="清除搜索"
-              >
-                <XIcon className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-        {/* 会话标签列表 */}
-        <div className="flex items-center gap-1.5 px-3 pb-2 overflow-x-auto scrollbar-none"
-          style={{ maskImage: "linear-gradient(to right, black calc(100% - 24px), transparent 100%)" }}
-        >
-          {filteredConversations.length === 0 && debouncedQuery.trim() ? (
-            <p className="text-[11px] text-muted-foreground/50 px-1 select-none">未找到相关对话</p>
-          ) : (
-            filteredConversations.map((c) => {
-              const isRenaming = renamingId === c.id;
-              const handleRename = async () => {
-                const title = renameTitle.trim();
-                if (!title || title === c.title) { setRenamingId(null); return; }
-                try {
-                  await renameConversation(c.id, title);
-                  setConversations((prev) => prev.map((x) => x.id === c.id ? { ...x, title } : x));
-                } catch { toast.error("重命名失败"); }
-                setRenamingId(null);
-              };
-              // Highlight matching text in title
-              const titleText = c.title;
-              const q = debouncedQuery.trim().toLowerCase();
-              let titleNode: React.ReactNode = titleText;
-              if (q && !isRenaming) {
-                const idx = titleText.toLowerCase().indexOf(q);
-                if (idx >= 0) {
-                  titleNode = (
-                    <>
-                      {titleText.slice(0, idx)}
-                      <mark className="bg-primary/20 text-foreground rounded-sm px-px">{titleText.slice(idx, idx + q.length)}</mark>
-                      {titleText.slice(idx + q.length)}
-                    </>
-                  );
-                }
-              }
-              return (
-              <div
-                key={c.id}
-                onClick={() => { if (!isRenaming) handleSelectConv(c.id); }}
-                className={`group flex items-center gap-1 shrink-0 rounded-lg px-3 py-1.5 min-h-[44px] text-xs cursor-pointer transition-colors select-none
-                  ${c.id === activeId
-                    ? "bg-background shadow-sm text-foreground font-medium"
-                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                  }`}
-              >
-                <MessageSquare className="h-3 w-3 shrink-0 opacity-50" />
-                {isRenaming ? (
-                  <input
-                    value={renameTitle}
-                    onChange={(e) => setRenameTitle(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") handleRename(); if (e.key === "Escape") setRenamingId(null); }}
-                    onBlur={handleRename}
-                    autoFocus
-                    className="w-[120px] bg-background border border-primary/30 rounded px-1 py-0 text-xs outline-none"
-                    onClick={(e) => e.stopPropagation()}
-                  />
-                ) : (
-                  <span
-                    className="max-w-[140px] truncate"
-                    title={c.title}
-                  >{titleNode}</span>
-                )}
-                <button
-                  onClick={(e) => { e.stopPropagation(); setRenamingId(c.id); setRenameTitle(c.title); }}
-                  className="ml-0.5 opacity-0 group-hover:opacity-60 hover:!opacity-100 hover:text-foreground rounded min-w-[44px] min-h-[44px] p-2 flex items-center justify-center transition-opacity"
-                  title="重命名"
-                >
-                  <Pencil className="h-2.5 w-2.5" />
-                </button>
-                <button
-                  onClick={(e) => handleDeleteConv(e, c.id)}
-                  className="ml-0.5 opacity-0 group-hover:opacity-60 hover:!opacity-100 hover:text-destructive rounded min-w-[44px] min-h-[44px] p-2 flex items-center justify-center transition-opacity"
-                  title="删除对话"
-                >
-                  <Trash2 className="h-2.5 w-2.5" />
-                </button>
-              </div>
-            )})
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="min-w-[44px] min-h-[44px] rounded-lg shrink-0 ml-1"
+      {/* 会话下拉 */}
+      <div className="border-b bg-card/50 shrink-0 relative">
+        <div className="flex items-center gap-1.5 px-3 py-1.5">
+          <button
+            type="button"
+            onClick={() => setConvDropdownOpen((v) => !v)}
+            className="flex items-center gap-2 flex-1 min-w-0 min-h-[40px] px-2.5 rounded-lg hover:bg-muted/60 transition-colors"
+            aria-label="切换会话"
+            aria-expanded={convDropdownOpen}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+            <MessageSquare className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <span className="text-xs font-medium truncate">{conversations.find((c) => c.id === activeId)?.title ?? "新对话"}</span>
+            <ChevronDown className={cn("h-3.5 w-3.5 text-muted-foreground/60 ml-auto transition-transform shrink-0", convDropdownOpen && "rotate-180")} />
+          </button>
+          <button
+            type="button"
             onClick={handleNewConv}
             title="新建对话"
+            aria-label="新建对话"
+            className="flex items-center justify-center min-w-[40px] min-h-[40px] rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
           >
             <Plus className="h-3.5 w-3.5" />
-          </Button>
+          </button>
         </div>
+
+        {convDropdownOpen && (
+          <>
+            <div className="fixed inset-0 z-20" onClick={() => setConvDropdownOpen(false)} aria-hidden="true" />
+            <div className="absolute left-2 right-2 top-full z-30 mt-1 rounded-xl border border-border bg-card shadow-lg overflow-hidden animate-in fade-in-0 zoom-in-95 duration-150">
+              <div className="p-2 border-b border-border">
+                <div className="relative flex items-center">
+                  <Search className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground/50 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="搜索对话..."
+                    className="w-full h-9 min-h-[36px] pl-8 pr-8 text-xs bg-background border border-border/60 rounded-lg outline-none focus:border-primary/40 focus:ring-1 focus:ring-primary/20 transition-colors placeholder:text-muted-foreground/40"
+                  />
+                  {searchQuery && (
+                    <button
+                      onClick={() => { setSearchQuery(""); setDebouncedQuery(""); }}
+                      className="absolute right-2 p-1.5 -mr-1 rounded-md hover:bg-muted/60 text-muted-foreground/50 hover:text-foreground transition-colors"
+                      aria-label="清除搜索"
+                    >
+                      <XIcon className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="max-h-64 overflow-y-auto py-1">
+                {filteredConversations.length === 0 && debouncedQuery.trim() ? (
+                  <p className="text-[11px] text-muted-foreground/50 px-3 py-3 select-none text-center">未找到相关对话</p>
+                ) : (
+                  filteredConversations.map((c) => {
+                    const isActive = c.id === activeId;
+                    const isRenaming = renamingId === c.id;
+                    const handleRename = async () => {
+                      const title = renameTitle.trim();
+                      if (!title || title === c.title) { setRenamingId(null); return; }
+                      try {
+                        await renameConversation(c.id, title);
+                        setConversations((prev) => prev.map((x) => x.id === c.id ? { ...x, title } : x));
+                      } catch { toast.error("重命名失败"); }
+                      setRenamingId(null);
+                    };
+                    const titleText = c.title;
+                    const q = debouncedQuery.trim().toLowerCase();
+                    let titleNode: React.ReactNode = titleText;
+                    if (q && !isRenaming) {
+                      const idx = titleText.toLowerCase().indexOf(q);
+                      if (idx >= 0) {
+                        titleNode = (
+                          <>
+                            {titleText.slice(0, idx)}
+                            <mark className="bg-primary/20 text-foreground rounded-sm px-px">{titleText.slice(idx, idx + q.length)}</mark>
+                            {titleText.slice(idx + q.length)}
+                          </>
+                        );
+                      }
+                    }
+                    return (
+                      <div
+                        key={c.id}
+                        onClick={() => { if (!isRenaming) { handleSelectConv(c.id); setConvDropdownOpen(false); } }}
+                        className={cn(
+                          "group flex items-center gap-2 px-2.5 py-2 mx-1 rounded-lg cursor-pointer transition-colors select-none",
+                          isActive ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                        )}
+                      >
+                        <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", isActive ? "bg-primary" : "bg-transparent")} />
+                        {isRenaming ? (
+                          <input
+                            value={renameTitle}
+                            onChange={(e) => setRenameTitle(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") handleRename(); if (e.key === "Escape") setRenamingId(null); }}
+                            onBlur={handleRename}
+                            autoFocus
+                            className="flex-1 bg-background border border-primary/30 rounded px-1.5 py-0.5 text-xs outline-none min-h-[28px]"
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        ) : (
+                          <span className="flex-1 truncate text-xs" title={c.title}>{titleNode}</span>
+                        )}
+                        {!isRenaming && (
+                          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button
+                              onClick={(e) => { e.stopPropagation(); setRenamingId(c.id); setRenameTitle(c.title); }}
+                              className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+                              title="重命名"
+                              aria-label="重命名"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              onClick={(e) => handleDeleteConv(e, c.id)}
+                              className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
+                              title="删除对话"
+                              aria-label="删除对话"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* 消息列表 */}
@@ -759,12 +782,12 @@ function EmptyState({
 
   return (
     <div className="flex flex-col items-center justify-center h-full gap-5 text-muted-foreground px-6">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 ring-1 ring-primary/10">
-        <span className="text-2xl">🎓</span>
-      </div>
-      <div className="text-center space-y-1.5">
-        <p className="text-sm font-semibold text-foreground">Merge 导师</p>
-        <p className="text-xs text-muted-foreground/50 max-w-[240px] leading-relaxed">
+      <div className="flex flex-col items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-[oklch(0.45_0.12_45)] text-primary-foreground shadow-sm">
+          <span className="font-brand text-lg font-bold leading-none">M</span>
+        </div>
+        <h3 className="font-brand-heading text-xl font-semibold text-foreground text-center">{!docId ? "先准备好学习材料" : "今天从哪里讲起？"}</h3>
+        <p className="text-xs text-muted-foreground/60 max-w-[260px] leading-relaxed text-center">
           {!docId
             ? "上传学习资料后，我会帮你学透每一个知识点"
             : "选好章节，试试 /出题 或直接告诉我你想学什么"}

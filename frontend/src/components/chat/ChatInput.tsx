@@ -2,8 +2,8 @@
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Send, Square, Slash } from "lucide-react";
-import { useEffect, useRef, KeyboardEvent, useCallback } from "react";
+import { Send, Square } from "lucide-react";
+import { useEffect, useRef, useState, KeyboardEvent, useCallback } from "react";
 import { ModeSelector } from "./ModeSelector";
 import { SectionChips } from "./SectionChips";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,7 @@ const MODE_COMMANDS: Record<string, string> = {
 interface ChatInputProps {
   value: string;
   onChange: (v: string) => void;
-  onSend: () => void;
+  onSend: (text?: string) => void;
   onStop: () => void;
   loading: boolean;
   mode: string;
@@ -37,6 +37,7 @@ interface ChatInputProps {
 
 export function ChatInput({ value, onChange, onSend, onStop, loading, mode, onModeChange, docId, sectionId, onSectionChange }: ChatInputProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const [activeCmdIndex, setActiveCmdIndex] = useState(0);
 
   useEffect(() => {
     if (window.matchMedia("(hover: hover)").matches) ref.current?.focus();
@@ -63,6 +64,30 @@ export function ChatInput({ value, onChange, onSend, onStop, loading, mode, onMo
   }, []);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // 斜杠命令菜单键盘导航
+    if (showCommands && filteredCommands.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveCmdIndex((i) => (i + 1) % filteredCommands.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveCmdIndex((i) => (i - 1 + filteredCommands.length) % filteredCommands.length);
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        const target = filteredCommands[activeCmdIndex] ?? filteredCommands[0];
+        if (target) handleSelectCommand(target.cmd);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onChange("");
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (!loading && value.trim()) {
@@ -75,9 +100,8 @@ export function ChatInput({ value, onChange, onSend, onStop, loading, mode, onMo
           }
           // Transform slash command to natural message then send
           if (resolved.transformed) {
-            onChange(resolved.transformed);
-            // Use setTimeout to let React batch the onChange before send
-            setTimeout(() => onSend(), 0);
+            onChange("");
+            onSend(resolved.transformed);
             return;
           }
         }
@@ -102,21 +126,54 @@ export function ChatInput({ value, onChange, onSend, onStop, loading, mode, onMo
     ref.current?.focus();
   };
 
-  const showCommands = value.startsWith("/") && value.length <= 6;
+  const allCommands = [
+    ...SLASH_COMMANDS.map(({ cmd, desc }) => ({ cmd, desc })),
+    ...Object.entries(MODE_COMMANDS).map(([cmd]) => ({
+      cmd,
+      desc: ({ "/讲解": "切换到精讲模式", "/启发": "切换到启发模式", "/应试": "切换到应试模式" } as Record<string, string>)[cmd] ?? "",
+    })),
+  ];
+  const showCommands = value.startsWith("/") && value.length <= 6 && !value.includes(" ");
   const filteredCommands = showCommands
-    ? SLASH_COMMANDS.filter(({ cmd }) => cmd.startsWith(value.trim() || "/"))
+    ? allCommands.filter(({ cmd }) => cmd.startsWith(value.trim() || "/"))
     : [];
+  useEffect(() => { setActiveCmdIndex(0); }, [value]);
 
   return (
     <div className="relative z-20 border-t bg-background px-4 py-3">
       <div className="mx-auto max-w-3xl space-y-2">
         <div className="flex items-center gap-3">
           <ModeSelector value={mode} onChange={onModeChange} />
-          <div className="flex-1 overflow-hidden">
+          <div className="flex-1">
             <SectionChips docId={docId} value={sectionId} onChange={onSectionChange} />
           </div>
         </div>
         <div className="flex items-end gap-2 relative">
+          {showCommands && filteredCommands.length > 0 && (
+            <div className="absolute bottom-full left-0 right-0 z-30 mb-1.5 rounded-xl border border-border bg-card shadow-lg overflow-hidden p-1 animate-in fade-in-0 zoom-in-95 duration-150">
+              <div className="px-2 py-1 text-[10px] text-muted-foreground/50 uppercase tracking-wide">命令</div>
+              {filteredCommands.map((c, idx) => (
+                <button
+                  key={c.cmd}
+                  type="button"
+                  onMouseEnter={() => setActiveCmdIndex(idx)}
+                  onClick={() => handleSelectCommand(c.cmd)}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
+                    idx === activeCmdIndex ? "bg-primary/10" : "hover:bg-muted/60"
+                  )}
+                >
+                  <code className={cn("text-[11px] px-1.5 py-0.5 rounded shrink-0", idx === activeCmdIndex ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground")}>{c.cmd}</code>
+                  <span className="text-[11px] text-muted-foreground/70 truncate">{c.desc}</span>
+                </button>
+              ))}
+              <div className="px-2 py-1 mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground/40">
+                <kbd className="px-1 py-0.5 rounded border border-border/60">↑↓</kbd><span>选择</span>
+                <kbd className="px-1 py-0.5 rounded border border-border/60">Enter</kbd><span>确认</span>
+                <kbd className="px-1 py-0.5 rounded border border-border/60">Esc</kbd><span>取消</span>
+              </div>
+            </div>
+          )}
           <Textarea
             ref={ref}
             value={value}
@@ -131,44 +188,11 @@ export function ChatInput({ value, onChange, onSend, onStop, loading, mode, onMo
               <Square className="h-3.5 w-3.5" />
             </Button>
           ) : (
-            <Button size="icon" onClick={onSend} disabled={!value.trim()} aria-label="发送" className="shrink-0 h-11 w-11 rounded-xl">
+            <Button size="icon" onClick={() => onSend()} disabled={!value.trim()} aria-label="发送" className="shrink-0 h-11 w-11 rounded-xl">
               <Send className="h-3.5 w-3.5" />
             </Button>
           )}
         </div>
-
-        {/* 斜杠命令 hint */}
-        {showCommands && (
-          <div className="flex flex-wrap items-center gap-1">
-            <Slash className="h-3 w-3 text-muted-foreground/40 shrink-0" />
-            <span className="text-[11px] text-muted-foreground/40 mr-1">命令：</span>
-            {[...SLASH_COMMANDS, ...Object.entries(MODE_COMMANDS).map(([cmd, _mode]) => {
-              const labels: Record<string, string> = { "/讲解": "模式→精讲", "/启发": "模式→启发", "/应试": "模式→应试" };
-              return { cmd, desc: labels[cmd] || "", apply: () => "" };
-            })].map(({ cmd, desc }) => {
-              const labels: Record<string, string> = { "/讲解": "模式→精讲", "/启发": "模式→启发", "/应试": "模式→应试" };
-              const label = desc || labels[cmd] || "";
-              const isMatch = filteredCommands.some(({ cmd: fc }) => fc === cmd);
-              return (
-                <button
-                  key={cmd}
-                  type="button"
-                  onClick={() => handleSelectCommand(cmd)}
-                  className={cn(
-                    "inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] transition-colors",
-                    isMatch
-                      ? "bg-primary/10 text-primary font-medium"
-                      : "text-muted-foreground/60 hover:text-foreground hover:bg-muted/40"
-                  )}
-                >
-                  <code className="text-[10px]">{cmd}</code>
-                  {label && <span className="opacity-50">{label}</span>}
-                </button>
-              );
-            })}
-            <span className="text-[10px] text-muted-foreground/30 ml-1">Tab 补全</span>
-          </div>
-        )}
       </div>
     </div>
   );

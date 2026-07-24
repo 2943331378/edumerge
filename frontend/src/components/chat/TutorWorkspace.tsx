@@ -23,7 +23,28 @@ export function TutorWorkspace({
   docUuid, docId, activityType, contextHint, docName, tutorMode,
 }: TutorWorkspaceProps) {
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [tutorWidth, setTutorWidth] = useState(420);
   const overlayRef = useRef<HTMLDivElement>(null);
+
+  const startResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = tutorWidth;
+    const onMove = (ev: MouseEvent) => {
+      const delta = startX - ev.clientX; // 鼠标左移 → 面板变宽
+      setTutorWidth(Math.min(720, Math.max(320, startW + delta)));
+    };
+    const onUp = () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  };
 
   useEffect(() => {
     if (mode !== "overlay" || !open) return;
@@ -77,7 +98,13 @@ export function TutorWorkspace({
 
   if (mode === "docked") {
     return (
-      <aside className="w-[400px] shrink-0 border-l border-border flex flex-col h-full animate-in slide-in-from-right duration-200 motion-reduce:animate-none">
+      <aside style={{ width: tutorWidth }} className="shrink-0 border-l border-border flex flex-col h-full animate-in slide-in-from-right duration-200 motion-reduce:animate-none relative">
+        <div
+          onMouseDown={startResize}
+          className="absolute left-0 top-0 bottom-0 w-1.5 -translate-x-1/2 cursor-col-resize hover:bg-primary/40 transition-colors z-50"
+          aria-label="拖拽调整宽度"
+          role="separator"
+        />
         {topBar}
         {chatArea}
       </aside>

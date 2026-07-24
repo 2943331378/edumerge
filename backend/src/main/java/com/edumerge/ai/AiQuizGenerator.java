@@ -70,8 +70,8 @@ public class AiQuizGenerator extends AiGeneratorBase {
         final String ctx = context;
         final List<EmbeddingMatch<TextSegment>> m = matches;
         String llmResponse = parallelGenerate(
-                () -> callLLM(ctx, existingHint, sectionContext, subjectRules, 2, 1),
-                () -> callLLM(ctx, existingHint, sectionContext, subjectRules, 1, 1),
+                () -> callLLM(ctx, existingHint, sectionContext, subjectRules, 2, 1, 1, 1),
+                () -> callLLM(ctx, existingHint, sectionContext, subjectRules, 1, 1, 1, 1),
                 (r1, r2) -> mergeQuizResponses(r1, r2)
         );
         log.info("LLM 测试题生成响应: 长度={} 字符", llmResponse.length());
@@ -93,8 +93,9 @@ public class AiQuizGenerator extends AiGeneratorBase {
     }
 
     private String callLLM(String context, String existingHint, String sectionContext,
-                            String subjectRules, int singleCount, int fillCount) {
-        int totalCount = singleCount + fillCount;
+                            String subjectRules, int singleCount, int multiCount,
+                            int judgeCount, int fillCount) {
+        int totalCount = singleCount + multiCount + judgeCount + fillCount;
         String systemTemplate = """
                 你是一位严苛的标准化考试命题专家（如考研、CPA、AWS认证）。你的任务是基于文档内容，设计具备**高区分度、强迷惑性**的测试题。
 
@@ -102,7 +103,7 @@ public class AiQuizGenerator extends AiGeneratorBase {
                 {SUBJECT_RULES}
 
                 # 任务
-                生成{TOTAL}道测试题：{SINGLE}道选择题（4选项）+ {FILL}道填空题（____标记，答案2-8字）。
+                生成{TOTAL}道测试题：{SINGLE}道单选题（4选项，仅1个正确）+ {MULTI}道多选题（4-5选项，2-3个正确）+ {JUDGE}道判断题（正确/错误）+ {FILL}道填空题（____标记，答案2-8字）。
 
                 # 命题与干扰项构建策略
                 1. **题干设计**：多使用"在X条件下，最合适的方案是"、"导致Y现象的根本原因是"、"以下关于X的说法，正确的是"。
@@ -144,13 +145,17 @@ public class AiQuizGenerator extends AiGeneratorBase {
                 # 输出格式（仅输出JSON）
                 {"deckTitle":"10字以内主题","quizzes":[
                   {"type":"SINGLE","question":"...","options":["A. ...","B. ...","C. ...","D. ..."],"correctAnswer":"A. ...","explanation":"【正确原因】...【干扰项分析】B:... C:... D:...","difficulty":"basic"},
+                  {"type":"MULTI","question":"...（多选）","options":["A. ...","B. ...","C. ...","D. ...","E. ..."],"correctAnswer":"A,C,D","explanation":"【正确原因】...【干扰项分析】...","difficulty":"application"},
+                  {"type":"JUDGE","question":"判断下列说法是否正确：...","options":["正确","错误"],"correctAnswer":"正确","explanation":"【依据】...【正确原因】...","difficulty":"basic"},
                   {"type":"FILL_BLANK","question":"...____...","correctAnswer":"关键词","explanation":"【正确原因】...","difficulty":"application"}
                 ]}
-                选择题options必须有4项；填空题options必须为空数组[]。
+                SINGLE/MULTI选择题options必须有4-5项；JUDGE判断题options必须为["正确","错误"]；填空题options必须为空数组[]。
                 """;
         SystemMessage system = new SystemMessage(systemTemplate
                 .replace("{TOTAL}", String.valueOf(totalCount))
                 .replace("{SINGLE}", String.valueOf(singleCount))
+                .replace("{MULTI}", String.valueOf(multiCount))
+                .replace("{JUDGE}", String.valueOf(judgeCount))
                 .replace("{FILL}", String.valueOf(fillCount))
                 .replace("{COMMON_RULES}", buildCommonRules())
                 .replace("{SUBJECT_RULES}", subjectRules));
@@ -242,9 +247,21 @@ public class AiQuizGenerator extends AiGeneratorBase {
                 String difficulty = (String) item.getOrDefault("difficulty", "basic");
                 String src = i < matches.size() ? truncate(matches.get(i).embedded().text(), 1000) : "";
 
+                // 判决 quizType：SINGLE / MULTI / JUDGE / FILL_BLANK
+                String resolvedType;
+                if (isFillBlank) {
+                    resolvedType = "FILL_BLANK";
+                } else if ("MULTI".equalsIgnoreCase(type)) {
+                    resolvedType = "MULTI";
+                } else if ("JUDGE".equalsIgnoreCase(type)) {
+                    resolvedType = "JUDGE";
+                } else {
+                    resolvedType = "SINGLE";
+                }
+
                 quizzes.add(Quiz.builder().docId(docId).deckId(deckId).userId(userId).question(q)
                         .options(optionsJson).answer(answer).explanation(explanation)
-                        .sourceSegment(src).quizType(isFillBlank ? "FILL_BLANK" : "SINGLE")
+                        .sourceSegment(src).quizType(resolvedType)
                         .difficulty("application".equals(difficulty) ? 4 : 2).status("ACTIVE")
                         .conceptId(conceptId).build());
             }
@@ -303,7 +320,7 @@ public class AiQuizGenerator extends AiGeneratorBase {
                         .replace("{KEY_CONCEPTS}", "")
                         .replace("{PITFALLS}", "")
                         .replace("{WEIGHT}", "normal")
-                        .replace("{QUESTION_QUOTA}", "SINGLE:" + count)
+                        .replace("{QUESTION_QUOTA}", "SINGLE:" + Math.max(1, count * 3 / 5) + ", MULTI:" + Math.max(0, count / 5) + ", JUDGE:" + Math.max(0, count / 5) + ", FILL_BLANK:" + Math.max(0, count / 5))
                         .replace("{SECTION_ID}", sectionId);
 
                 List<dev.langchain4j.data.message.ChatMessage> messages = new ArrayList<>();

@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Merge 导师 · 对话界面重设计</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    /* —— DESIGN.md 赤陶 / 米白温润学术风 —— */
+    --brand-terracotta: oklch(0.55 0.18 40);
+    --brand-brown: oklch(0.45 0.12 45);
+    --brand-brown-dark: oklch(0.32 0.08 45);
+    --brand-gradient: linear-gradient(135deg, var(--brand-terracotta), var(--brand-brown));
+    --bg: oklch(0.975 0.007 75);
+    --fg: oklch(0.20 0.03 50);
+    --card: oklch(0.99 0.004 75);
+    --primary: var(--brand-terracotta);
+    --secondary: oklch(0.94 0.015 70);
+    --muted: oklch(0.94 0.015 70);
+    --muted-fg: oklch(0.48 0.03 55);
+    --accent: oklch(0.92 0.025 55);
+    --border: oklch(0.88 0.02 60);
+    --surface-paper: oklch(0.97 0.008 75);
+    --surface-warm: oklch(0.93 0.018 70);
+    --surface-inlay: oklch(0.91 0.025 65);
+    --amber: oklch(0.55 0.16 75);
+    --teal: oklch(0.50 0.14 175);
+    --lime: oklch(0.72 0.17 140);
+    --destructive: oklch(0.55 0.22 25);
+    --info: oklch(0.62 0.13 240);
+    --radius-sm: 8px; --radius: 12px; --radius-lg: 16px;
+    --tutor-w: 420px;
+    --font-sans: system-ui, -apple-system, "Microsoft YaHei", "Segoe UI", sans-serif;
+    --font-brand: "Playfair Display", "Noto Serif SC", Georgia, serif;
+    --shadow-card: 0 1px 2px oklch(0.4 0.02 50 / 0.06);
+    --shadow-float: 0 8px 28px oklch(0.35 0.04 50 / 0.12);
+    --shadow-glow: 0 0 10px -3px var(--primary);
+  }
+  html.dark{
+    --bg: oklch(0.16 0.015 50);
+    --fg: oklch(0.94 0.01 65);
+    --card: oklch(0.20 0.015 50);
+    --secondary: oklch(0.24 0.02 50);
+    --muted: oklch(0.24 0.015 50);
+    --muted-fg: oklch(0.65 0.02 55);
+    --accent: oklch(0.26 0.03 50);
+    --border: oklch(1 0 0 / 10%);
+    --surface-paper: oklch(0.19 0.012 50);
+    --surface-warm: oklch(0.22 0.02 50);
+    --surface-inlay: oklch(0.24 0.03 50);
+    --primary: oklch(0.70 0.16 45);
+    --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3);
+    --shadow-float: 0 8px 28px oklch(0 0 0 / 0.4);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--font-sans);background:var(--bg);color:var(--fg);min-height:100vh;line-height:1.55;-webkit-font-smoothing:antialiased}
+
+  /* —— 评审工具条 —— */
+  .review-bar{position:sticky;top:0;z-index:100;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:oklch(0.22 0.02 50 / 0.94);color:oklch(0.95 0.01 70);backdrop-filter:blur(10px);font-size:12px}
+  .review-bar strong{font-weight:600;margin-right:6px;letter-spacing:.02em}
+  .review-bar button,.review-bar .grp{border:1px solid oklch(1 0 0 / 16%);background:oklch(1 0 0 / 7%);color:inherit;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;min-height:32px}
+  .review-bar button:hover,.review-bar button.active{background:oklch(0.55 0.18 40 / .35);border-color:oklch(0.70 0.14 40)}
+  .review-bar .hint{opacity:.6;margin-left:auto}
+  .review-bar .sep{width:1px;height:18px;background:oklch(1 0 0 / 14%);margin:0 2px}
+
+  /* —— 舞台 —— */
+  .stage-wrap{max-width:1320px;margin:20px auto 48px;padding:0 16px}
+  .stage-label{font-size:11px;color:var(--muted-fg);margin-bottom:8px;display:flex;justify-content:space-between}
+  .stage{display:flex;height:min(760px,calc(100vh - 130px));border-radius:var(--radius-lg);overflow:hidden;box-shadow:var(--shadow-float);border:1px solid var(--border);background:var(--bg)}
+  .stage.mobile{max-width:390px;margin-left:auto;margin-right:auto;height:760px}
+  .stage.mobile .main-pane{display:none}
+  .stage.mobile .tutor-pane{width:100%;border-left:none}
+  .stage.overlay-mode{position:relative}
+  .stage.overlay-mode .main-pane{filter:brightness(.93)}
+  .stage.overlay-mode .tutor-pane{position:absolute;right:0;top:0;bottom:0;box-shadow:-10px 0 36px oklch(0.3 0.04 50 / .14)}
+
+  /* 主学习区 */
+  .main-pane{flex:1;min-width:0;background:var(--surface-paper);display:flex;flex-direction:column;border-right:1px solid var(--border)}
+  .main-top{height:52px;display:flex;align-items:center;gap:14px;padding:0 18px;border-bottom:1px solid var(--border);background:var(--card)}
+  .doc-name{font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px}
+  .doc-name .file-dot{width:8px;height:8px;border-radius:50%;background:var(--destructive)}
+  .steps{display:flex;gap:5px;flex-wrap:wrap;margin-left:auto}
+  .steps span{font-size:11px;padding:4px 9px;border-radius:999px;color:var(--muted-fg);background:var(--muted)}
+  .steps span.on{background:oklch(0.55 0.18 40 / .12);color:var(--primary);font-weight:600}
+  .steps span.done{color:var(--lime)}
+  .main-body{flex:1;padding:30px 40px;overflow:auto}
+  .main-body h1{font-family:var(--font-brand);font-size:23px;font-weight:600;letter-spacing:-.01em;margin-bottom:14px;line-height:1.3}
+  .main-body p{font-size:14px;color:oklch(0.32 0.03 50);max-width:54ch;margin-bottom:10px}
+  html.dark .main-body p{color:oklch(0.82 0.01 65)}
+  .main-body .hl{background:oklch(0.55 0.18 40 / .14);border-radius:4px;padding:0 4px}
+  .ask-inline{margin-top:18px;display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--primary);border:1px solid oklch(0.55 0.18 40 / .35);background:oklch(0.55 0.18 40 / .06);padding:9px 13px;border-radius:var(--radius-sm);cursor:pointer;min-height:44px;transition:.2s}
+  .ask-inline:hover{background:oklch(0.55 0.18 40 / .13)}
+
+  /* 导师面板 */
+  .tutor-pane{width:var(--tutor-w);flex-shrink:0;display:flex;flex-direction:column;background:var(--card)}
+  .tutor-top{padding:13px 16px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:11px}
+  .mark{width:30px;height:30px;border-radius:var(--radius-sm);background:var(--brand-gradient);flex-shrink:0;display:grid;place-items:center;color:#fff;font-family:var(--font-brand);font-size:15px;font-weight:700;box-shadow:0 2px 6px oklch(0.45 0.12 45 / .3)}
+  .tutor-top h2{font-size:14px;font-weight:600;line-height:1.3}
+  .tutor-top .sub{font-size:11px;color:var(--muted-fg);margin-top:2px}
+  .tutor-top .actions{margin-left:auto;display:flex;gap:1px}
+  .icon-btn{width:36px;height:36px;border:none;background:transparent;border-radius:var(--radius-sm);cursor:pointer;color:var(--muted-fg);font-size:15px;transition:.15s}
+  .icon-btn:hover{background:var(--muted);color:var(--fg)}
+  .icon-btn.on{color:var(--primary);background:oklch(0.55 0.18 40 / .1)}
+
+  .tutor-scroll{flex:1;overflow-y:auto;padding:18px 16px 10px}
+
+  /* 空状态 */
+  .empty{display:flex;flex-direction:column;gap:14px;padding-top:10px}
+  .empty h3{font-family:var(--font-brand);font-size:21px;font-weight:600;letter-spacing:-.01em;text-align:center;margin:10px 0 2px;line-height:1.3}
+  .context-card{background:var(--surface-warm);border:1px solid var(--border);border-radius:var(--radius);padding:13px 15px;font-size:12px}
+  .context-card .row{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted-fg);margin-bottom:6px}
+  .context-card .row b{color:var(--fg);font-variant-numeric:tabular-nums;font-weight:600}
+  .context-card .row .pill{display:inline-flex;align-items:center;gap:5px}
+  .context-card .row .pill i{width:7px;height:7px;border-radius:50%;background:var(--amber);font-style:normal}
+  .context-card .suggest{font-size:12px;color:var(--fg);display:flex;align-items:center;gap:6px}
+  .context-card .suggest::before{content:"";width:3px;height:13px;background:var(--primary);border-radius:2px}
+  .section-label{font-size:11px;color:var(--muted-fg);margin-top:6px;letter-spacing:.02em}
+  .prompt-btn{width:100%;text-align:left;border:1px solid var(--border);background:var(--bg);border-radius:var(--radius);padding:12px 14px;font-size:13px;cursor:pointer;min-height:44px;color:var(--fg);transition:.18s;display:flex;align-items:center;gap:9px}
+  .prompt-btn::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--border);flex-shrink:0;transition:.18s}
+  .prompt-btn:hover{border-color:oklch(0.55 0.18 40 / .45);background:oklch(0.55 0.18 40 / .05)}
+  .prompt-btn:hover::before{background:var(--primary)}
+  .continue-link{font-size:12px;color:var(--muted-fg);padding:6px 2px;cursor:pointer;display:flex;align-items:center;gap:6px}
+  .continue-link:hover{color:var(--primary)}
+  .continue-link::before{content:"↻";font-size:14px}
+
+  /* 消息 */
+  .msg-user{display:flex;justify-content:flex-end;margin:14px 0}
+  .msg-user .bubble{max-width:85%;background:oklch(0.55 0.18 40 / .12);border-radius:16px 16px 4px 16px;padding:10px 14px;font-size:13.5px}
+  .msg-ai{display:flex;gap:11px;margin:16px 0 8px}
+  .msg-ai .mark{width:24px;height:24px;font-size:11px;margin-top:1px}
+  .msg-ai .body{flex:1;min-width:0;font-size:13.5px}
+  .msg-ai .lead{font-weight:600;margin-bottom:9px;line-height:1.55}
+  .msg-ai .lead .cite{color:var(--primary);font-weight:600;font-size:11px;vertical-align:super;cursor:pointer;text-decoration:none;margin-left:2px}
+  .msg-ai .lead .cite:hover{text-decoration:underline}
+  .msg-ai h4{font-size:11.5px;color:var(--muted-fg);font-weight:600;margin:11px 0 4px;text-transform:uppercase;letter-spacing:.04em}
+  .msg-ai p{margin-bottom:6px;color:oklch(0.28 0.03 50)}
+  html.dark .msg-ai p{color:oklch(0.84 0.01 65)}
+  .msg-ai ul{padding-left:18px;margin:4px 0 8px;color:oklch(0.28 0.03 50)}
+  html.dark .msg-ai ul{color:oklch(0.84 0.01 65)}
+  .msg-ai li{margin-bottom:3px}
+  .check-q{background:var(--surface-inlay);border-radius:var(--radius-sm);padding:9px 12px;font-size:12.5px;color:var(--fg);border-left:2px solid var(--amber)}
+
+  /* Activity 轨迹 */
+  .activity{display:flex;flex-direction:column;gap:5px;margin-bottom:11px}
+  .act-item{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted-fg);background:var(--muted);border-radius:999px;padding:4px 11px;width:fit-content}
+  .act-item .dot{width:6px;height:6px;border-radius:50%;background:var(--lime)}
+  .act-item.running .dot{background:var(--info);animation:pulse 1s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .act-item .time{margin-left:auto;opacity:.7;font-variant-numeric:tabular-nums}
+
+  /* 来源 */
+  .sources{margin-top:11px;border:1px solid var(--border);border-radius:10px;overflow:hidden;font-size:11px}
+  .sources summary{padding:8px 11px;cursor:pointer;color:var(--muted-fg);list-style:none;display:flex;align-items:center;gap:6px;user-select:none}
+  .sources summary::-webkit-details-marker{display:none}
+  .sources summary::before{content:"▾";font-size:9px;transition:.2s}
+  .sources[open] summary::before{transform:rotate(180deg)}
+  .source-item{padding:9px 11px;border-top:1px solid var(--border);background:var(--bg);line-height:1.5}
+  .source-item .tag{font-weight:600;margin-right:6px;font-size:10px;padding:1px 6px;border-radius:999px}
+  .source-item .tag.hi{background:oklch(0.72 0.17 140 / .18);color:var(--lime)}
+  .source-item .tag.mid{background:oklch(0.55 0.16 75 / .18);color:var(--amber)}
+  html.dark .source-item .tag.hi{color:var(--lime)}
+  html.dark .source-item .tag.mid{color:var(--amber)}
+
+  /* Follow-ups */
+  .followups{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}
+  .chip{border:1px solid var(--border);background:var(--card);border-radius:999px;padding:8px 13px;font-size:12px;cursor:pointer;min-height:36px;color:var(--fg);transition:.18s}
+  .chip:hover{border-color:oklch(0.55 0.18 40 / .5);color:var(--primary);background:oklch(0.55 0.18 40 / .05)}
+
+  /* Action card */
+  .action-card{margin-top:13px;border:1px solid var(--border);border-radius:var(--radius);border-left:3px solid var(--primary);padding:12px 14px;display:flex;align-items:center;gap:12px;background:var(--card);box-shadow:var(--shadow-card)}
+  .action-card p{flex:1;font-size:13px;font-weight:500;color:var(--fg)}
+  .action-card button{border:none;background:var(--primary);color:#fff;border-radius:var(--radius-sm);padding:8px 15px;font-size:12px;font-weight:600;cursor:pointer;min-height:36px;white-space:nowrap}
+  .action-card button:hover{filter:brightness(1.06)}
+
+  /* 拒答 */
+  .reject .lead{color:var(--fg)!important}
+  .reject p{color:var(--muted-fg)!important}
+  .reject .ops{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
+  .reject .ops button{border:1px solid var(--border);background:var(--bg);border-radius:var(--radius-sm);padding:8px 12px;font-size:12px;cursor:pointer;min-height:40px;color:var(--fg)}
+  .reject .ops button:hover{border-color:oklch(0.55 0.18 40 / .4);color:var(--primary)}
+
+  /* Composer */
+  .composer{border-top:1px solid var(--border);padding:11px 13px 13px;background:oklch(0.985 0.005 75)}
+  html.dark .composer{background:oklch(0.185 0.012 50)}
+  .ctx-bar{display:none;align-items:center;gap:8px;font-size:11px;background:oklch(0.55 0.18 40 / .08);border:1px solid oklch(0.55 0.18 40 / .2);border-radius:var(--radius-sm);padding:6px 10px;margin-bottom:8px;color:oklch(0.35 0.06 40)}
+  html.dark .ctx-bar{color:oklch(0.80 0.08 45)}
+  .ctx-bar.show{display:flex}
+  .ctx-bar button{margin-left:auto;border:none;background:transparent;cursor:pointer;color:var(--muted-fg);font-size:14px}
+  .composer-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+  .c-chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--card);border-radius:999px;padding:5px 11px;font-size:11px;cursor:pointer;min-height:32px;color:var(--fg);position:relative}
+  .c-chip:hover{border-color:oklch(0.55 0.18 40 / .4)}
+  .c-chip .caret{opacity:.5;font-size:9px}
+  .c-chip .mode-dot{width:6px;height:6px;border-radius:50%;background:var(--primary)}
+  .input-row{display:flex;gap:8px;align-items:flex-end}
+  .input-row textarea{flex:1;resize:none;border:1px solid oklch(0.55 0.02 60 / .25);background:var(--muted);border-radius:14px;padding:11px 14px;font-size:13.5px;font-family:inherit;min-height:46px;max-height:120px;outline:none;color:var(--fg);transition:.18s}
+  .input-row textarea:focus{border-color:oklch(0.55 0.18 40 / .4);background:var(--card);box-shadow:0 0 0 3px oklch(0.55 0.18 40 / .1)}
+  .send{width:44px;height:44px;border:none;border-radius:var(--radius);background:var(--primary);color:#fff;cursor:pointer;font-size:16px;flex-shrink:0;transition:.15s}
+  .send:hover{filter:brightness(1.06)}
+  .send:disabled{opacity:.4;cursor:not-allowed}
+  .send.stop{background:var(--destructive)}
+
+  /* 下拉菜单 */
+  .menu{display:none;position:absolute;bottom:calc(100% + 6px);left:0;min-width:190px;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-float);padding:4px;z-index:20}
+  .menu.open{display:block}
+  .menu button{display:block;width:100%;text-align:left;border:none;background:transparent;padding:8px 10px;border-radius:6px;font-size:12px;cursor:pointer;color:var(--fg)}
+  .menu button:hover{background:var(--muted)}
+  .menu button .d{display:block;font-size:10px;color:var(--muted-fg);margin-top:1px}
+  .menu button.soon{opacity:.45;cursor:default}
+  .chip-wrap{position:relative}
+
+  .toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);background:oklch(0.25 0.02 50);color:#fff;font-size:13px;padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s ease-out;z-index:200}
+  html.dark .toast{background:oklch(0.30 0.02 50)}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .hidden{display:none!important}
+
+  @media(max-width:920px){.stage:not(.mobile){flex-direction:column;height:auto;min-height:80vh}.stage:not(.mobile) .main-pane{min-height:200px}.stage:not(.mobile) .tutor-pane{width:100%;min-height:500px}}
+</style>
+</head>
+<body>
+  <div class="review-bar">
+    <strong>Merge 导师 · 对话界面重设计</strong>
+    <button type="button" data-view="empty" class="active">① 空状态</button>
+    <button type="button" data-view="chat">② 对话中</button>
+    <button type="button" data-view="streaming">③ 生成中</button>
+    <button type="button" data-view="reject">④ 拒答</button>
+    <span class="sep"></span>
+    <button type="button" data-layout="docked" class="active">钉住分栏</button>
+    <button type="button" data-layout="overlay">浮层</button>
+    <button type="button" data-layout="mobile">移动全屏</button>
+    <span class="sep"></span>
+    <button type="button" id="themeBtn">🌙 暗黑</button>
+    <span class="hint">对齐 DESIGN.md · 赤陶 / 米白 / 衬线标题</span>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="stage-label">
+      <span id="stageCaption">桌面 · 钉住 420px · 空状态</span>
+      <span>温润学术风 · 纸感面板 · 克制动效</span>
+    </div>
+
+    <div class="stage" id="stage">
+      <!-- 假学习主区 -->
+      <div class="main-pane" id="mainPane">
+        <div class="main-top">
+          <span class="doc-name"><span class="file-dot"></span>概率论讲义.pdf</span>
+          <div class="steps">
+            <span>大纲</span><span class="done">笔记</span><span>导图</span><span>闪卡</span><span class="on">测验</span>
+          </div>
+        </div>
+        <div class="main-body">
+          <h1>贝叶斯定理：从条件概率到后验</h1>
+          <p>条件概率描述的是：在事件 A 已经发生的前提下，事件 B 发生的可能性，记作 P(B|A)。</p>
+          <p>贝叶斯定理则提供了一条<strong class="hl">用新证据更新信念</strong>的路径——把先验 P(A) 与似然 P(B|A) 结合起来，得到后验 P(A|B)。</p>
+          <p style="color:var(--muted-fg);font-size:12px">↑ 模拟用户正在阅读的笔记（选中高亮句）</p>
+          <button type="button" class="ask-inline" id="askFromNote">✦ 问导师：这段和条件概率有什么区别？</button>
+        </div>
+      </div>
+
+      <!-- 导师 -->
+      <aside class="tutor-pane" id="tutorPane" aria-label="Merge 导师">
+        <header class="tutor-top">
+          <div class="mark">M</div>
+          <div>
+            <h2>Merge 导师</h2>
+            <p class="sub" id="topSub">精讲 · 概率论讲义 · §3 条件概率</p>
+          </div>
+          <div class="actions">
+            <button type="button" class="icon-btn on" title="钉在右侧" id="pinBtn">📌</button>
+            <button type="button" class="icon-btn" title="会话" id="sessBtn">☰</button>
+            <button type="button" class="icon-btn" title="关闭">✕</button>
+          </div>
+        </header>
+
+        <div class="tutor-scroll" id="scroll">
+          <!-- 空状态 -->
+          <div class="empty" id="viewEmpty">
+            <h3>今天从哪里讲起？</h3>
+            <div class="context-card">
+              <div class="row">
+                <span class="pill"><i></i>到期闪卡 <b>12</b></span>
+                <span class="pill"><i style="background:var(--destructive)"></i>薄弱 <b>全概率 48%</b></span>
+              </div>
+              <div class="suggest">建议聚焦：§3 条件概率与贝叶斯</div>
+            </div>
+            <div class="section-label">推荐开场</div>
+            <button type="button" class="prompt-btn" data-q="用大白话讲清本章最难的 1 个点">用大白话讲清本章最难的 1 个点</button>
+            <button type="button" class="prompt-btn" data-q="条件概率和贝叶斯到底差在哪？">条件概率和贝叶斯到底差在哪？</button>
+            <button type="button" class="prompt-btn" data-q="根据我的薄弱点，先讲最该补的">根据我的薄弱点，先讲最该补的</button>
+            <button type="button" class="prompt-btn" data-q="我只有 20 分钟，怎么安排最值？">我只有 20 分钟，怎么安排最值？</button>
+            <div class="continue-link">继续上次 ·「贝叶斯的直觉理解…」</div>
+          </div>
+
+          <!-- 对话中 -->
+          <div class="hidden" id="viewChat">
+            <div class="msg-user"><div class="bubble">条件概率和贝叶斯到底差在哪？</div></div>
+            <div class="msg-ai">
+              <div class="mark">M</div>
+              <div class="body">
+                <div class="activity">
+                  <div class="act-item"><span class="dot"></span>改写查询 · 命中 4 段<span class="time">0.2s</span></div>
+                  <div class="act-item"><span class="dot"></span>检索《概率论》§3 · 最高相关 0.86<span class="time">0.3s</span></div>
+                </div>
+                <p class="lead">一句话：条件概率是「已知 A 时 B 的概率」；贝叶斯是用结果反推原因的更新规则。<a class="cite" href="#c1">[1]</a></p>
+                <h4>直觉</h4>
+                <p>把「地湿了」当成证据：条件概率问「下雨时地会湿吗」；贝叶斯问「地湿了，有多大可能是下雨造成的」。</p>
+                <h4>严谨一点</h4>
+                <p>贝叶斯公式把先验、似然与证据结合，得到后验。关键：P(B|A) 大，并不必然推出 P(A|B) 大——还取决于先验与其他解释。<a class="cite" href="#c2">[2]</a></p>
+                <h4>易混点</h4>
+                <ul>
+                  <li>方向反了：把 P(B|A) 当成 P(A|B)</li>
+                  <li>忽略基础比率（先验）</li>
+                </ul>
+                <h4>微型检查</h4>
+                <div class="check-q">若 P(B|A) 很大，P(A|B) 一定大吗？先别看答案，想 10 秒。</div>
+
+                <details class="sources" open>
+                  <summary>依据 · 2 个来源</summary>
+                  <div class="source-item" id="c1"><span class="tag hi">高度相关</span>条件概率 P(B|A) 表示在 A 发生的条件下 B 发生的概率……</div>
+                  <div class="source-item" id="c2"><span class="tag mid">相关</span>贝叶斯定理给出由先验到后验的更新规则……</div>
+                </details>
+
+                <div class="followups">
+                  <button type="button" class="chip">能举个生活例子吗？</button>
+                  <button type="button" class="chip">和全概率公式怎么配合？</button>
+                </div>
+
+                <div class="action-card">
+                  <p>针对此考点去练习</p>
+                  <button type="button" id="goQuiz">开始</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 生成中 -->
+          <div class="hidden" id="viewStreaming">
+            <div class="msg-user"><div class="bubble">用大白话讲清本章最难的 1 个点</div></div>
+            <div class="msg-ai">
+              <div class="mark">M</div>
+              <div class="body">
+                <div class="activity">
+                  <div class="act-item running"><span class="dot"></span>正在检索材料… 已命中 3 段</div>
+                </div>
+                <p style="color:var(--muted-fg)">正在组织讲解<span style="animation:pulse 1s infinite">▍</span></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 拒答 -->
+          <div class="hidden" id="viewReject">
+            <div class="msg-user"><div class="bubble">2024 年中央经济工作会议的要点是什么？</div></div>
+            <div class="msg-ai reject">
+              <div class="mark">M</div>
+              <div class="body">
+                <div class="activity"><div class="act-item"><span class="dot" style="background:var(--destructive)"></span>检索材料 · 0 段可靠命中</div></div>
+                <p class="lead">在这份材料里，我没有找到能支撑该问题的可靠依据，所以不能硬答。</p>
+                <p>你可以：换个更贴近章节标题的问法；把范围扩到全书；或确认讲义是否包含该部分。</p>
+                <div class="ops">
+                  <button type="button">扩大到全书重问</button>
+                  <button type="button">查看大纲</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer">
+          <div class="ctx-bar" id="ctxBar">
+            <span>引用自笔记 · 贝叶斯定理小节</span>
+            <button type="button" id="clearCtx" aria-label="移除引用">×</button>
+          </div>
+          <div class="composer-chips">
+            <div class="chip-wrap">
+              <button type="button" class="c-chip" id="modeChip"><span class="mode-dot"></span>精讲 <span class="caret">▾</span></button>
+              <div class="menu" id="modeMenu">
+                <button type="button" data-mode="精讲"><b>精讲</b><span class="d">讲清概念与原理</span></button>
+                <button type="button" data-mode="启发"><b>启发</b><span class="d">先问你，再展开</span></button>
+                <button type="button" data-mode="应试"><b>应试</b><span class="d">考点 · 踩点 · 陷阱</span></button>
+                <button type="button" class="soon"><b>陪练</b><span class="d">即将推出</span></button>
+                <button type="button" class="soon"><b>规划</b><span class="d">即将推出</span></button>
+              </div>
+            </div>
+            <div class="chip-wrap">
+              <button type="button" class="c-chip" id="secChip">§3 条件概率 <span class="caret">▾</span></button>
+              <div class="menu" id="secMenu">
+                <button type="button" data-sec="全书">全书</button>
+                <button type="button" data-sec="§2 全概率">§2 全概率</button>
+                <button type="button" data-sec="§3 条件概率">§3 条件概率</button>
+                <button type="button" data-sec="§4 贝叶斯应用">§4 贝叶斯应用</button>
+              </div>
+            </div>
+          </div>
+          <div class="input-row">
+            <textarea id="input" rows="1" placeholder="想让我讲清哪个概念？"></textarea>
+            <button type="button" class="send" id="sendBtn" title="发送">↑</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+  const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+  const stage=$("#stage");
+  const views={empty:$("#viewEmpty"),chat:$("#viewChat"),streaming:$("#viewStreaming"),reject:$("#viewReject")};
+  const ph={精讲:"想让我讲清哪个概念？",启发:"先说说你现在的理解…",应试:"问考点、题型或答题框架"};
+  let mode="精讲", section="§3 条件概率", layout="docked", view="empty";
+
+  function toast(msg){const el=$("#toast");el.textContent=msg;el.classList.add("show");clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove("show"),2200)}
+  function updateTopSub(){$("#topSub").textContent=`${mode} · 概率论讲义 · ${section==="全书"?"全书":section}`;$("#input").placeholder=ph[mode]||ph["精讲"]}
+  function setView(name){view=name;Object.entries(views).forEach(([k,el])=>el.classList.toggle("hidden",k!==name));$$(".review-bar [data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===name));updateCaption();$("#scroll").scrollTop=0}
+  function setLayout(name){layout=name;stage.classList.remove("mobile","overlay-mode");if(name==="mobile")stage.classList.add("mobile");if(name==="overlay")stage.classList.add("overlay-mode");$("#pinBtn").classList.toggle("on",name==="docked");$$(".review-bar [data-layout]").forEach(b=>b.classList.toggle("active",b.dataset.layout===name));updateCaption()}
+  function updateCaption(){const L={docked:"钉住分栏 420px",overlay:"浮层 Overlay",mobile:"移动全屏"},V={empty:"空状态",chat:"对话中",streaming:"生成中",reject:"拒答"};$("#stageCaption").textContent=`${L[layout]} · ${V[view]} · 模式 ${mode}`}
+
+  $$(".review-bar [data-view]").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
+  $$(".review-bar [data-layout]").forEach(b=>b.addEventListener("click",()=>setLayout(b.dataset.layout)));
+
+  $("#themeBtn").addEventListener("click",()=>{
+    document.documentElement.classList.toggle("dark");
+    $("#themeBtn").textContent=document.documentElement.classList.contains("dark")?"☀️ 浅色":"🌙 暗黑";
+  });
+
+  $$(".prompt-btn").forEach(b=>b.addEventListener("click",()=>{setView("chat");toast("原型：发送「"+b.dataset.q+"」")}));
+  $("#askFromNote").addEventListener("click",()=>{$("#ctxBar").classList.add("show");setView("chat");toast("从笔记注入上下文引用条")});
+  $("#clearCtx").addEventListener("click",()=>$("#ctxBar").classList.remove("show"));
+  $("#goQuiz").addEventListener("click",()=>toast("Phase 1：跳转测验步骤（带 §3 提示）"));
+
+  function bindMenu(chipId,menuId,onPick){
+    const chip=$(chipId),menu=$(menuId);
+    chip.addEventListener("click",e=>{e.stopPropagation();const open=menu.classList.contains("open");$$(".menu").forEach(m=>m.classList.remove("open"));if(!open)menu.classList.add("open")});
+    menu.querySelectorAll("button:not(.soon)").forEach(btn=>btn.addEventListener("click",e=>{e.stopPropagation();onPick(btn);menu.classList.remove("open")}));
+  }
+  bindMenu("#modeChip","#modeMenu",btn=>{mode=btn.dataset.mode;$("#modeChip").innerHTML=`<span class="mode-dot"></span>${mode} <span class="caret">▾</span>`;updateTopSub();toast("已切换到"+mode+" · 回答会调整结构")});
+  bindMenu("#secChip","#secMenu",btn=>{section=btn.dataset.sec;$("#secChip").innerHTML=section+' <span class="caret">▾</span>';updateTopSub()});
+  document.addEventListener("click",()=>$$(".menu").forEach(m=>m.classList.remove("open")));
+
+  $("#sendBtn").addEventListener("click",()=>{
+    const v=$("#input").value.trim();
+    if(!v)return;
+    setView("streaming");toast("原型模拟生成中…");
+    setTimeout(()=>setView("chat"),1500);
+    $("#input").value="";
+  });
+  $$(".chip").forEach(c=>c.addEventListener("click",()=>{toast("续问："+c.textContent);setView("streaming");setTimeout(()=>setView("chat"),1200)}));
+
+  updateTopSub();setView("empty");setLayout("docked");
+</script>
+</body>
+</html>

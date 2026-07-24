@@ -25,10 +25,14 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
     if (!submitted || type !== "quiz") return null;
     let correct = 0;
     for (const item of items) {
-      const opts = item.options || [];
-      const answer = opts[0]; // first option = correct answer
       const userAnswer = answers[item.id]?.trim();
-      if (userAnswer && answer && userAnswer === answer.trim()) correct++;
+      if (isMulti(item.quizType)) {
+        if (isMultiCorrect(item, userAnswer)) correct++;
+      } else {
+        const opts = item.options || [];
+        const answer = opts[0];
+        if (userAnswer && answer && userAnswer === answer.trim()) correct++;
+      }
     }
     return { correct, total: items.length };
   }, [submitted, answers, items, type]);
@@ -58,11 +62,31 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
   };
 
   const isFillIn = (quizType?: string) => {
-    return quizType === "FILL_IN" || quizType === "SHORT_ANSWER" || quizType === "TRUE_FALSE";
+    return quizType === "FILL_IN" || quizType === "SHORT_ANSWER" || quizType === "FILL_BLANK";
+  };
+  const isJudge = (quizType?: string) => quizType === "JUDGE";
+  const isMulti = (quizType?: string) => quizType === "MULTI";
+  const hasOptions = (opts?: string[]) => opts && opts.length >= 2;
+
+  // Multi-select toggle
+  const handleMultiToggle = (quizId: number, option: string) => {
+    if (submitted) return;
+    setAnswers((prev) => {
+      const current = prev[quizId] || "";
+      const selected = current ? current.split(",") : [];
+      const idx = selected.indexOf(option);
+      if (idx >= 0) selected.splice(idx, 1);
+      else selected.push(option);
+      return { ...prev, [quizId]: selected.join(",") };
+    });
   };
 
-  // Determine if this is a multiple-choice question
-  const hasOptions = (opts?: string[]) => opts && opts.length >= 2;
+  const isMultiCorrect = (quiz: any, userAnswer?: string) => {
+    const correct = (quiz.options?.[0] || "").split(",").map((s: string) => s.trim()).sort();
+    const user = (userAnswer || "").split(",").map((s: string) => s.trim()).filter(Boolean).sort();
+    if (correct.length !== user.length) return false;
+    return correct.every((c: string) => user.includes(c));
+  };
 
   if (type === "flashcard") {
     return (
@@ -183,6 +207,70 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
                       )}
                     </div>
                   )}
+                </div>
+              ) : isJudge(quizType) ? (
+                /* Judge: true/false toggle */
+                <div className="flex gap-2">
+                  {["正确", "错误"].map((label) => {
+                    const isSelected = selected === label;
+                    const isCorrect = label === correctAnswer;
+                    const showResult = submitted;
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => handleSelect(quiz.id, label)}
+                        disabled={submitted}
+                        className={cn(
+                          "flex-1 py-2 rounded-md text-xs font-medium transition-colors",
+                          !submitted && "border border-border hover:border-primary/30 hover:bg-muted/20",
+                          isSelected && !showResult && "bg-primary/10 text-primary border-primary/30 ring-1 ring-primary/20",
+                          showResult && isCorrect && "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/30 dark:text-emerald-400",
+                          showResult && isSelected && !isCorrect && "bg-red-50 text-red-700 border-red-300 dark:bg-red-950/30 dark:text-red-400",
+                        )}
+                      >
+                        {showResult && isCorrect && <CheckCircle2 className="inline h-3 w-3 mr-1 text-emerald-500" />}
+                        {showResult && isSelected && !isCorrect && <XCircle className="inline h-3 w-3 mr-1 text-red-500" />}
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : isMulti(quizType) ? (
+                /* Multi-select: checkboxes */
+                <div className="space-y-0.5">
+                  {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                  {(options as any[]).map((opt: string, oi: number) => {
+                    const correctAnswers = (correctAnswer || "").split(",").map((s: string) => s.trim());
+                    const selectedAnswers = (selected || "").split(",").map((s: string) => s.trim()).filter(Boolean);
+                    const isSelected = selectedAnswers.includes(opt);
+                    const isCorrect = correctAnswers.includes(opt);
+                    const showResult = submitted;
+                    return (
+                      <button
+                        key={oi}
+                        type="button"
+                        onClick={() => handleMultiToggle(quiz.id, opt)}
+                        disabled={submitted}
+                        className={cn(
+                          "w-full text-left px-2.5 py-1.5 rounded-md text-xs transition-colors",
+                          !submitted && "hover:bg-muted/50",
+                          isSelected && !showResult && "bg-primary/10 text-primary ring-1 ring-primary/20",
+                          showResult && isCorrect && "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400",
+                          showResult && isSelected && !isCorrect && "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400",
+                        )}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          {isSelected && !showResult && <span className="h-3.5 w-3.5 rounded border-2 border-primary flex items-center justify-center text-[9px]">✓</span>}
+                          {!isSelected && !showResult && <span className="h-3.5 w-3.5 rounded border-2 border-muted-foreground/30" />}
+                          {showResult && isCorrect && <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />}
+                          {showResult && isSelected && !isCorrect && <XCircle className="h-3 w-3 text-red-500 shrink-0" />}
+                          <span className="text-muted-foreground/40 w-5 text-center">{String.fromCharCode(65 + oi)}</span>
+                          {opt}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : hasOptions(options) ? (
                 /* Multiple Choice: clickable options */

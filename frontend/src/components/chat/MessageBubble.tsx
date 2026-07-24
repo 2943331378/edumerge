@@ -4,7 +4,6 @@ import { useState, useCallback, useRef, memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import rehypeSanitize from "rehype-sanitize";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
 import { cn } from "@/lib/utils";
@@ -12,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { createFlowNote, markChatHelpful } from "@/lib/api";
-import { User, Bot, ChevronDown, ChevronUp, FileText, Copy, Check, RefreshCw, AlertCircle, ThumbsUp, ThumbsDown, BookmarkPlus, Loader2, CheckCircle2 } from "lucide-react";
+import { ChevronDown, ChevronUp, FileText, Copy, Check, RefreshCw, AlertCircle, ThumbsUp, ThumbsDown, BookmarkPlus, Loader2, CheckCircle2 } from "lucide-react";
 import { FollowUpChips } from "./FollowUpChips";
 import { ToolActivityList } from "./ToolActivityList";
 import { ConfirmActionCard } from "./ConfirmActionCard";
@@ -20,6 +19,7 @@ import { ActionCard } from "./ActionCard";
 import { ClarifyPart } from "./ClarifyPart";
 import { DrillPart } from "./DrillPart";
 import { renderWithCitations } from "./citation-utils";
+import { MermaidDiagram } from "@/components/MermaidDiagram";
 
 export interface SourceRef {
   index: number;
@@ -49,6 +49,21 @@ export interface MessageData {
   path?: string;
   latencyMs?: number;
   toolSteps?: Array<{ toolName: string; title: string; status: "running" | "done"; detail?: string }>;
+}
+
+/** 从 React children 递归提取纯文本（用于 mermaid 代码块取源码） */
+function extractText(node: unknown): string {
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(extractText).join("");
+  if (node && typeof node === "object" && "props" in node) return extractText((node as { props: { children?: unknown } }).props.children);
+  return "";
+}
+
+/** 将 \( \) \[ \] 转为 remarkMath 支持的 $ $$ */
+function preprocessLatex(text: string): string {
+  let result = text.replace(/\\\[([\s\S]*?)\\\]/g, (_, p1) => `$$\n${p1}\n$$`);
+  result = result.replace(/\\\((.+?)\\\)/g, (_, p1) => `$${p1}$`);
+  return result;
 }
 
 /** 代码块组件 — rehype-highlight 语法高亮 + 复制按钮 */
@@ -182,20 +197,43 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
     setSaving(false);
   };
 
+  if (isUser) {
+    return (
+      <div className="flex justify-end px-6 py-3">
+        <div className="max-w-[85%] bg-primary/10 rounded-2xl rounded-br-md px-4 py-2.5">
+          <div className="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed break-words">
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm, remarkMath]}
+              rehypePlugins={[rehypeHighlight, rehypeKatex]}
+              components={{
+                pre: ({ children }) => {
+                  const child = children as { props?: { className?: string; children?: unknown } } | undefined;
+                  const lang = child?.props?.className?.replace(/^(language-|lang-)/, "") || undefined;
+                  if (lang === "mermaid") return <MermaidDiagram code={extractText(child?.props?.children)} />;
+                  return <CodeBlock language={lang}>{children}</CodeBlock>;
+                },
+                code: ({ children, className, ...props }) => {
+                  if (className?.includes("language-") || className?.includes("hljs")) return <code className={className} {...props}>{children}</code>;
+                  return <code className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[13px] font-mono" {...props}>{children}</code>;
+                },
+                p: ({ children }) => <p className="my-1 leading-relaxed">{children}</p>,
+                ul: ({ children }) => <ul className="list-disc pl-5 my-1 space-y-0.5">{children}</ul>,
+                ol: ({ children }) => <ol className="list-decimal pl-5 my-1 space-y-0.5">{children}</ol>,
+              }}
+            >
+              {preprocessLatex(message.content)}
+            </ReactMarkdown>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={cn("flex gap-3 px-6 py-4", !isUser && "bg-muted/20")}>
+    <div className="flex gap-3 px-6 py-4 bg-muted/20">
       {/* Avatar */}
-      <div
-        className={cn(
-          "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
-          isUser
-            ? "bg-primary/10 text-primary"
-            : isError
-              ? "bg-destructive/10 text-destructive"
-              : "bg-gradient-to-br from-emerald-100 to-teal-100 text-emerald-700 dark:from-emerald-900/30 dark:to-teal-900/30 dark:text-emerald-400 ring-1 ring-emerald-200/50 dark:ring-emerald-800/30"
-        )}
-      >
-        {isUser ? <User className="h-3.5 w-3.5" /> : isError ? <AlertCircle className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-[oklch(0.45_0.12_45)] text-primary-foreground shadow-sm">
+        {isError ? <AlertCircle className="h-3.5 w-3.5" /> : <span className="font-brand text-[13px] font-bold leading-none">M</span>}
       </div>
 
       {/* Content */}
@@ -271,12 +309,12 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
             <div className="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed break-words">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm, remarkMath]}
-                rehypePlugins={[rehypeHighlight, rehypeSanitize, rehypeKatex]}
+                rehypePlugins={[rehypeHighlight, rehypeKatex]}
                 components={{
                   pre: ({ children }) => {
-                    // rehype-highlight 在 AST 层添加 hljs-* span，直接透传给 CodeBlock
-                    const child = children as { props?: { className?: string } } | undefined;
+                    const child = children as { props?: { className?: string; children?: unknown } } | undefined;
                     const lang = child?.props?.className?.replace(/^(language-|lang-)/, "") || undefined;
+                    if (lang === "mermaid") return <MermaidDiagram code={extractText(child?.props?.children)} />;
                     return <CodeBlock language={lang}>{children}</CodeBlock>;
                   },
                   code: ({ children, className, ...props }) => {
@@ -316,7 +354,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                   ),
                 }}
               >
-                {message.content}
+                {preprocessLatex(message.content)}
               </ReactMarkdown>
             </div>
 

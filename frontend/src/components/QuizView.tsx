@@ -55,6 +55,14 @@ function isAnswerMatch(input: string, answer: string): boolean {
   return normalize(input) === normalize(answer);
 }
 
+/** 多选题答案匹配: 逗号分隔，忽略顺序和空格 */
+function isMultiCorrect(quiz: { answer?: string }, selected: string): boolean {
+  const correct = (quiz.answer || "").split(",").map((s: string) => s.trim()).sort();
+  const user = selected.split(",").map((s: string) => s.trim()).filter(Boolean).sort();
+  if (correct.length !== user.length) return false;
+  return correct.every((c: string, i: number) => c === user[i]);
+}
+
 /** 格式化秒数为 MM:SS */
 function formatElapsed(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -350,11 +358,22 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   };
 
   const handleSelect = (opt: string) => {
-    if (!submitted) {
+    if (submitted) return;
+    const quiz = quizzes[currentIdx];
+    if (quiz?.quizType === "MULTI") {
+      // Multi-select toggle: comma-separated
+      setSelected((prev) => {
+        const current = prev || "";
+        const arr = current ? current.split(",").filter(Boolean) : [];
+        const idx = arr.indexOf(opt);
+        if (idx >= 0) arr.splice(idx, 1);
+        else arr.push(opt);
+        return arr.join(",");
+      });
+    } else {
       setSelected(opt);
-      // Start timer on first answer selection
-      if (!startTime) setStartTime(new Date());
     }
+    if (!startTime) setStartTime(new Date());
   };
 
   const handleSubmit = () => {
@@ -362,6 +381,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     setSubmitted(true);
     const quiz = quizzes[currentIdx];
     const isCorrect = quiz && (
+      quiz.quizType === "MULTI" ? isMultiCorrect(quiz, selected || "") :
       quiz.quizType === "FILL_BLANK" ? isAnswerMatch(selected, quiz.answer) : selected === quiz.answer
     );
     if (isCorrect) setScore((s) => s + 1);
@@ -603,6 +623,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     if (!reviewSelected || reviewSubmitted) return;
     setReviewSubmitted(true);
     const isCorrect = quiz && (
+      quiz.quizType === "MULTI" ? isMultiCorrect(quiz, reviewSelected || "") :
       quiz.quizType === "FILL_BLANK" ? isAnswerMatch(reviewSelected, quiz.answer) : reviewSelected === quiz.answer
     );
     if (isCorrect) setReviewScore((s) => s + 1);
@@ -810,7 +831,13 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                 <span className="inline-flex items-center rounded-md bg-blue-50 dark:bg-blue-900/20 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">填空题</span>
               )}
               {quiz?.quizType === "SINGLE" && (
-                <span className="inline-flex items-center rounded-md bg-purple-50 dark:bg-purple-900/20 px-1.5 py-0.5 text-[11px] font-medium text-purple-700 dark:text-purple-300">选择题</span>
+                <span className="inline-flex items-center rounded-md bg-purple-50 dark:bg-purple-900/20 px-1.5 py-0.5 text-[11px] font-medium text-purple-700 dark:text-purple-300">单选题</span>
+              )}
+              {quiz?.quizType === "MULTI" && (
+                <span className="inline-flex items-center rounded-md bg-amber-50 dark:bg-amber-900/20 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">多选题</span>
+              )}
+              {quiz?.quizType === "JUDGE" && (
+                <span className="inline-flex items-center rounded-md bg-teal-50 dark:bg-teal-900/20 px-1.5 py-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">判断题</span>
               )}
               {quiz?.difficulty && (
                 <span
@@ -869,8 +896,73 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                 </div>
               )}
             </div>
+          ) : quiz?.quizType === "JUDGE" ? (
+            /* 判断题 — 正确/错误大按钮 */
+            <div className="flex gap-3">
+              {["正确", "错误"].map((label) => {
+                const isSelected = activeSelected === label;
+                const isCorrect = label === quiz?.answer;
+                const showResult = activeSubmitted;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => handleSelectOpt(label)}
+                    disabled={activeSubmitted}
+                    className={cn(
+                      "flex-1 py-4 rounded-xl text-sm font-semibold transition-all",
+                      !activeSubmitted && "border-2 border-border/60 bg-muted/10 hover:border-primary/30 hover:bg-muted/20",
+                      isSelected && !showResult && "border-2 border-primary bg-primary/10 text-primary",
+                      showResult && isCorrect && "border-2 border-emerald-400 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400",
+                      showResult && isSelected && !isCorrect && "border-2 border-red-400 bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400",
+                    )}
+                  >
+                    {showResult && isCorrect && <Check className="inline h-5 w-5 mr-1" />}
+                    {showResult && isSelected && !isCorrect && <X className="inline h-5 w-5 mr-1" />}
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : quiz?.quizType === "MULTI" ? (
+            /* 多选题 — 多选复选框 */
+            <div className="space-y-2">
+              {quiz?.options.map((opt, idx) => {
+                const correctAnswers = (quiz.answer || "").split(",").map((s: string) => s.trim());
+                const selectedAnswers = (activeSelected || "").split(",").map((s: string) => s.trim()).filter(Boolean);
+                const isSelected = selectedAnswers.includes(opt);
+                const isCorrect = correctAnswers.includes(opt);
+                const showResult = activeSubmitted;
+                const letter = String.fromCharCode(65 + idx);
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleSelectOpt(opt)}
+                    disabled={activeSubmitted}
+                    className={cn(
+                      "w-full text-left rounded-xl border-2 px-4 py-3 text-sm transition-all",
+                      !activeSubmitted && "border-border/60 bg-muted/10 hover:border-primary/30 hover:bg-muted/20",
+                      isSelected && !showResult && "border-primary bg-primary/5",
+                      showResult && isCorrect && "border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400",
+                      showResult && isSelected && !isCorrect && "border-red-400 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-400",
+                    )}
+                  >
+                    <span className="inline-flex items-center gap-3">
+                      {isSelected && !showResult && <span className="h-5 w-5 rounded-md border-2 border-primary bg-primary/20 flex items-center justify-center text-xs">✓</span>}
+                      {!isSelected && !showResult && <span className="h-5 w-5 rounded-md border-2 border-muted-foreground/25" />}
+                      {showResult && isCorrect && <Check className="h-5 w-5 text-emerald-500 shrink-0" />}
+                      {showResult && isSelected && !isCorrect && <X className="h-5 w-5 text-red-500 shrink-0" />}
+                      <span className="text-muted-foreground text-xs w-7 text-center">{letter}</span>
+                      {opt}
+                    </span>
+                  </button>
+                );
+              })}
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">* 多选题：可勾选多个选项</p>
+            </div>
           ) : (
-            /* 选择题 — 选项按钮 */
+            /* SINGLE 单选题 — 选项按钮 */
             <div className="space-y-2">
               {quiz?.options.map((opt, idx) => {
                 const letter = String.fromCharCode(65 + idx); // A, B, C, D...

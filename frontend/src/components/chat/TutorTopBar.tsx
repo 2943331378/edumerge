@@ -24,7 +24,7 @@ export function TutorTopBar({ mode, docName, tutorMode, pinned, onClose, onToggl
   const subtitle = docName ? `${modeLabel} · ${docName}` : modeLabel;
 
   return (
-    <div className="flex items-center justify-between px-3 h-12 shrink-0 border-b border-border bg-card">
+    <div className="flex items-center gap-2.5 px-3 h-12 shrink-0 border-b border-border bg-card">
       {mode === "full" ? (
         <button
           type="button"
@@ -36,15 +36,17 @@ export function TutorTopBar({ mode, docName, tutorMode, pinned, onClose, onToggl
           <span>学习</span>
         </button>
       ) : (
-        <div className="w-9" />
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-[oklch(0.45_0.12_45)] text-primary-foreground shadow-sm" aria-hidden="true">
+          <span className="font-brand text-sm font-bold leading-none">M</span>
+        </div>
       )}
 
-      <div className="flex flex-col items-center min-w-0">
+      <div className="flex flex-col min-w-0">
         <span className="text-sm font-semibold text-foreground leading-tight">Merge 导师</span>
         <span className="text-[11px] text-muted-foreground truncate max-w-[200px]">{subtitle}</span>
       </div>
 
-      <div className="flex items-center gap-0.5">
+      <div className="ml-auto flex items-center gap-0.5">
         <button
           type="button"
           onClick={onOpenMemory}
