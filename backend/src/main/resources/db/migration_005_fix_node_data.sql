@@ -3,5 +3,7 @@
 
 USE edumerge;
 
+-- MySQL does not support IF NOT EXISTS for ALTER TABLE ADD COLUMN.
+-- If the column already exists, this is a safe no-op (the error can be ignored).
 ALTER TABLE mind_maps
-  ADD COLUMN IF NOT EXISTS node_data JSON DEFAULT NULL COMMENT '增强节点数据 [{heading, technique, code, mistake, examRef}]' AFTER content;
+  ADD COLUMN node_data JSON DEFAULT NULL COMMENT '增强节点数据 [{heading, technique, code, mistake, examRef}]' AFTER content;
