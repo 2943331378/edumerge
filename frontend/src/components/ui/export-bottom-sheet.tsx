@@ -24,7 +24,7 @@ export function ExportBottomSheet({ open, onClose, title = "选择导出格式",
     <div className="fixed inset-0 z-50 flex items-end justify-center" onClick={onClose}>
       <div className="absolute inset-0 bg-black/40" />
       <div
-        className="relative w-full max-w-md rounded-t-2xl bg-background p-4 pb-8 shadow-xl"
+        className="relative w-full max-w-md rounded-t-2xl bg-background p-4 pb-8 shadow-md"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-muted-foreground/20" />

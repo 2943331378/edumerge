@@ -319,7 +319,7 @@ export function OnboardingTour({ open, onClose, userId }: Props) {
         className={cn(
           "relative w-full max-w-xl rounded-2xl overflow-hidden",
           "bg-card border border-border/50",
-          "shadow-2xl shadow-black/[0.08] dark:shadow-black/40",
+          "shadow-lg shadow-black/[0.08] dark:shadow-black/40",
           exiting
             ? "animate-out zoom-out-95 fade-out duration-200"
             : "animate-in zoom-in-95 fade-in duration-300",

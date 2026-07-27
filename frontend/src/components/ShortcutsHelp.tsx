@@ -87,7 +87,7 @@ export function ShortcutsHelp({ open, onOpenChange }: ShortcutsHelpProps) {
         ref={panelRef}
         className={cn(
           "relative z-10 w-full max-w-lg rounded-2xl border border-border/60",
-          "bg-card shadow-2xl animate-in fade-in zoom-in-95 duration-200",
+          "bg-card shadow-lg animate-in fade-in zoom-in-95 duration-200",
           "max-h-[85vh] flex flex-col overflow-hidden",
         )}
       >

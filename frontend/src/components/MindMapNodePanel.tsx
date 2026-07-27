@@ -33,7 +33,7 @@ export function MindMapNodePanel({ node, open, onClose }: MindMapNodePanelProps)
       {/* Panel */}
       <div
         className={cn(
-          "fixed z-50 flex flex-col bg-card border border-border shadow-2xl overflow-y-auto",
+          "fixed z-50 flex flex-col bg-card border border-border shadow-lg overflow-y-auto",
           // Desktop: right side panel
           "md:right-0 md:top-0 md:bottom-0 md:w-[340px] md:max-w-[85vw] md:border-l md:animate-in md:slide-in-from-right md:duration-200",
           // Mobile: bottom sheet

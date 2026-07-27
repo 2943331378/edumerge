@@ -1048,7 +1048,7 @@ function OutlineNode({
                 role="menu"
                 className={cn(
                   "absolute right-0 z-50 mt-1 min-w-[180px] rounded-xl border border-amber-200/30 dark:border-amber-800/15",
-                  "bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl p-1.5 shadow-xl",
+                  "bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl p-1.5 shadow-md",
                   depth >= 2 ? "bottom-full mb-1" : "top-full",
                 )}
               >

@@ -451,7 +451,7 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat }: Pr
               ref={drawerRef}
               className={cn(
                 "flex flex-col border-border bg-card/95 backdrop-blur",
-                "max-md:fixed max-md:bottom-0 max-md:left-0 max-md:right-0 max-md:z-50 max-md:max-h-[70vh] max-md:rounded-t-2xl max-md:border-t max-md:shadow-2xl",
+                "max-md:fixed max-md:bottom-0 max-md:left-0 max-md:right-0 max-md:z-50 max-md:max-h-[70vh] max-md:rounded-t-2xl max-md:border-t max-md:shadow-lg",
                 "md:w-[320px] md:shrink-0 md:border-l md:bg-card/50",
               )}
               role="dialog"

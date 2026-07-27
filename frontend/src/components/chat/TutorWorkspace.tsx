@@ -133,7 +133,7 @@ export function TutorWorkspace({
         role="dialog"
         aria-modal="true"
         aria-label="Merge 导师"
-        className="fixed z-50 right-0 top-0 bottom-0 w-full max-w-[512px] flex flex-col bg-card shadow-2xl border-l border-border animate-in slide-in-from-right duration-200 motion-reduce:animate-none"
+        className="fixed z-50 right-0 top-0 bottom-0 w-full max-w-[512px] flex flex-col bg-card shadow-lg border-l border-border animate-in slide-in-from-right duration-200 motion-reduce:animate-none"
       >
         {topBar}
         {chatArea}

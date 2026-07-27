@@ -213,7 +213,7 @@ export default function AdminUsersPage() {
       )}
       {detailUser && (
         <div className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] bg-black/30" onClick={() => setDetailUser(null)}>
-          <div className="w-full max-w-lg rounded-xl border border-border bg-card shadow-xl mx-4" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full max-w-lg rounded-[14px] border border-border bg-card shadow-lg mx-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-border/50 px-5 py-4">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-base font-bold text-primary-foreground">

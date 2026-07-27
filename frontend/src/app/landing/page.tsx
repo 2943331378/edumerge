@@ -164,7 +164,7 @@ export default function LandingPage() {
               className={cn(
                 "w-full max-w-xs text-center text-base font-semibold py-3.5 rounded-xl",
                 "bg-primary text-primary-foreground shadow-lg shadow-primary/20",
-                "hover:shadow-xl hover:shadow-primary/30 active:scale-[0.98] transition-all",
+                "hover:shadow-lg hover:shadow-primary/30 active:scale-[0.98] transition-all",
                 "flex items-center justify-center gap-2",
               )}
             >
@@ -336,7 +336,7 @@ export default function LandingPage() {
             className={cn(
               "inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold",
               "bg-primary text-primary-foreground shadow-lg shadow-primary/25",
-              "hover:shadow-xl hover:shadow-primary/35 active:scale-[0.98]",
+              "hover:shadow-lg hover:shadow-primary/35 active:scale-[0.98]",
               "transition-all duration-200",
             )}
           >
@@ -530,7 +530,7 @@ export default function LandingPage() {
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
               href="/register"
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/35 transition-all"
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 hover:shadow-lg hover:shadow-primary/35 transition-all"
             >
               立即免费注册
               <ArrowRight className="h-4 w-4" />

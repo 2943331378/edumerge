@@ -1227,7 +1227,7 @@ export function AppSidebar({
           className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-sm"
           onClick={dismissMoveSheet}
         />
-        <div className="fixed inset-x-0 bottom-0 z-[61] bg-card border-t border-border rounded-t-2xl shadow-2xl max-h-[60vh] flex flex-col animate-in slide-in-from-bottom duration-200">
+        <div className="fixed inset-x-0 bottom-0 z-[61] bg-card border-t border-border rounded-t-2xl shadow-lg max-h-[60vh] flex flex-col animate-in slide-in-from-bottom duration-200">
           <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">移动到文件夹</p>

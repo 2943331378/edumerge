@@ -109,7 +109,7 @@ export default function LoginPage() {
           </div>
 
           {/* Form card — glass effect */}
-          <div className="rounded-2xl border border-border/50 bg-card/70 backdrop-blur-xl p-6 shadow-2xl shadow-black/[0.04] dark:shadow-black/20">
+          <div className="rounded-2xl border border-border/50 bg-card/70 backdrop-blur-xl p-6 shadow-lg shadow-black/[0.04] dark:shadow-black/20">
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Username */}
               <div className="space-y-1.5">
@@ -191,7 +191,7 @@ export default function LoginPage() {
                 className={cn(
                   "relative flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all duration-200",
                   "bg-primary text-primary-foreground",
-                  "shadow-lg shadow-primary/20 hover:shadow-xl hover:shadow-primary/30",
+                  "shadow-lg shadow-primary/20 hover:shadow-lg hover:shadow-primary/30",
                   "hover:brightness-110 active:scale-[0.98]",
                   "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
                   "overflow-hidden",

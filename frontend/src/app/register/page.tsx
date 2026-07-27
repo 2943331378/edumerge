@@ -151,7 +151,7 @@ export default function RegisterPage() {
           </div>
 
           {/* Form card */}
-          <div className="rounded-2xl border border-border/50 bg-card/70 backdrop-blur-xl p-6 shadow-2xl shadow-black/[0.04] dark:shadow-black/20">
+          <div className="rounded-2xl border border-border/50 bg-card/70 backdrop-blur-xl p-6 shadow-lg shadow-black/[0.04] dark:shadow-black/20">
             <form onSubmit={handleSubmit} className="space-y-4">
               {step === 1 ? (
                 <>
@@ -246,7 +246,7 @@ export default function RegisterPage() {
                   disabled={loading || (step === 2 && (!password || !confirmPassword || !passwordsMatch))}
                   className={cn(
                     "relative flex h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all duration-200",
-                    "bg-primary text-white shadow-lg shadow-primary/20 hover:shadow-xl hover:shadow-primary/30",
+                    "bg-primary text-white shadow-lg shadow-primary/20 hover:shadow-lg hover:shadow-primary/30",
                     "hover:brightness-110 active:scale-[0.98]",
                     "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
                     "overflow-hidden",
