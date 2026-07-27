@@ -32,6 +32,10 @@ public class AiNoteGenerator extends AiGeneratorBase {
     private StreamingChatModel streamingModel;
 
     public StudyNoteResult generate(Long docId, String docUuid, String requirements, String sectionContext, Integer startChunk, Integer endChunk) {
+        return generate(docId, docUuid, requirements, sectionContext, startChunk, endChunk, null, null);
+    }
+
+    public StudyNoteResult generate(Long docId, String docUuid, String requirements, String sectionContext, Integer startChunk, Integer endChunk, String studyMode, String examTrack) {
         long startTime = System.currentTimeMillis();
 
         String context;
@@ -60,8 +64,8 @@ public class AiNoteGenerator extends AiGeneratorBase {
         log.info("笔记上下文构建完成: docId={}, 块数={}, 检索耗时={}ms", docId, matches.size(), System.currentTimeMillis() - startTime);
 
         long llmStart = System.currentTimeMillis();
-        String content = cleanMarkdown(callLLM(context, requirements, sectionContext, subjectGuide));
-        log.info("LLM 笔记生成完成: docId={}, 长度={}, LLM耗时={}ms", docId, content.length(), System.currentTimeMillis() - llmStart);
+        String content = cleanMarkdown(callLLM(context, requirements, sectionContext, subjectGuide, studyMode, examTrack));
+        log.info("LLM 笔记生成完成: docId={}, mode={}, 长度={}, LLM耗时={}ms", docId, studyMode, content.length(), System.currentTimeMillis() - llmStart);
         if (content.isBlank()) {
             return StudyNoteResult.empty();
         }
@@ -80,6 +84,12 @@ public class AiNoteGenerator extends AiGeneratorBase {
     public StudyNoteResult generateStream(Long docId, String docUuid, String requirements,
                                            String sectionContext, Integer startChunk, Integer endChunk,
                                            Consumer<String> onToken) {
+        return generateStream(docId, docUuid, requirements, sectionContext, startChunk, endChunk, null, null, onToken);
+    }
+
+    public StudyNoteResult generateStream(Long docId, String docUuid, String requirements,
+                                           String sectionContext, Integer startChunk, Integer endChunk,
+                                           String studyMode, String examTrack, Consumer<String> onToken) {
         long startTime = System.currentTimeMillis();
         String context;
         List<EmbeddingMatch<TextSegment>> matches;
@@ -100,10 +110,10 @@ public class AiNoteGenerator extends AiGeneratorBase {
             context = buildContext(matches);
         }
         String subjectGuide = buildNoteSubjectGuide(getSubjectType(docId));
-        log.info("流式笔记上下文构建完成: docId={}, 块数={}, 耗时={}ms", docId, matches.size(), System.currentTimeMillis() - startTime);
+        log.info("流式笔记上下文构建完成: docId={}, mode={}, 块数={}, 耗时={}ms", docId, studyMode, matches.size(), System.currentTimeMillis() - startTime);
 
         // 流式调用 LLM (DeepSeek 支持真正的流式回调)
-        List<ChatMessage> messages = buildNoteMessages(context, requirements, sectionContext, subjectGuide);
+        List<ChatMessage> messages = buildNoteMessages(context, requirements, sectionContext, subjectGuide, studyMode, examTrack);
 
         StringBuilder fullContent = new StringBuilder();
         AtomicReference<Throwable> errorRef = new AtomicReference<>();
@@ -163,7 +173,36 @@ public class AiNoteGenerator extends AiGeneratorBase {
 
     /** 构建笔记生成的消息列表 (同步/流式共用) */
     private List<ChatMessage> buildNoteMessages(String context, String requirements,
-                                                  String sectionContext, String subjectGuide) {
+                                                  String sectionContext, String subjectGuide,
+                                                  String studyMode, String examTrack) {
+        com.edumerge.enums.StudyMode mode = (studyMode != null && !studyMode.isBlank())
+                ? com.edumerge.enums.StudyMode.from(studyMode) : com.edumerge.enums.StudyMode.UNDERSTAND;
+
+        // EXAM 模式：使用 ExamPrompts 的考点速记页模板（Markdown 输出，非 JSON）
+        if (mode == com.edumerge.enums.StudyMode.EXAM) {
+            String sectionTitle = sectionContext != null && !sectionContext.isBlank()
+                    ? sectionContext : "文档";
+            String examPrompt = com.edumerge.ai.prompt.PromptPackBuilder
+                    .forMode(studyMode)
+                    .withExamTrack(examTrack)
+                    .buildNotePrompt(sectionTitle);
+            if (examPrompt != null) {
+                examPrompt = examPrompt
+                        .replace("{COMMON_RULES}", buildCommonRules());
+                List<ChatMessage> messages = new ArrayList<>();
+                messages.add(new SystemMessage(examPrompt));
+                StringBuilder userSb = new StringBuilder();
+                if (requirements != null && !requirements.isBlank()) {
+                    userSb.append("# 用户要求\n").append(requirements.strip()).append("\n\n");
+                }
+                userSb.append("# 文档上下文\n").append(context).append("\n");
+                userSb.append("请基于以上内容生成考点速记页。");
+                messages.add(new UserMessage(userSb.toString()));
+                return messages;
+            }
+        }
+
+        // UNDERSTAND 模式：费曼式深度学习笔记模板
         String systemTemplate = """
                 你是一个顶尖的学术导师和认知科学家。你的任务是基于文档片段，生成一份**高信息密度、具备深度理解**的 Markdown 学习笔记。
 
@@ -275,8 +314,8 @@ public class AiNoteGenerator extends AiGeneratorBase {
         return messages;
     }
 
-    private String callLLM(String context, String requirements, String sectionContext, String subjectGuide) {
-        List<ChatMessage> messages = buildNoteMessages(context, requirements, sectionContext, subjectGuide);
+    private String callLLM(String context, String requirements, String sectionContext, String subjectGuide, String studyMode, String examTrack) {
+        List<ChatMessage> messages = buildNoteMessages(context, requirements, sectionContext, subjectGuide, studyMode, examTrack);
         ChatResponse response = chatContent(chatLanguageModel, messages);
         return response.aiMessage().text();
     }

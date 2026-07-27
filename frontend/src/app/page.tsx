@@ -919,6 +919,8 @@ export default function HomePage() {
             sectionContext={activeCache?.sectionContext}
             startChunk={activeCache?.startChunk}
             endChunk={activeCache?.endChunk}
+            studyMode={activeDocMode.studyMode}
+            examTrack={activeDocMode.examTrack ?? undefined}
             generateTrigger={activeCache?.outlineGenerateTrigger}
             generating={activeCache?.noteGenerating}
             onGeneratingChange={(v) => updateSessionCache({ noteGenerating: v })}

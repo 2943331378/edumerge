@@ -81,6 +81,9 @@ interface Props {
   /** 大纲选中章节的 chunk 范围 */
   startChunk?: number;
   endChunk?: number;
+  /** 学习模式 UNDERSTAND/EXAM */
+  studyMode?: string;
+  examTrack?: string;
   /** 大纲触发生成信号，counter 变化时自动触发 */
   generateTrigger?: { type: string; counter: number };
   /** 生成中状态（持久化在 session cache，跨挂载不丢失） */
@@ -178,7 +181,7 @@ const markdownComponents: Components = {
   ),
 };
 
-export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onContextChange, sectionContext, startChunk, endChunk, generateTrigger, generating = false, onGeneratingChange }: Props) {
+export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, generating = false, onGeneratingChange }: Props) {
   const [note, setNote] = useState<StudyNoteRecord | null>(null);
   const [history, setHistory] = useState<StudyNoteRecord[]>([]);
   const [activeVersionIdx, setActiveVersionIdx] = useState(0);
@@ -299,6 +302,8 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
       sectionContext: sectionContext || undefined,
       startChunk,
       endChunk,
+      studyMode: studyMode || undefined,
+      examTrack: examTrack || undefined,
       signal: controller.signal,
       onToken: (token) => {
         if (!mountedRef.current || abortRef.current !== controller) return;

@@ -99,7 +99,9 @@ public class StudyNoteController {
         documentService.verifyOwnership(docId);
         Integer startChunk = body.get("startChunk") != null ? Integer.parseInt(body.get("startChunk")) : null;
         Integer endChunk = body.get("endChunk") != null ? Integer.parseInt(body.get("endChunk")) : null;
-        Map<String, Object> data = studyNoteService.generate(docId, body.get("requirements"), body.get("sectionContext"), startChunk, endChunk);
+        String studyMode = body.get("studyMode");
+        String examTrack = body.get("examTrack");
+        Map<String, Object> data = studyNoteService.generate(docId, body.get("requirements"), body.get("sectionContext"), startChunk, endChunk, studyMode, examTrack);
         return Result.success(data);
     }
 
@@ -127,6 +129,8 @@ public class StudyNoteController {
         Integer endChunk = body.get("endChunk") != null ? Integer.parseInt(body.get("endChunk")) : null;
         String requirements = body.get("requirements");
         String sectionContext = body.get("sectionContext");
+        String studyMode = body.get("studyMode");
+        String examTrack = body.get("examTrack");
 
         SseEmitter emitter = new SseEmitter(300_000L); // 5 分钟超时
         AtomicBoolean cancelled = new AtomicBoolean(false);
@@ -150,7 +154,7 @@ public class StudyNoteController {
             final long[] lastFlush = {System.currentTimeMillis()};
             try {
                 AiNoteGenerator.StudyNoteResult result = aiNoteGenerator.generateStream(
-                        docId, docUuid, requirements, sectionContext, startChunk, endChunk,
+                        docId, docUuid, requirements, sectionContext, startChunk, endChunk, studyMode, examTrack,
                         token -> {
                             if (cancelled.get()) return;
                             tokenBuffer.append(token);

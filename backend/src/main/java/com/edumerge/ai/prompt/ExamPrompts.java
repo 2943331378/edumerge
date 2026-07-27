@@ -115,6 +115,9 @@ public final class ExamPrompts {
     /** EXAM 笔记模板 — 考点速记页 */
     public static final String EXAM_NOTE_TEMPLATE = """
             你是{TRACK_LABEL}教研编辑。基于本章内容生成「考点速记页」。
+
+            {COMMON_RULES}
+
             输出结构（Markdown）：
             # {章节名} · 考点速记
             ## 本章必背清单（条目化，可直接背）

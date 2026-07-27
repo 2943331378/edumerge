@@ -649,12 +649,14 @@ export async function listNoteHistory(docId: number): Promise<StudyNoteRecord[]>
   return request<StudyNoteRecord[]>(`/notes/history?docId=${docId}`);
 }
 
-export async function generateStudyNote(docId: number, requirements?: string, signal?: AbortSignal, sectionContext?: string, startChunk?: number, endChunk?: number): Promise<StudyNoteRecord> {
+export async function generateStudyNote(docId: number, requirements?: string, signal?: AbortSignal, sectionContext?: string, startChunk?: number, endChunk?: number, studyMode?: string, examTrack?: string): Promise<StudyNoteRecord> {
   const body: Record<string, string> = { docId: String(docId) };
   if (requirements) body.requirements = requirements;
   if (sectionContext) body.sectionContext = sectionContext;
   if (startChunk != null) body.startChunk = String(startChunk);
   if (endChunk != null) body.endChunk = String(endChunk);
+  if (studyMode) body.studyMode = studyMode;
+  if (examTrack) body.examTrack = examTrack;
   return request<StudyNoteRecord>("/notes/generate", {
     method: "POST",
     body: JSON.stringify(body),
@@ -670,6 +672,8 @@ export function generateStudyNoteStream(
     sectionContext?: string;
     startChunk?: number;
     endChunk?: number;
+    studyMode?: string;
+    examTrack?: string;
     signal?: AbortSignal;
     onToken: (token: string) => void;
     onProgress?: (progress: number) => void;
@@ -682,6 +686,8 @@ export function generateStudyNoteStream(
   if (opts.sectionContext) body.sectionContext = opts.sectionContext;
   if (opts.startChunk != null) body.startChunk = String(opts.startChunk);
   if (opts.endChunk != null) body.endChunk = String(opts.endChunk);
+  if (opts.studyMode) body.studyMode = opts.studyMode;
+  if (opts.examTrack) body.examTrack = opts.examTrack;
   xhrSSE(`${BASE}/notes/stream`, JSON.stringify(body), opts.signal, opts);
 }
 
