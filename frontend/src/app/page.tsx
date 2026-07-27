@@ -123,26 +123,26 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
             <div className="w-24 h-24 rounded-full border border-dashed border-amber-300/30 dark:border-amber-500/15 animate-[spin_12s_linear_infinite]" />
           </div>
           <div className="absolute inset-2 flex items-center justify-center">
-            <div className="w-16 h-16 rounded-full border border-dashed border-orange-300/20 dark:border-orange-500/10 animate-[spin_8s_linear_infinite_reverse]" />
+            <div className="w-16 h-16 rounded-full border border-dashed border-border/30 dark:border-border/20 animate-[spin_8s_linear_infinite_reverse]" />
           </div>
           {/* 轨道上的粒子 */}
           <div className="absolute inset-0 flex items-center justify-center">
             <div className="w-24 h-24 animate-[spin_12s_linear_infinite]">
-              <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-amber-400 dark:bg-amber-500 shadow-sm shadow-amber-400/50" />
+              <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-blue-400 shadow-sm shadow-blue-400/40" />
             </div>
           </div>
           <div className="absolute inset-2 flex items-center justify-center">
             <div className="w-16 h-16 animate-[spin_8s_linear_infinite_reverse]">
-              <div className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-orange-400 dark:bg-orange-500 shadow-sm shadow-orange-400/50" />
+              <div className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-blue-400/70 shadow-sm shadow-blue-400/30" />
             </div>
           </div>
           {/* 中心图标 */}
           <div className="relative z-10">
-            <div className="h-14 w-14 rounded-xl bg-gradient-to-br from-amber-100 to-orange-100 dark:from-amber-900/40 dark:to-orange-900/30 flex items-center justify-center shadow-sm">
+            <div className="h-14 w-14 rounded-xl bg-muted dark:bg-muted flex items-center justify-center shadow-sm">
               {status === "COMPLETED" ? (
                 <CheckCircle2 className="h-6 w-6 text-lime-600 dark:text-lime-400" />
               ) : (
-                <FileText className="h-6 w-6 text-amber-700 dark:text-amber-400 animate-pulse" />
+                <FileText className="h-6 w-6 text-blue-400 animate-pulse" />
               )}
             </div>
           </div>
@@ -516,11 +516,12 @@ export default function HomePage() {
     };
   }, []);
 
-  // Onboarding tour — show on first login (per-user)
+  // Onboarding tour — show on first login with 2s delay (per-user, skippable)
   const [tourOpen, setTourOpen] = useState(false);
   useEffect(() => {
     if (!auth.loading && auth.token && !isOnboardingDone(auth.user?.id)) {
-      setTourOpen(true);
+      const timer = setTimeout(() => setTourOpen(true), 2000);
+      return () => clearTimeout(timer);
     }
   }, [auth.loading, auth.token, auth.user?.id]);
 
