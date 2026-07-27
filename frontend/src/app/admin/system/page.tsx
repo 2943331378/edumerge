@@ -59,7 +59,7 @@ export default function AdminSystemPage() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {services.map((svc) => (
             <div key={svc.name} className="flex items-center gap-3 rounded-[10px] border border-border bg-card p-4 shadow-sm">
-              <div className={`h-2.5 w-2.5 shrink-0 rounded-full ${svc.status === "running" ? "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.3)]" : svc.status === "warning" ? "animate-pulse bg-amber-500" : "bg-red-500"}`} />
+              <div className={`h-2.5 w-2.5 shrink-0 rounded-full ${svc.status === "running" ? "bg-emerald-500 shadow-[0_0_10px_-3px] shadow-emerald-500/25" : svc.status === "warning" ? "animate-pulse bg-amber-500" : "bg-red-500"}`} />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="font-medium text-[13px]">{svc.name}</span>
@@ -85,7 +85,7 @@ export default function AdminSystemPage() {
             ].map(([label, val]) => (
               <div key={label} className="rounded-[10px] border border-border bg-card p-4 shadow-sm">
                 <div className="text-[11px] text-muted-foreground">{label}</div>
-                <div className="mt-1 text-xl font-bold tabular-nums">{val}</div>
+                <div className="mt-1 text-base font-bold tabular-nums">{val}</div>
               </div>
             ))}
           </div>

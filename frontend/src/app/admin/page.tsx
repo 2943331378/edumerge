@@ -44,7 +44,7 @@ export default function AdminDashboard() {
   if (loading) {
     return (
       <div className="space-y-6">
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-[104px] animate-pulse rounded-[10px] bg-muted" />
           ))}
@@ -115,7 +115,6 @@ export default function AdminDashboard() {
         <StatCard
           label="文档总量"
           value={totalDocs}
-          change={{ value: "向量覆盖率 100%", direction: "neutral" }}
           icon={<FileText className="h-4 w-4" />}
         />
         <StatCard

@@ -122,7 +122,7 @@ export default function AdminUsersPage() {
           <input
             type="text" placeholder="搜索用户名、显示名或邮箱..."
             value={search} onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-80 rounded-md border border-border bg-card pl-10 pr-4 text-[13px] outline-none placeholder:text-muted-foreground/60 focus:border-primary/40 focus:ring-1 focus:ring-primary/20"
+            className="h-10 w-64 sm:w-80 rounded-md border border-border bg-card pl-10 pr-4 text-[13px] outline-none placeholder:text-muted-foreground/60 focus:border-primary/40 focus:ring-1 focus:ring-primary/20"
           />
         </div>
         <div className="flex items-center gap-3">
