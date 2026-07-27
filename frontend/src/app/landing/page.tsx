@@ -365,7 +365,7 @@ export default function LandingPage() {
             <p className="text-xs font-medium text-muted-foreground/50 uppercase tracking-widest mb-2">
               学习路径
             </p>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
               三步学好一份材料
             </h2>
             <p className="mt-2 text-sm text-muted-foreground max-w-lg mx-auto">

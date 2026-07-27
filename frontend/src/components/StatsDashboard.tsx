@@ -560,7 +560,7 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
                           className={cn(
                             "w-[18px] h-[18px] rounded-[3px] cursor-pointer border-0 p-0 transition-all",
                             HEAT_COLORS[level],
-                            "hover:brightness-110 hover:scale-110",
+                            "hover:brightness-110 hover:scale-[1.05]",
                             isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
                             isToday && !isSelected && "ring-2 ring-amber-500 ring-offset-1 ring-offset-background",
                           )}

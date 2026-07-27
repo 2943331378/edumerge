@@ -800,8 +800,8 @@ export function AppSidebar({
                   setEditFolderColorId(null);
                 }}
                 className={cn(
-                  "h-7 w-7 max-md:h-8 max-md:w-8 rounded-full ring-1 ring-white/20 hover:ring-primary/50 hover:scale-110 transition-all",
-                  folder.color === c && "ring-2 ring-primary scale-110",
+                  "h-7 w-7 max-md:h-8 max-md:w-8 rounded-full ring-1 ring-white/20 hover:ring-primary/50 hover:scale-[1.05] transition-all",
+                  folder.color === c && "ring-2 ring-primary scale-[1.05]",
                 )}
                 style={{ backgroundColor: c }}
               />
@@ -1088,8 +1088,8 @@ export function AppSidebar({
                     type="button"
                     onClick={() => setNewFolderColor(c)}
                     className={cn(
-                      "h-5 w-5 rounded-full ring-1 ring-white/20 hover:ring-primary/50 hover:scale-110 transition-all",
-                      newFolderColor === c && "ring-2 ring-primary scale-110",
+                      "h-5 w-5 rounded-full ring-1 ring-white/20 hover:ring-primary/50 hover:scale-[1.05] transition-all",
+                      newFolderColor === c && "ring-2 ring-primary scale-[1.05]",
                     )}
                     style={{ backgroundColor: c }}
                   />

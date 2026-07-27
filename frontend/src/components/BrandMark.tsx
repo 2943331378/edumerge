@@ -69,7 +69,7 @@ export function BrandMark({
           {/* 菱形分隔符 */}
           <span className={cn(
             "mx-[5px] text-primary/40 leading-none transition-all duration-500",
-            "group-hover:text-primary/70 group-hover:scale-110",
+            "group-hover:text-primary/70 group-hover:scale-[1.05]",
             isCompact ? "text-[6px]" : "text-[8px]",
           )}>
             ◆
