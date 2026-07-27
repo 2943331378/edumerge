@@ -110,7 +110,7 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
                       <span
                         key={sid}
                         className={cn(
-                          "h-1.5 w-1.5 rounded-full transition-colors",
+                          "h-2 w-2 rounded-full transition-colors",
                           completedSteps.has(sid)
                             ? "bg-lime-500"
                             : sid === currentStep && isCurrent

@@ -13,7 +13,7 @@ export function StatCard({ label, value, change, icon }: StatCardProps) {
   return (
     <div className="rounded-[10px] border border-border bg-card p-5 shadow-sm">
       <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-xs text-muted-foreground tracking-wide">{label}</span>
+        <span className="text-xs text-muted-foreground">{label}</span>
         {icon && <span className="text-muted-foreground/60">{icon}</span>}
       </div>
       <div className="text-[28px] font-bold leading-tight tabular-nums text-foreground">
