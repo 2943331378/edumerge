@@ -40,6 +40,9 @@ interface Props {
   /** 大纲选中章节的 chunk 范围 */
   startChunk?: number;
   endChunk?: number;
+  /** 学习模式 UNDERSTAND/EXAM */
+  studyMode?: string;
+  examTrack?: string;
   /** 大纲触发生成信号，counter 变化时自动触发 */
   generateTrigger?: { type: string; counter: number };
   generating?: boolean;
@@ -47,7 +50,7 @@ interface Props {
   onGenerated?: () => void;
 }
 
-export function MindMapView({ docId, docStatus, embedded, onContextChange, sectionContext, startChunk, endChunk, generateTrigger, generating = false, onGeneratingChange, onGenerated }: Props) {
+export function MindMapView({ docId, docStatus, embedded, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, generating = false, onGeneratingChange, onGenerated }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"list" | "viewer">("list");
   const [mindMaps, setMindMaps] = useState<MindMapRecord[]>([]);
@@ -102,6 +105,8 @@ export function MindMapView({ docId, docStatus, embedded, onContextChange, secti
       sectionContext: sectionContext || undefined,
       startChunk,
       endChunk,
+      studyMode: studyMode || undefined,
+      examTrack: examTrack || undefined,
       signal: controller.signal,
       onToken: (token) => {
         if (!mountedRef.current || abortRef.current !== controller) return;

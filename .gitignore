@@ -72,3 +72,4 @@ scripts/eval_results.json
 scripts/eval_report.md
 .claude/
 .gstack/
+.workbuddy/

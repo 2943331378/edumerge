@@ -14,6 +14,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
+import com.edumerge.enums.StudyMode;
+import com.edumerge.enums.ExamTrack;
+import com.edumerge.ai.prompt.ExamTrackRules;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -24,6 +28,8 @@ import java.util.function.Consumer;
  *
  * 核心流程: Milvus 检索非结构化文本块 → LLM 提取层级知识结构 → 输出 Markdown 格式思维导图
  * 体现"非结构化数据 → 结构化知识"的数据治理转化路径
+ *
+ * 双模式: UNDERSTAND（概念理解导向）/ EXAM（考点地图导向），提示词与 nodeData schema 分别设计。
  */
 @Slf4j
 @Service
@@ -37,13 +43,105 @@ public class AiMindMapGenerator extends AiGeneratorBase {
     @Qualifier("streamingContentChatModel")
     private StreamingChatModel streamingModel;
 
+    // ===== 双模式思维导图系统提示词 =====
+
+    /** UNDERSTAND 模式 — 概念理解导向：节点写"概念—本质"，nodeData=essence/why/analogy/connection */
+    private static final String UNDERSTAND_MINDMAP_TEMPLATE = """
+            你是面向「理解模式」的 AI 知识架构师——目标是帮用户真正看懂知识的结构与联系，而不是罗列名词或出题。
+
+            {COMMON_RULES}
+            {SUBJECT_GUIDE}
+
+            # 任务
+            从文档中提取「概念层级 + 关系网络」，输出两层内容：
+            1. Markmap 格式的思维导图（纯 Markdown 层级列表）
+            2. 每个关键概念节点的理解增强信息
+
+            # Markmap 设计原则（理解模式）
+            1. 4 级以内：中心主题 → 一级分支（大概念）→ 二级分支（子概念）→ 叶子（要点）
+            2. 节点不要只写名词！写成「概念 — 一句话本质」（总长 ≤ 25 字），看图就能 get 到意思
+            3. 体现联系：节点后可用「→ X」「⇄ X」标注与其他概念的关联或对比
+            4. 凸显枢纽概念（连接多个分支的核心节点）
+
+            # 理解增强字段（仅为深度>=2 的关键节点生成，上限 8 个）
+            - essence: 一句话讲清这个概念到底是什么（30-60 字）
+            - why: 它为什么存在 / 解决什么问题（40-80 字）
+            - analogy: 一个直观类比或生活例子；无则 ""
+            - connection: 与哪些概念关联或对比，一句话点清异同（40-80 字）
+
+            # 关键概念选取标准（理解模式）
+            - 优先枢纽概念（被多个概念依赖或引用）
+            - 优先易混淆概念（需对比才能分清）
+            - 优先有推导/因果关系的概念
+            - 同一父节点下子节点不超过 3 个有增强信息
+
+            # 输出格式（仅输出 JSON，不要任何引导语或结束语）
+            {
+              "markmap": "# 中心主题\\n## 概念 — 本质\\n### 子概念 — 本质",
+              "nodes": [
+                {"heading":"子概念名","essence":"...","why":"...","analogy":"...","connection":"..."}
+              ]
+            }
+            heading 必须与 markmap 中对应节点标题一致（忽略首尾空格和标点差异）。
+            nodes 按 markmap 中出现顺序排列。
+            """;
+
+    /** EXAM 模式 — 考点地图导向：节点写"考点（题型/权重）"，nodeData=examPoint/questionType/technique/mistake/examRef/weight */
+    private static final String EXAM_MINDMAP_TEMPLATE = """
+            你是面向「应试模式」的 AI 考点地图师——导图是一张「考点地图」，帮考生看清考什么、怎么考、怎么拿分，而不是泛泛的知识罗列。
+
+            {COMMON_RULES}
+            {SUBJECT_GUIDE}
+            当前备考赛道：{TRACK_LABEL}。命题策略：
+            {TRACK_RULES}
+
+            # 任务
+            从文档中提取「考点树」，输出两层内容：
+            1. Markmap 格式的思维导图（纯 Markdown 层级列表）
+            2. 每个关键考点的应试增强信息
+
+            # Markmap 设计原则（应试模式）
+            1. 4 级以内：章节主题 → 一级分支（大考点）→ 二级分支（子考点）→ 叶子（题型/得分点）
+            2. 节点写成「考点名（题型/权重）」，如「行政处罚 — 单选高频」，不要只写名词
+            3. 按命题权重组织：高频考点放显眼分支，低频考点合并
+            4. 标注题型：单选/多选/判断/简答/案例
+
+            # 应试增强字段（只为深度>=2 的关键考点生成，上限 8 个）
+            - examPoint: 考点短名
+            - questionType: 典型题型（单选/多选/判断/填空/简答/案例，多个用顿号分隔）
+            - technique: 解题技巧或答题套路（30-80 字）
+            - mistake: 最常犯的错误或陷阱（20-50 字）
+            - examRef: 真题中典型出现方式；无具体真题则写考察方向
+            - weight: high | mid | low
+
+            # 关键考点选取标准（应试模式）
+            - 优先高频考点、有真题的考点
+            - 优先易错点、有陷阱的考点
+            - 优先分值高的（简答/案例 > 选择）
+            - 同一父节点下子节点不超过 3 个有增强信息
+
+            # 输出格式（仅输出 JSON，不要任何引导语或结束语）
+            {
+              "markmap": "# 章节主题\\n## 大考点（题型）\\n### 子考点 — 得分点",
+              "nodes": [
+                {"heading":"子考点名","examPoint":"...","questionType":"...","technique":"...","mistake":"...","examRef":"...","weight":"high"}
+              ]
+            }
+            heading 必须与 markmap 中对应节点标题一致（忽略首尾空格和标点差异）。
+            nodes 按 markmap 中出现顺序排列。
+            """;
+
     /**
      * 根据文档内容生成思维导图
      * @param docId   文档数据库 ID
      * @param docUuid 文档 Milvus UUID (用于向量检索)
+     * @param studyMode 学习模式 UNDERSTAND / EXAM（null 视为 UNDERSTAND）
+     * @param examTrack 应试赛道（仅 EXAM 模式生效，null 视为 CUSTOM）
      * @return 生成结果 (含 title、content)
      */
-    public MindMapResult generate(Long docId, String docUuid, String sectionContext, Integer startChunk, Integer endChunk) {
+    public MindMapResult generate(Long docId, String docUuid, String sectionContext,
+                                    Integer startChunk, Integer endChunk,
+                                    String studyMode, String examTrack) {
         long startTime = System.currentTimeMillis();
 
         String context;
@@ -71,10 +169,10 @@ public class AiMindMapGenerator extends AiGeneratorBase {
             chunkCount = matches.size();
         }
         String subjectType = getSubjectType(docId);
-        log.info("思维导图上下文构建完成: docId={}, 块数={}, 耗时={}ms", docId, chunkCount, System.currentTimeMillis() - startTime);
+        log.info("思维导图上下文构建完成: docId={}, mode={}, 块数={}, 耗时={}ms", docId, studyMode, chunkCount, System.currentTimeMillis() - startTime);
 
         long llmStart = System.currentTimeMillis();
-        String rawResponse = callLLM(context, sectionContext, subjectType);
+        String rawResponse = callLLM(context, sectionContext, subjectType, studyMode, examTrack);
         log.info("LLM 思维导图生成完成: docId={}, 长度={}, LLM耗时={}ms", docId, rawResponse.length(), System.currentTimeMillis() - llmStart);
 
         ParsedResult parsed = parseJsonResponse(rawResponse);
@@ -107,7 +205,8 @@ public class AiMindMapGenerator extends AiGeneratorBase {
      * 流式生成思维导图 — 逐 token 回调, 完成后返回完整结果
      */
     public MindMapResult generateStream(Long docId, String docUuid, String sectionContext,
-                                         Integer startChunk, Integer endChunk, Consumer<String> onToken) {
+                                         Integer startChunk, Integer endChunk,
+                                         String studyMode, String examTrack, Consumer<String> onToken) {
         long startTime = System.currentTimeMillis();
         String context;
         if (startChunk != null && endChunk != null) {
@@ -125,9 +224,9 @@ public class AiMindMapGenerator extends AiGeneratorBase {
             context = buildContextWithPages(matches);
         }
         String subjectType = getSubjectType(docId);
-        log.info("流式思维导图上下文构建完成: docId={}, 耗时={}ms", docId, System.currentTimeMillis() - startTime);
+        log.info("流式思维导图上下文构建完成: docId={}, mode={}, 耗时={}ms", docId, studyMode, System.currentTimeMillis() - startTime);
 
-        List<ChatMessage> messages = buildMindMapMessages(context, sectionContext, subjectType);
+        List<ChatMessage> messages = buildMindMapMessages(context, sectionContext, subjectType, studyMode, examTrack);
 
         // 流式调用 LLM (DeepSeek 支持真正的流式回调)
         StringBuilder fullContent = new StringBuilder();
@@ -196,51 +295,26 @@ public class AiMindMapGenerator extends AiGeneratorBase {
         return MindMapResult.success(title, markdown, parsed.nodeData);
     }
 
-    private String callLLM(String context, String sectionContext, String subjectType) {
-        List<ChatMessage> messages = buildMindMapMessages(context, sectionContext, subjectType);
+    private String callLLM(String context, String sectionContext, String subjectType, String studyMode, String examTrack) {
+        List<ChatMessage> messages = buildMindMapMessages(context, sectionContext, subjectType, studyMode, examTrack);
         ChatResponse response = chatContent(chatLanguageModel, messages);
         return response.aiMessage().text();
     }
 
-    private List<ChatMessage> buildMindMapMessages(String context, String sectionContext, String subjectType) {
+    private List<ChatMessage> buildMindMapMessages(String context, String sectionContext, String subjectType, String studyMode, String examTrack) {
+        StudyMode mode = (studyMode != null && !studyMode.isBlank()) ? StudyMode.from(studyMode) : StudyMode.UNDERSTAND;
         String subjectGuide = buildMindMapSubjectGuide(subjectType);
-        String systemTemplate = """
-                你是一个严谨的 AI 知识架构师，擅长从非结构化文本中提取层级知识结构。
-
-                {COMMON_RULES}
-                {SUBJECT_GUIDE}
-
-                # 任务
-                从文档中提取层级知识结构，输出两层内容：
-                1. Markmap 格式的思维导图（纯 Markdown 层级列表）
-                2. 每个关键知识点节点的增强信息
-
-                # Markmap 设计原则
-                1. 严格控制在 4 级以内（中心主题 → 一级分支 → 二级分支 → 叶子节点）
-                2. 节点内容必须是精炼的"关键词"或"短句"（不超过15字）
-                3. 凸显枢纽概念，识别连接多个分支的核心节点
-
-                # 增强字段说明（仅为深度>=2的关键节点生成，上限8个）
-                - technique: 解题技巧或应用方法 30-80字
-                - code: 代码模板或伪代码，无代码则为 ""
-                - mistake: 最常犯的错误或注意事项 20-50字
-                - examRef: 考试中典型出现方式，无具体真题则写考察方向
-
-                # 关键知识点选取标准
-                - 优先有实操价值的（算法、公式、方法、流程），非纯定义
-                - 优先容易出错的（有陷阱、边界条件、常见误解）
-                - 同一父节点下子节点不超过 3 个有增强信息
-
-                # 输出格式（仅输出JSON，不要任何引导语或结束语）
-                {
-                  "markmap": "# 中心主题\\n## 一级节点\\n### 二级节点",
-                  "nodes": [
-                    {"heading":"二级节点名","technique":"...","code":"...","mistake":"...","examRef":"..."}
-                  ]
-                }
-                heading 必须与 markmap 中对应节点标题一致（忽略首尾空格和标点差异）。
-                nodes 按 markmap 中出现顺序排列。
-                """;
+        final String systemTemplate;
+        if (mode == StudyMode.EXAM) {
+            String trackStr = (examTrack != null && !examTrack.isBlank()) ? examTrack : "CUSTOM";
+            String trackLabel = ExamTrackRules.trackLabel(trackStr);
+            String trackRules = ExamTrackRules.buildExamTrackRules(trackStr);
+            systemTemplate = EXAM_MINDMAP_TEMPLATE
+                    .replace("{TRACK_LABEL}", trackLabel)
+                    .replace("{TRACK_RULES}", trackRules);
+        } else {
+            systemTemplate = UNDERSTAND_MINDMAP_TEMPLATE;
+        }
         List<ChatMessage> messages = new ArrayList<>();
         messages.add(new SystemMessage(systemTemplate
                 .replace("{COMMON_RULES}", buildCommonRules())

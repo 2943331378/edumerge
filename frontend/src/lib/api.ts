@@ -520,11 +520,13 @@ export async function getMindMapDetail(deckId: number): Promise<MindMapRecord> {
   return request<MindMapRecord>(`/mindmap/detail?deckId=${deckId}`);
 }
 
-export async function generateMindMap(docId: number, sectionContext?: string, startChunk?: number, endChunk?: number, signal?: AbortSignal): Promise<MindMapRecord> {
+export async function generateMindMap(docId: number, sectionContext?: string, startChunk?: number, endChunk?: number, signal?: AbortSignal, studyMode?: string, examTrack?: string): Promise<MindMapRecord> {
   const params = new URLSearchParams({ docId: String(docId) });
   if (sectionContext) params.set("sectionContext", sectionContext);
   if (startChunk != null) params.set("startChunk", String(startChunk));
   if (endChunk != null) params.set("endChunk", String(endChunk));
+  if (studyMode) params.set("studyMode", studyMode);
+  if (examTrack) params.set("examTrack", examTrack);
   return request<MindMapRecord>(`/mindmap/generate?${params}`, { method: "POST", signal });
 }
 
@@ -604,6 +606,8 @@ export function generateMindMapStream(
     sectionContext?: string;
     startChunk?: number;
     endChunk?: number;
+    studyMode?: string;
+    examTrack?: string;
     signal?: AbortSignal;
     onToken: (token: string) => void;
     onProgress?: (progress: number) => void;
@@ -615,6 +619,8 @@ export function generateMindMapStream(
   if (opts.sectionContext) params.set("sectionContext", opts.sectionContext);
   if (opts.startChunk != null) params.set("startChunk", String(opts.startChunk));
   if (opts.endChunk != null) params.set("endChunk", String(opts.endChunk));
+  if (opts.studyMode) params.set("studyMode", opts.studyMode);
+  if (opts.examTrack) params.set("examTrack", opts.examTrack);
   xhrSSE(`${BASE}/mindmap/stream?${params}`, undefined, opts.signal, opts);
 }
 

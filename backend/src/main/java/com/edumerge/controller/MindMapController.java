@@ -68,9 +68,11 @@ public class MindMapController {
     public Result<Map<String, Object>> generateMindMap(@RequestParam Long docId,
                                                        @RequestParam(required = false) String sectionContext,
                                                        @RequestParam(required = false) Integer startChunk,
-                                                       @RequestParam(required = false) Integer endChunk) {
+                                                       @RequestParam(required = false) Integer endChunk,
+                                                       @RequestParam(required = false) String studyMode,
+                                                       @RequestParam(required = false) String examTrack) {
         documentService.verifyOwnership(docId);
-        return Result.success(mindMapService.generate(docId, sectionContext, startChunk, endChunk));
+        return Result.success(mindMapService.generate(docId, sectionContext, startChunk, endChunk, studyMode, examTrack));
     }
 
     /** 流式生成思维导图 — SSE 逐 token 推送 + 进度估算 */
@@ -79,6 +81,8 @@ public class MindMapController {
                               @RequestParam(required = false) String sectionContext,
                               @RequestParam(required = false) Integer startChunk,
                               @RequestParam(required = false) Integer endChunk,
+                              @RequestParam(required = false) String studyMode,
+                              @RequestParam(required = false) String examTrack,
                               HttpServletResponse response) {
         documentService.verifyOwnership(docId);
         Document doc = documentService.getById(docId);
@@ -109,7 +113,7 @@ public class MindMapController {
             final long[] lastFlush = {System.currentTimeMillis()};
             try {
                 AiMindMapGenerator.MindMapResult result = aiMindMapGenerator.generateStream(
-                        docId, docUuid, sectionContext, startChunk, endChunk,
+                        docId, docUuid, sectionContext, startChunk, endChunk, studyMode, examTrack,
                         token -> {
                             if (cancelled.get()) return;
                             tokenBuffer.append(token);
