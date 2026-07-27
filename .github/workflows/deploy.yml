@@ -69,8 +69,9 @@ jobs:
     name: Deploy to Server
     needs: build-and-push
     runs-on: ubuntu-latest
-    # 如果 SSH_HOST secret 未配置则跳过（首次设置时不会报错）
-    if: ${{ vars.SSH_HOST != '' }}
+    permissions:
+      packages: read
+    if: vars.SSH_HOST != ''
     steps:
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1
@@ -84,8 +85,8 @@ jobs:
             cd ${{ vars.DEPLOY_PATH }}
 
             echo "=== 登录 GitHub Container Registry ==="
-            echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io \
-              --username ${{ github.repository_owner }} \
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io \
+              --username ${{ github.actor }} \
               --password-stdin
 
             echo "=== 拉取最新镜像 ==="
