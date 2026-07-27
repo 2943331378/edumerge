@@ -38,11 +38,10 @@ function FlowDiagram() {
             style={{ animationDelay: `${i * 120}ms` }}
           >
             <div className={cn(
-              "flex h-12 w-12 md:h-14 md:w-14 items-center justify-center rounded-2xl transition-all duration-500",
-              s.bg, "ring-1 ring-current/10",
-              "group-hover:scale-110 group-hover:shadow-lg",
+              "flex items-center justify-center transition-all duration-300",
+              "group-hover:scale-[1.03]",
             )}>
-              <s.icon className={cn("h-6 w-6 md:h-7 md:w-7", s.c)} />
+              <s.icon className={cn("h-8 w-8 md:h-9 md:w-9", s.c)} />
             </div>
             <span className="text-[11px] md:text-xs font-medium text-muted-foreground/60">
               {s.label}
