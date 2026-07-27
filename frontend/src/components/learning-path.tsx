@@ -115,7 +115,7 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
                             ? "bg-lime-500"
                             : sid === currentStep && isCurrent
                               ? "bg-primary"
-                              : "bg-muted-foreground/15",
+                              : "bg-muted-foreground/40",
                         )}
                       />
                     ))}

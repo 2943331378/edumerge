@@ -14,7 +14,7 @@ interface StatusBadgeProps {
 export function StatusBadge({ variant, children }: StatusBadgeProps) {
   return (
     <span
-      className={`inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium ${variants[variant]}`}
+      className={`inline-flex items-center rounded-[6px] px-2 py-0.5 text-[11px] font-medium ${variants[variant]}`}
     >
       {children}
     </span>
