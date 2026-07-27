@@ -622,7 +622,7 @@ export function AppSidebar({
           <X className="h-3 w-3" />
         </button>
         {doc.status === "done" ? (
-          <span className="inline-block h-2 w-2 rounded-full shrink-0 bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400/30 ring-1 ring-white/20" />
+          <span className="inline-block h-2 w-2 rounded-full shrink-0 bg-lime-500 shadow-[0_0_6px] shadow-lime-500/30 ring-1 ring-white/20" />
         ) : (
           <span className={cn(
             "inline-flex items-center gap-1 shrink-0 text-[10px] font-medium",

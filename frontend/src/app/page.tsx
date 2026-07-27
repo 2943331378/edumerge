@@ -140,7 +140,7 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
           <div className="relative z-10">
             <div className="h-14 w-14 rounded-xl bg-gradient-to-br from-amber-100 to-orange-100 dark:from-amber-900/40 dark:to-orange-900/30 flex items-center justify-center shadow-sm">
               {status === "COMPLETED" ? (
-                <CheckCircle2 className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2 className="h-6 w-6 text-lime-600 dark:text-lime-400" />
               ) : (
                 <FileText className="h-6 w-6 text-amber-700 dark:text-amber-400 animate-pulse" />
               )}
@@ -160,12 +160,12 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
                 <div className="flex flex-col items-center">
                   <div className={cn(
                     "w-2 h-2 rounded-full transition-all duration-500 shrink-0",
-                    isDone ? "bg-emerald-500 dark:bg-emerald-400" : isActive ? "bg-amber-500 dark:bg-amber-400 shadow-sm shadow-amber-400/50" : "bg-muted-foreground/15",
+                    isDone ? "bg-lime-500 dark:bg-lime-400" : isActive ? "bg-blue-400 dark:bg-blue-400 shadow-sm shadow-blue-400/30" : "bg-muted-foreground/15",
                   )} />
                   {!isLast && (
                     <div className={cn(
                       "w-px h-6 transition-colors duration-500",
-                      isDone ? "bg-emerald-300 dark:bg-emerald-700" : "bg-muted-foreground/10",
+                      isDone ? "bg-lime-300 dark:bg-lime-700" : "bg-muted-foreground/10",
                     )} />
                   )}
                 </div>
@@ -173,12 +173,12 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
                 <div className="pb-4 -mt-0.5">
                   <p className={cn(
                     "text-xs font-medium transition-colors duration-300",
-                    isActive ? "text-amber-700 dark:text-amber-300" : isDone ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground/40",
+                    isActive ? "text-blue-600 dark:text-blue-300" : isDone ? "text-lime-700 dark:text-lime-400" : "text-muted-foreground/40",
                   )}>
                     {stage.label}
                     <span className={cn(
                       "ml-1.5 font-normal",
-                      isActive ? "text-amber-600/60 dark:text-amber-400/50" : isDone ? "text-emerald-600/50 dark:text-emerald-400/40" : "text-muted-foreground/25",
+                      isActive ? "text-blue-500/60 dark:text-blue-400/50" : isDone ? "text-lime-600/50 dark:text-lime-400/40" : "text-muted-foreground/25",
                     )}>
                       {stage.desc}
                     </span>
@@ -893,12 +893,12 @@ export default function HomePage() {
                       className={cn(
                         "inline-block h-1.5 w-1.5 rounded-full shrink-0",
                         s.docStatus === "COMPLETED"
-                          ? "bg-emerald-500"
+                          ? "bg-lime-500"
                           : s.docStatus === "FAILED"
                             ? "bg-destructive"
                             : s.docStatus === "PROCESSING"
-                              ? "bg-amber-400 animate-pulse"
-                              : "bg-amber-400 animate-pulse",
+                              ? "bg-blue-400 animate-pulse"
+                              : "bg-blue-400 animate-pulse",
                       )}
                     />
                   </div>
