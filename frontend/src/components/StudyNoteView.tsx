@@ -205,6 +205,9 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
     };
   }, []);
 
+  // TOC 收起/展开
+  const [tocOpen, setTocOpen] = useState(true);
+
   // 编辑模式状态
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState("");
@@ -660,7 +663,10 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
         ) : !note?.content ? (
           <EmptyState title="尚无学习笔记" description="一键生成后，系统会提炼中文概述、核心知识点、易混淆点和复习问题。" onGenerate={handleGenerate} generating={generating} onCancelGeneration={cancelGeneration} requirements={requirements} onRequirementsChange={setRequirements} />
         ) : (
-          <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+          <div className={cn(
+            "mx-auto grid max-w-6xl grid-cols-1 gap-4",
+            tocOpen && "lg:grid-cols-[minmax(0,1fr)_280px]",
+          )}>
             {editing ? (
               /* T2: 分栏编辑器 — 移动端上下、桌面端左右 */
               <div className="col-span-1 lg:col-span-2 grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -700,7 +706,7 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
                   </CardContent>
                 </Card>
 
-                <aside className="space-y-3">
+                <aside className={cn("space-y-3", !tocOpen && "hidden lg:hidden")}>
                   {/* T1: 动态目录 */}
                   {headings.length > 0 && (
                     <Card className="rounded-2xl border-border/60 bg-muted/20 shadow-sm">
@@ -708,6 +714,15 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
                         <div className="flex items-center gap-2 text-sm font-medium text-foreground/80">
                           <BookOpenCheck className="h-4 w-4 text-teal-500" />
                           目录
+                          <button
+                            onClick={() => setTocOpen(false)}
+                            className="ml-auto rounded-lg p-1 text-muted-foreground/40 hover:text-muted-foreground hover:bg-muted/40 transition-colors"
+                            title="收起目录"
+                          >
+                            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                              <path d="M4 6l4 4 4-4" />
+                            </svg>
+                          </button>
                         </div>
                         <nav className="mt-3 space-y-0.5 text-xs">
                           {headings.map((h) => (
@@ -740,6 +755,17 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
                 </Card>
               )}
             </aside>
+                {/* TOC 收起后的浮动展开按钮 */}
+                {!tocOpen && headings.length > 0 && (
+                  <button
+                    onClick={() => setTocOpen(true)}
+                    className="fixed right-4 bottom-20 z-30 flex items-center gap-2 rounded-xl border border-border/60 bg-card/95 px-3 py-2 text-xs text-muted-foreground shadow-lg backdrop-blur hover:text-foreground/80 hover:border-teal-500/40 hover:bg-teal-50/80 dark:hover:bg-teal-950/40 transition-all"
+                    title="展开目录"
+                  >
+                    <BookOpenCheck className="h-3.5 w-3.5 text-teal-500" />
+                    目录
+                  </button>
+                )}
               </>
             )}
           </div>

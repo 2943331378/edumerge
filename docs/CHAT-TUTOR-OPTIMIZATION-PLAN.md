@@ -828,7 +828,7 @@ app:
 
 ## 13. 分阶段落地路线
 
-### 进度快照（2026-07-23 最终更新）
+### 进度快照（2026-07-24 更新）
 
 | 阶段 | 状态 | 实际情况 |
 |------|------|----------|
@@ -837,9 +837,10 @@ app:
 | Phase 2 · 能办事 | 🟢 **全部完成** | Agent 模型切换到 v4-pro、首轮仅生成工具、tool_choice=AUTO、sectionId 可选自动解析、确认卡片结果展示、**澄清轮**（歧义检测上提路由层，上下文感知可点击芯片）、**章节约束检索**（Milvus chunk 范围过滤）、**会话内 DRILL**（内嵌答题卡：MCQ+填空、即时判分）、**前端 SSE 抽取 lib/sse.ts** |
 | Phase 3 · 记得你 | 🟢 **全部完成** | `learner_memory` 表 + 自动写入钩子（测验 ≤80%→WEAK / 闪卡 quality≤2→WEAK / 负反馈→FACT）+ MemoryPanel + 偏好设置 + Agent 记忆摘要注入 |
 | Phase 4 · 增强 | 🟢 **P0/P1 全部完成** | 斜杠命令、置信度展示、品牌人格、引用一致性、动效 a11y focus trap、检索缓存 Redis、可观测性 runId+MDC、Parent-child 邻接扩展 |
+| UI 优化（2026-07-24） | 🟢 完成 | 消息布局 ChatGPT 化(用户右/AI左气泡)、品牌标识统一(赤陶渐变菱形M)、会话/模式/章节折叠下拉、斜杠命令垂直列表+键盘导航(↑↓Enter/Esc)、Mermaid 图表渲染、KaTeX 公式(\(\)预处理+去rehypeSanitize防MathML剥离)、表格横竖边框、面板可拖拽宽度(320-720px)、abort AbortError修复、历史顺序修复(reverse) |
 | Phase 5 · 远期 | ⚪ P2 按需 | Hybrid 检索（向量+BM25）、规划模式、语音输入 |
 
-> **核查说明**：2026-07-23 完成 Phase 0–4 全部 P0/P1 项目。Phase 2 最初的 LLM 调用问题已通过模型切换(v4-pro)+首轮工具限定+确定性歧义检测上提路由层解决。剩余 C8(Hybrid检索)和 E5(规划模式)属 P2 按需启动。
+> **核查说明**：2026-07-23 完成 Phase 0–4 全部 P0/P1 项目。2026-07-24 完成 UI 优化（消息布局/品牌标识/折叠下拉/Mermaid/KaTeX/表格/拖拽宽度/abort 修复/历史顺序，commit `38fcc05`）。剩余 C8(Hybrid检索)和 E5(规划模式)属 P2 按需启动。
 
 ### Phase 0 · 对齐（2–3 天）
 
@@ -1085,7 +1086,8 @@ app:
 | v1.4 | 2026-07-23 | Phase 2 架构完成：IntentRouter + TutorAgentLoop + ToolRegistry（10工具）+ SSE v2 + confirm 端点 + 前端卡片组件。**待解决**：DeepSeek 不主动调生成工具（见 §13） |
 | v1.5 | 2026-07-23 | Phase 1 全部完成：TutorWorkspace 三模式布局（Docked/Overlay/Full）+ `/tutor` 移动端全屏路由 + Pin 持久化 + 删除废弃 ChatDrawer（commit `460229c`） |
 | v1.6 | 2026-07-23 | Phase 2 收尾 + Phase 3 全部 + P0/P1 全部（共 9 项增强）。Phase 2：Agent v4-pro + 首轮工具限定 + 澄清轮（歧义检测上提路由层）+ 章节约束检索 + 会话内 DRILL。Phase 3：learner_memory + 自动写入钩子 + MemoryPanel + 偏好设置。增强项：SSE 抽取 lib/sse.ts、斜杠命令、置信度展示、品牌人格、引用一致性、a11y focus trap、检索缓存、可观测性、Parent-child 扩展 |
+| v1.7 | 2026-07-24 | UI 优化（commit `38fcc05`）：消息布局 ChatGPT 化(用户右对齐气泡/AI左对齐avatar)、品牌标识统一(赤陶渐变菱形M)、会话列表折叠下拉、模式/章节选择折叠下拉、斜杠命令垂直列表+键盘导航、Mermaid 图表渲染(pre检测language-mermaid)、KaTeX 公式(preprocessLatex转\(\)→$ + 去 rehypeSanitize 防 MathML 剥离)、表格横竖边框+斑马纹、面板可拖拽宽度(320-720px)、abort AbortError 修复(reader.cancel await)、历史顺序修复(reverse)、斜杠命令 Enter 闭包修复(onSend overrideText) |
 
 **下一步**：
 1. **解决确认卡片触发问题**（Phase 2 收尾）：DeepSeek 调完只读工具后不继续调 `generate_quiz_for_section`。排查方向：① 尝试 `toolChoice("auto")` 或 `toolChoice(required)` 强制工具调用 ② 检查 DeepSeek API 是否支持 parallel tool calls ③ 备选方案：前端在 Agent 回答中检测到"出题"意图时直接展示生成按钮（绕过 LLM 决策）
-2. **Phase 3 · 记得你**：`learner_memory` 表 + 读写 API + 打开时主动建议 + 偏好学习
+2. **Phase 5 · 远期**（P2 按需）：Hybrid 检索（向量+BM25）、规划模式、语音输入

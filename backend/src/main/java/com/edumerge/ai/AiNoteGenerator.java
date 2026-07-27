@@ -205,6 +205,7 @@ public class AiNoteGenerator extends AiGeneratorBase {
                   2. 边标签禁止使用引号：A -->|标签文字| B。
                   3. subgraph 标题禁止括号：subgraph 标题名称。
                   4. 节点 ID 只用英文字母和数字：A、B、node1，禁止中文 ID。
+                  5. sequenceDiagram 消息文本（`A->>B: 文本`）和 Note 文本（`Note over A,B: 文本`）**禁止使用半角分号 `;`**，否则会触发 "Syntax error in text" 导致渲染崩溃。必须改用全角分号 `；`、逗号或破折号。示例：写 `354 start mail input, end with <CR><LF>` 而非 `354 start mail input; end with <CR><LF>`。消息文本中的尖括号 `<>` 可直接使用（如 `MAIL FROM:<x@y.com>`），但禁止使用 HTML 实体 `&lt;` `&gt;`。
                 *(在此处输出 ```mermaid 代码块，并在图表前后各加一行说明文字)*
 
                 ### 方式二：图表占位符（Mermaid 无法表达时的备选方案）

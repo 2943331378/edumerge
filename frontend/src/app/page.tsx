@@ -893,11 +893,11 @@ export default function HomePage() {
                       className={cn(
                         "inline-block h-1.5 w-1.5 rounded-full shrink-0",
                         s.docStatus === "COMPLETED"
-                          ? "bg-lime-500"
+                          ? "bg-emerald-500"
                           : s.docStatus === "FAILED"
                             ? "bg-destructive"
                             : s.docStatus === "PROCESSING"
-                              ? "bg-blue-400 animate-pulse"
+                              ? "bg-amber-400 animate-pulse"
                               : "bg-amber-400 animate-pulse",
                       )}
                     />

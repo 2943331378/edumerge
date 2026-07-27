@@ -104,6 +104,15 @@ function sanitizeMermaid(raw: string): string {
     }
   }
 
+  // ── 6. sequenceDiagram: 消息/Note 文本里的半角分号 ; → 全角 ； ──
+  // mermaid 11.x 的 sequenceDiagram 词法器会把消息/Note 文本里的半角分号当作语句
+  // 终止符, 导致 "Syntax error in text". 实测双引号/单引号均无法保护, HTML 实体
+  // (&lt;/&gt;) 反而触发新错误, 唯一可行方案是替换成全角分号. sequenceDiagram 语法
+  // 本身不使用半角分号, 故整块替换安全.
+  if (/^\s*sequenceDiagram\b/im.test(code)) {
+    code = code.replace(/;/g, '；');
+  }
+
   return code;
 }
 

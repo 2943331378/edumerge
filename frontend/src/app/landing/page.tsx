@@ -7,7 +7,7 @@ import { BrandMark } from "@/components/BrandMark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
   FileText, NotebookText, GitFork, Layers, HelpCircle, BookOpen,
-  ArrowRight, Sparkles, Shield, Zap, Play, ChevronRight,
+  ArrowRight, Shield, Zap, Play, ChevronRight,
   Menu, X, Brain,
 } from "lucide-react";
 
@@ -73,55 +73,7 @@ const ARTIFACTS = [
   { icon: Brain, label: "知识图谱", color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10", border: "border-teal-500/20", delay: 400 },
 ];
 
-/* ─── 流程步骤可视化（用于下方的精简版 6 步展示） ─── */
-const FLOW_STEPS = [
-  { icon: FileText, label: "上传文档", color: "text-primary", bg: "bg-primary/10" },
-  { icon: NotebookText, label: "生成笔记", color: "text-primary", bg: "bg-primary/10" },
-  { icon: GitFork, label: "思维导图", color: "text-primary", bg: "bg-primary/10" },
-  { icon: Layers, label: "闪卡记忆", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
-  { icon: HelpCircle, label: "测验巩固", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10" },
-  { icon: BookOpen, label: "学习日志", color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10" },
-];
-
-/* ─── 特性卡片数据 ─── */
-const FEATURES = [
-  {
-    icon: FileText,
-    title: "智能大纲提取",
-    desc: "AI 自动识别文档章节结构，勾选指定范围生成内容",
-    color: "from-primary to-primary/80",
-  },
-  {
-    icon: NotebookText,
-    title: "AI 学习笔记",
-    desc: "自动提炼关键概念、公式、案例，生成结构化笔记",
-    color: "from-primary to-primary/80",
-  },
-  {
-    icon: GitFork,
-    title: "思维导图",
-    desc: "可视化知识脉络，支持拖拽交互与 PNG 导出",
-    color: "from-primary to-primary/80",
-  },
-  {
-    icon: Layers,
-    title: "闪卡记忆",
-    desc: "AI 生成正反面闪卡，基于 SM-2 算法间隔重复",
-    color: "from-amber-500 to-amber-600",
-  },
-  {
-    icon: HelpCircle,
-    title: "测验巩固",
-    desc: "自动出题检验掌握程度，错题收录到全局错题本",
-    color: "from-amber-500 to-amber-600",
-  },
-  {
-    icon: Sparkles,
-    title: "AI 对话助手",
-    desc: "基于文档内容的 RAG 问答，回答可追溯到原文",
-    color: "from-teal-500 to-teal-600",
-  },
-];
+/* ─── 已移除未使用的 FLOW_STEPS / FEATURES 常量（保留上方 ARTIFACTS） ─── */
 
 /* ══════════════════════════════════════════════════════════════
    Landing Page
@@ -238,7 +190,7 @@ export default function LandingPage() {
          ════════════════════════════════════════════════════════ */}
       <section className="relative z-10 flex flex-col items-center px-4 pt-14 sm:pt-24 pb-8 sm:pb-12">
         {/* ── 主标题 ── */}
-        <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight leading-tight text-center max-w-4xl">
+        <h1 className="font-brand-heading text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight leading-tight text-center max-w-4xl">
           上传一份材料，
           <br />
           <span className="text-primary">AI 把它变成你的知识体系</span>
@@ -322,7 +274,7 @@ export default function LandingPage() {
                   className={cn(
                     "flex flex-col items-center gap-1 px-2.5 py-2 rounded-xl border transition-all",
                     a.bg, a.border,
-                    "hover:scale-105 hover:shadow-sm cursor-default",
+                    "hover:shadow-sm cursor-default",
                   )}
                   style={{ animationDelay: `${a.delay}ms` }}
                 >
@@ -384,7 +336,7 @@ export default function LandingPage() {
             className={cn(
               "inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold",
               "bg-primary text-primary-foreground shadow-lg shadow-primary/25",
-              "hover:shadow-xl hover:shadow-primary/35 hover:scale-[1.02] active:scale-[0.98]",
+              "hover:shadow-xl hover:shadow-primary/35 active:scale-[0.98]",
               "transition-all duration-200",
             )}
           >

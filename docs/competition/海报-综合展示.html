@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EduMerge · 学习智能体</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --paper: #faf8f5;
+    --ink: #1a1714;
+    --red: #d93838;
+    --graphite: #777;
+    --navy: #3d5a80;
+    --rule: #e3ded8;
+    --warm-bg: #f3efe9;
+  }
+
+  body {
+    background: #e8e5df;
+    display: flex;
+    justify-content: center;
+    padding: 36px 20px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .poster {
+    width: 1200px;
+    background: var(--paper);
+    box-shadow: 0 2px 40px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.06);
+    position: relative;
+  }
+
+  .poster::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 72px;
+    width: 1px; height: 100%;
+    background: var(--rule);
+    z-index: 0;
+  }
+
+  /* ── Shared ── */
+  .section-label {
+    font-size: 11px;
+    color: var(--graphite);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  /* ── Top bar ── */
+  .top-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 28px 56px 28px 104px;
+    border-bottom: 1px solid var(--rule);
+    position: relative;
+    z-index: 1;
+  }
+  .top-bar .eyebrow {
+    font-size: 12px;
+    color: var(--red);
+    letter-spacing: 0.12em;
+    font-weight: 500;
+  }
+  .top-bar .meta {
+    font-size: 11px;
+    color: var(--graphite);
+    text-align: right;
+    line-height: 1.6;
+  }
+
+  /* ── Hero ── */
+  .hero {
+    padding: 40px 56px 40px 104px;
+    position: relative;
+    z-index: 1;
+    border-bottom: 1px solid var(--rule);
+  }
+  .hero h1 {
+    font-family: 'Noto Serif SC', serif;
+    font-size: 64px;
+    font-weight: 900;
+    line-height: 1.12;
+    letter-spacing: 0.02em;
+    color: var(--ink);
+    max-width: 800px;
+  }
+  .hero h1 em { font-style: normal; color: var(--red); }
+  .hero .sub {
+    font-size: 16px;
+    line-height: 1.6;
+    color: var(--graphite);
+    max-width: 540px;
+    margin-top: 14px;
+  }
+
+  /* ── Curve ── */
+  .curve-section {
+    padding: 32px 56px 32px 104px;
+    position: relative;
+    z-index: 1;
+    border-bottom: 1px solid var(--rule);
+    display: flex;
+    gap: 40px;
+    align-items: center;
+  }
+  .curve-section .curve-left {
+    flex: 1;
+    min-width: 0;
+  }
+  .curve-section .curve-left svg {
+    width: 100%;
+    height: 180px;
+  }
+  .curve-section .curve-right {
+    width: 280px;
+    flex-shrink: 0;
+    font-size: 13px;
+    line-height: 1.8;
+    color: var(--graphite);
+  }
+  .curve-section .curve-right strong {
+    display: block;
+    color: var(--ink);
+    margin-bottom: 4px;
+  }
+  .curve-section .curve-right .agent-note {
+    color: var(--red);
+  }
+
+  /* ── Two-column content ── */
+  .two-col {
+    display: flex;
+    position: relative;
+    z-index: 1;
+  }
+  .two-col .col {
+    flex: 1;
+    padding: 32px 40px 28px 104px;
+  }
+  .two-col .col:first-child {
+    border-right: 1px solid var(--rule);
+  }
+  .two-col .col:last-child {
+    padding-left: 40px;
+    padding-right: 56px;
+  }
+  .two-col .col h2 {
+    font-family: 'Noto Serif SC', serif;
+    font-size: 20px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .two-col .col h3 {
+    font-size: 13px;
+    color: var(--graphite);
+    font-weight: 400;
+    margin-bottom: 16px;
+  }
+
+  /* ── Contrast ── */
+  .contrast-list {
+    list-style: none;
+    font-size: 14px;
+    line-height: 2;
+  }
+  .contrast-list.traditional li::before {
+    content: '';
+    display: inline-block;
+    width: 5px; height: 5px;
+    background: var(--graphite);
+    border-radius: 50%;
+    margin-right: 10px;
+    vertical-align: middle;
+    margin-bottom: 1px;
+    opacity: 0.5;
+  }
+  .contrast-list.agent li::before {
+    content: '';
+    display: inline-block;
+    width: 5px; height: 5px;
+    background: var(--red);
+    border-radius: 50%;
+    margin-right: 10px;
+    vertical-align: middle;
+    margin-bottom: 1px;
+  }
+  .contrast-list .result {
+    color: var(--graphite);
+    font-style: italic;
+    font-size: 12px;
+    margin-top: 4px;
+  }
+
+  /* ── Architecture ── */
+  .arch-flow {
+    font-size: 13px;
+    line-height: 1.9;
+  }
+  .arch-flow .step {
+    margin-bottom: 10px;
+    padding-left: 0;
+  }
+  .arch-flow .step-name {
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .arch-flow .step-arrow {
+    color: var(--rule);
+    margin: 0 6px;
+  }
+
+  /* ── Matrix ── */
+  .matrix-section {
+    padding: 28px 56px 28px 104px;
+    position: relative;
+    z-index: 1;
+    border-top: 1px solid var(--rule);
+  }
+  .matrix-tags {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  .matrix-tag {
+    padding: 4px 14px;
+    font-size: 12px;
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    color: var(--ink);
+  }
+  .matrix-tag.key {
+    border-color: var(--red);
+    color: var(--red);
+    font-weight: 600;
+    background: #fef8f6;
+  }
+
+  /* ── Footer ── */
+  .footer {
+    padding: 24px 56px 32px 104px;
+    position: relative;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-top: 1px solid var(--rule);
+  }
+  .footer .tagline {
+    font-family: 'Noto Serif SC', serif;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.6;
+  }
+  .footer .tagline em { font-style: normal; color: var(--red); }
+  .footer .info {
+    font-size: 11px;
+    color: var(--graphite);
+    text-align: right;
+    line-height: 1.8;
+  }
+</style>
+</head>
+<body>
+<div class="poster">
+
+  <!-- Top bar -->
+  <div class="top-bar">
+    <div class="eyebrow">2026 鸿蒙高校创新赛 · Agent 创新赛道 · 智融</div>
+    <div class="meta">
+      HarmonyOS 6/7 · 鸿蒙智能体框架 2.0<br>
+      EduMerge 学习智能体
+    </div>
+  </div>
+
+  <!-- Hero -->
+  <section class="hero">
+    <h1>你学到哪里 · 忘了什么 · 该练什么<br><em>它都知道</em></h1>
+    <p class="sub">不等着你提问，而是主动感知遗忘临界点，在对的时刻精准介入。不是图书馆员，是教练。</p>
+  </section>
+
+  <!-- Curve + annotation (side by side) -->
+  <section class="curve-section">
+    <div class="curve-left">
+      <div class="section-label" style="margin-bottom:8px;">Agent 的感知基础 — 艾宾浩斯遗忘曲线 + SM-2 算法</div>
+      <svg viewBox="0 0 680 170" preserveAspectRatio="xMidYMid meet">
+        <line x1="60" y1="12" x2="60" y2="146" stroke="#e3ded8" stroke-width="1"/>
+        <line x1="60" y1="146" x2="650" y2="146" stroke="#e3ded8" stroke-width="1"/>
+        <line x1="60" y1="46" x2="650" y2="46" stroke="#e8e5e0" stroke-width="0.5" stroke-dasharray="4,4"/>
+        <line x1="60" y1="96" x2="650" y2="96" stroke="#e8e5e0" stroke-width="0.5" stroke-dasharray="4,4"/>
+        <text x="52" y="18" text-anchor="end" font-size="9" fill="#999" font-family="system-ui">100%</text>
+        <text x="52" y="52" text-anchor="end" font-size="9" fill="#999" font-family="system-ui">67%</text>
+        <text x="52" y="102" text-anchor="end" font-size="9" fill="#999" font-family="system-ui">33%</text>
+        <text x="52" y="150" text-anchor="end" font-size="9" fill="#999" font-family="system-ui">0%</text>
+        <text x="355" y="166" text-anchor="middle" font-size="9" fill="#999" font-family="system-ui">时间 →</text>
+
+        <!-- Natural forgetting -->
+        <path d="M 60,18 C 100,22 130,42 170,74 C 220,112 280,132 350,144 C 420,148 500,148 650,146"
+              fill="none" stroke="#d4cfc8" stroke-width="1.5" stroke-dasharray="8,4"/>
+
+        <!-- Agent intervention 1 -->
+        <circle cx="170" cy="72" r="4" fill="#d93838"/>
+        <line x1="170" y1="72" x2="170" y2="148" stroke="#d93838" stroke-width="0.5" stroke-dasharray="3,3" opacity="0.25"/>
+        <path d="M 170,72 C 190,62 210,42 250,38" fill="none" stroke="#d93838" stroke-width="1.8"/>
+        <circle cx="250" cy="38" r="2.5" fill="#d93838"/>
+
+        <!-- Decay again -->
+        <path d="M 250,38 C 300,62 350,82 400,96 C 430,102 450,104 470,104"
+              fill="none" stroke="#d4cfc8" stroke-width="1.5" stroke-dasharray="8,4"/>
+
+        <!-- Agent intervention 2 -->
+        <circle cx="420" cy="98" r="4" fill="#d93838"/>
+        <line x1="420" y1="98" x2="420" y2="148" stroke="#d93838" stroke-width="0.5" stroke-dasharray="3,3" opacity="0.25"/>
+        <path d="M 420,98 C 440,82 460,58 500,46" fill="none" stroke="#d93838" stroke-width="1.8"/>
+        <circle cx="500" cy="46" r="2.5" fill="#d93838"/>
+
+        <!-- Long-term -->
+        <path d="M 500,46 C 540,56 580,56 620,52 C 640,48 650,44 650,44"
+              fill="none" stroke="#3d5a80" stroke-width="2"/>
+        <circle cx="620" cy="52" r="3.5" fill="#d93838"/>
+        <line x1="620" y1="52" x2="620" y2="148" stroke="#d93838" stroke-width="0.5" stroke-dasharray="3,3" opacity="0.25"/>
+
+        <!-- Labels -->
+        <text x="640" y="125" text-anchor="end" font-size="10" fill="#3d5a80" font-family="system-ui">长期记忆</text>
+        <text x="540" y="138" text-anchor="end" font-size="9" fill="#b0a99f" font-family="system-ui">自然遗忘</text>
+
+        <!-- Legend -->
+        <rect x="60" y="6" width="155" height="28" rx="2" fill="#faf8f5" fill-opacity="0.85"/>
+        <line x1="72" y1="20" x2="100" y2="20" stroke="#d4cfc8" stroke-width="1.5" stroke-dasharray="6,3"/>
+        <text x="106" y="23" font-size="9" fill="#999" font-family="system-ui">自然遗忘</text>
+        <circle cx="175" cy="20" r="3" fill="#d93838"/>
+        <text x="184" y="23" font-size="9" fill="#d93838" font-family="system-ui">Agent 介入点</text>
+      </svg>
+    </div>
+    <div class="curve-right">
+      <strong>新学内容 1 天后遗忘 67%</strong>
+      每个知识点都有自己的遗忘曲线。Agent 在遗忘临界点前主动介入，而不是等你想起来复习。
+      <br><br>
+      <span class="agent-note">● 第 1 次介入：首次学习后 24h<br>
+      ● 第 2 次介入：间隔延长至 3 天<br>
+      ● 第 N 次介入：已进入长期记忆</span>
+    </div>
+  </section>
+
+  <!-- Two columns: contrast + architecture -->
+  <div class="two-col">
+    <!-- Left: Contrast -->
+    <div class="col">
+      <div class="section-label" style="margin-bottom:10px;">对比</div>
+      <h2 style="color:var(--graphite);">传统学习工具</h2>
+      <h3>学生手动完成每一步，消耗意志力</h3>
+      <ul class="contrast-list traditional">
+        <li>记住什么该复习</li>
+        <li>翻笔记找题目</li>
+        <li>做题</li>
+        <li>对答案</li>
+        <li>判断薄弱点</li>
+        <li>重复以上</li>
+      </ul>
+      <p class="result">每一步都在消耗学习中最稀缺的资源</p>
+    </div>
+
+    <!-- Right: Agent -->
+    <div class="col">
+      <div class="section-label" style="margin-bottom:10px;">&nbsp;</div>
+      <h2 style="color:var(--red);">EduMerge 学习 Agent</h2>
+      <h3>Agent 自动闭环，用户只需表达意图</h3>
+      <ul class="contrast-list agent">
+        <li>自动感知遗忘临界点</li>
+        <li>诊断薄弱点 · 提取错题</li>
+        <li>生成针对性练习</li>
+        <li>跨设备推送提醒</li>
+        <li>收集结果 · 更新画像</li>
+        <li>安排下次复习 — 闭环</li>
+      </ul>
+      <p class="result" style="color:var(--red);">从诊断到闭环，全程自动</p>
+    </div>
+  </div>
+
+  <!-- Architecture (compact) -->
+  <div class="two-col" style="border-top:1px solid var(--rule);">
+    <div class="col">
+      <div class="section-label" style="margin-bottom:10px;">Agent 架构</div>
+      <div class="arch-flow">
+        <div class="step">
+          <span class="step-name">意图路由</span>
+          <span class="step-arrow">→</span> 简单问答走快速通道 (&lt;3s)
+          <span class="step-arrow">→</span> 模糊意图先反问澄清
+          <span class="step-arrow">→</span> 教学任务切入 Agent 工具循环
+        </div>
+        <div class="step">
+          <span class="step-name">感知层</span> 文档检索 · 薄弱点诊断 · 到期卡片 · 错题本 · 章节定位
+        </div>
+        <div class="step">
+          <span class="step-name">决策层</span> 分析 L2 学习画像 → 选择教学模式 → 规划工具链
+        </div>
+        <div class="step">
+          <span class="step-name">执行层</span> 生成闪卡 · 测验 · 笔记 → SSE 流式可观察 → 用户审核
+        </div>
+        <div class="step">
+          <span class="step-name">闭环</span> 收集反馈 → 更新三层记忆 → 安排下次介入
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="section-label" style="margin-bottom:10px;">三层记忆</div>
+      <div class="arch-flow">
+        <div class="step">
+          <span class="step-name">L1 会话记忆</span> — 对话上下文，理解指代和省略
+        </div>
+        <div class="step">
+          <span class="step-name">L2 学习画像</span> — 遗忘曲线 · 正确率 · 错题模式 · 学习节奏
+        </div>
+        <div class="step">
+          <span class="step-name">L3 知识库</span> — Milvus 向量存储 + 跨文档知识图谱
+        </div>
+        <br>
+        <span style="font-size:12px;color:var(--red);">L2 驱动 L1：同一问题，不同用户得到不同的回答和后续动作</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Matrix -->
+  <section class="matrix-section">
+    <div class="section-label">个性化决策矩阵</div>
+    <div class="matrix-tags">
+      <span class="matrix-tag key">8 学科</span>
+      <span class="matrix-tag key">× 8 考试赛道</span>
+      <span class="matrix-tag key">× 5 教学模式</span>
+      <span class="matrix-tag">数学 · 算法 · 编程 · 医学 · 人文 · 自然科学 · 计算机理论 · 通用</span>
+      <span class="matrix-tag">考研政治 · 英语 · 数学 · 专业课 · 考公行测 · 申论 · 公基 · 自定义</span>
+      <span class="matrix-tag">精讲 · 启发 · 应试 · 陪练 · 规划</span>
+      <span class="matrix-tag" style="border-color:var(--navy);color:var(--navy);">反幻觉 RAG 架构 · 来源锚定 · 无依据即拒答 · 可观察的思考过程</span>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="tagline">
+      传统学习工具<em>等用户来</em>，我们的 Agent <em>到用户面前去</em>
+    </div>
+    <div class="info">团队：智融</div>
+  </footer>
+
+</div>
+</body>
+</html>

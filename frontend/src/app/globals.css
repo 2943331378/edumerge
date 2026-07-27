@@ -50,6 +50,12 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* 管理端语义色 — 对齐 DESIGN-ADMIN 专有 token，落地为 Tailwind 工具类 */
+  --color-accent-positive: var(--accent-positive);
+  --color-accent-warning: var(--accent-warning);
+  --color-accent-negative: var(--accent-negative);
+  --color-accent-info: var(--accent-info);
 }
 
 :root {
@@ -95,6 +101,12 @@
   --accent-teal:     oklch(0.50 0.14 175);     /* 青绿 */
   --accent-slate:    oklch(0.55 0.03 260);     /* 石板灰（末级） */
   --accent-purple:   oklch(0.52 0.18 300);     /* 紫罗兰 */
+
+  /* 管理端语义色 — 对齐 DESIGN-ADMIN 专有 token */
+  --accent-positive: #10B981;   /* 增长/在线/成功 */
+  --accent-warning:  #F59E0B;   /* 警告/新注册 */
+  --accent-negative: #EF4444;   /* 下降/错误/禁用 */
+  --accent-info:     #3B82F6;   /* 信息/链接 */
 
   --radius: 0.625rem;
   --sidebar: oklch(0.97 0.01 70);

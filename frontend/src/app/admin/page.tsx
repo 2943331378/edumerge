@@ -84,8 +84,8 @@ export default function AdminDashboard() {
 
   const eventColor = (type: string) => {
     switch (type) {
-      case "upload": return "bg-blue-500";
-      case "quiz": return "bg-amber-500";
+      case "upload": return "bg-accent-info";
+      case "quiz": return "bg-accent-warning";
       case "flashcard": return "bg-primary";
       case "chat": return "bg-primary";
       default: return "bg-muted-foreground";
@@ -148,13 +148,10 @@ export default function AdminDashboard() {
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2.5">
                         <div
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold text-white"
-                          style={{
-                            background:
-                              u.activityLevel === "active"
-                                ? "var(--primary)"
-                                : "#6B6560",
-                          }}
+                          className={cn(
+                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold text-white",
+                            u.activityLevel === "active" ? "bg-primary" : "bg-muted-foreground",
+                          )}
                         >
                           {(u.displayName ?? u.username).charAt(0)}
                         </div>

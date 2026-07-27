@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EduMerge Landing Hero · 衬线对比稿</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700&family=Noto+Sans+SC:wght@400;500;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --terracotta:#CC5C3C; --terracotta-dark:#B14A2D;
+    --cream:#F8F7F4; --card:#FFFFFF; --border:#E6E2DC;
+    --ink:#2D2926; --ink-2:#6B6560; --ink-3:#99948F;
+    --amber:#D97706; --teal:#0F9B8E;
+    --sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+    --serif:"Noto Serif SC","Playfair Display","Source Han Serif SC","Songti SC",serif;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--cream);color:var(--ink);font-family:var(--sans);padding:32px 20px;}
+  .wrap{max-width:1200px;margin:0 auto;}
+  .head{text-align:center;margin-bottom:22px;}
+  .head h1{font-size:20px;font-weight:700;margin:0 0 6px;}
+  .head p{font-size:13px;color:var(--ink-3);margin:0;}
+  .row{display:flex;gap:20px;align-items:stretch;}
+  .panel{flex:1;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;}
+  .panel.after{border-color:var(--terracotta);box-shadow:0 0 0 4px rgba(204,92,60,.08);}
+  .tag{display:inline-block;font-size:12px;font-weight:700;padding:4px 12px;border-radius:13px;}
+  .tag.before{color:var(--ink-2);background:#F1ECE6;}
+  .tag.after{color:var(--terracotta);background:#FBEDE8;}
+  .nav{display:flex;align-items:center;justify-content:space-between;margin-top:16px;}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;}
+  .diamond{width:16px;height:16px;background:var(--terracotta);transform:rotate(45deg);border-radius:3px;}
+  .nav-right{display:flex;align-items:center;gap:14px;font-size:13px;color:var(--ink-2);}
+  .btn-reg{background:var(--terracotta);color:#fff;padding:7px 14px;border-radius:8px;font-weight:600;}
+  .h1{font-size:32px;font-weight:700;line-height:1.35;margin:22px 0 0;}
+  .h1.serif{font-family:var(--serif);letter-spacing:-.01em;}
+  .h1 .accent{color:var(--terracotta);}
+  .sub{font-size:13px;color:var(--ink-2);margin-top:14px;}
+  .sub b{font-weight:600;}
+  .sub .r{color:var(--terracotta);} .sub .a{color:var(--amber);} .sub .t{color:var(--teal);}
+  .pipe{display:flex;align-items:center;gap:8px;margin-top:22px;font-size:11px;color:var(--ink-3);text-transform:uppercase;letter-spacing:1px;}
+  .pipe .track{flex:1;height:2px;background:linear-gradient(90deg,#E6E2DC,var(--terracotta));border-radius:2px;}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px;}
+  .chip{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;padding:9px 10px;border-radius:10px;}
+  .chip .dot{width:8px;height:8px;border-radius:50%;}
+  .c-pri{background:#FBEDE8;border:1px solid #F0D9D0;} .c-pri .dot{background:var(--terracotta);}
+  .c-amb{background:#FDF2E3;border:1px solid #F6E2C0;} .c-amb .dot{background:var(--amber);}
+  .c-tea{background:#E6F7F4;border:1px solid #C5ECE6;} .c-tea .dot{background:var(--teal);}
+  .cta{display:flex;gap:10px;margin-top:22px;}
+  .cta .primary{background:var(--terracotta);color:#fff;font-size:13px;font-weight:600;padding:11px 18px;border-radius:12px;}
+  .cta .ghost{border:1px solid var(--border);color:var(--ink);font-size:13px;font-weight:500;padding:11px 16px;border-radius:12px;}
+  .note{margin-top:22px;background:#FBEDE8;border:1px dashed var(--terracotta);border-radius:12px;padding:12px 14px;font-size:12px;line-height:1.7;color:#8A3A22;}
+  .note b{color:var(--terracotta-dark);}
+  .foot{text-align:center;margin-top:24px;font-size:11px;color:var(--ink-3);}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <h1>EduMerge Landing Hero · 衬线对比稿</h1>
+      <p>左：现状（系统无衬线）　·　右：建议（衬线 Noto Serif SC / Playfair Display）— 其余完全一致，仅 Hero 主标题字体不同</p>
+    </div>
+
+    <div class="row">
+      <!-- BEFORE -->
+      <div class="panel">
+        <span class="tag before">现状 · BEFORE</span>
+        <div class="nav">
+          <div class="brand"><span class="diamond"></span>智融 EduMerge</div>
+          <div class="nav-right"><span>登录</span><span class="btn-reg">免费注册</span></div>
+        </div>
+        <div class="h1">上传一份材料，<br><span class="accent">AI 把它变成你的知识体系</span></div>
+        <div class="sub">三步学好一份材料：<b class="r">读懂</b> · <b class="a">记住</b> · <b class="t">沉淀</b></div>
+        <div class="pipe"><span>你的材料</span><span class="track"></span><span>知识产出</span></div>
+        <div class="cards">
+          <div class="chip c-pri"><span class="dot"></span>学习笔记</div>
+          <div class="chip c-pri"><span class="dot"></span>思维导图</div>
+          <div class="chip c-amb"><span class="dot"></span>闪卡记忆</div>
+          <div class="chip c-amb"><span class="dot"></span>测验巩固</div>
+          <div class="chip c-tea"><span class="dot"></span>学习日志</div>
+          <div class="chip c-tea"><span class="dot"></span>知识图谱</div>
+        </div>
+        <div class="cta">
+          <span class="primary">免费开始使用 →</span>
+          <span class="ghost">先看看效果</span>
+        </div>
+      </div>
+
+      <!-- AFTER -->
+      <div class="panel after">
+        <span class="tag after">建议 · AFTER</span>
+        <div class="nav">
+          <div class="brand"><span class="diamond"></span>智融 EduMerge</div>
+          <div class="nav-right"><span>登录</span><span class="btn-reg">免费注册</span></div>
+        </div>
+        <div class="h1 serif">上传一份材料，<br><span class="accent">AI 把它变成你的知识体系</span></div>
+        <div class="sub">三步学好一份材料：<b class="r">读懂</b> · <b class="a">记住</b> · <b class="t">沉淀</b></div>
+        <div class="pipe"><span>你的材料</span><span class="track"></span><span>知识产出</span></div>
+        <div class="cards">
+          <div class="chip c-pri"><span class="dot"></span>学习笔记</div>
+          <div class="chip c-pri"><span class="dot"></span>思维导图</div>
+          <div class="chip c-amb"><span class="dot"></span>闪卡记忆</div>
+          <div class="chip c-amb"><span class="dot"></span>测验巩固</div>
+          <div class="chip c-tea"><span class="dot"></span>学习日志</div>
+          <div class="chip c-tea"><span class="dot"></span>知识图谱</div>
+        </div>
+        <div class="cta">
+          <span class="primary">免费开始使用 →</span>
+          <span class="ghost">先看看效果</span>
+        </div>
+        <div class="note">
+          <b>改动点：</b>Hero 主标题由系统无衬线改为衬线（中文 Noto Serif SC，拉丁文 Playfair Display）。温润学术感在最显眼处落地；小标签、按钮仍用无衬线，层级反而更清楚。
+        </div>
+      </div>
+    </div>
+
+    <div class="foot">Token 取自 DESIGN.md：terracotta #CC5C3C · cream #F8F7F4 · 字体 font-brand-heading 规格 600/-0.01em/1.3</div>
+  </div>
+</body>
+</html>
