@@ -38,6 +38,7 @@ export default function AdminSystemPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  // 预期配置（非实时检测，后续接入 health-check API）
   const services: ServiceItem[] = [
     { name: "Spring Boot 后端", version: "3.2.4 · 端口 8085", status: "running", detail: "运行中", icon: <Server className="h-4 w-4" /> },
     { name: "Milvus 向量库", version: "v2.6.0", status: "running", detail: `${stats?.documents ?? "-"} 文档已向量化`, icon: <Database className="h-4 w-4" /> },
@@ -55,7 +56,7 @@ export default function AdminSystemPage() {
     <div className="space-y-6">
       {/* Service Status */}
       <div>
-        <h2 className="mb-4 text-[15px] font-semibold">服务状态</h2>
+        <h2 className="mb-4 flex items-center gap-2 text-[15px] font-semibold">服务状态 <span className="text-[11px] font-normal text-muted-foreground/60">预期配置</span></h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {services.map((svc) => (
             <div key={svc.name} className="flex items-center gap-3 rounded-[10px] border border-border bg-card p-4 shadow-sm">

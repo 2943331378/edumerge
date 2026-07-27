@@ -133,7 +133,7 @@ export function TutorWorkspace({
         role="dialog"
         aria-modal="true"
         aria-label="Merge 导师"
-        className="fixed z-50 right-0 top-0 bottom-0 w-full max-w-[512px] flex flex-col bg-card shadow-lg border-l border-border animate-in slide-in-from-right duration-200 motion-reduce:animate-none"
+        className="fixed z-50 flex flex-col bg-card shadow-lg border-border animate-in duration-200 motion-reduce:animate-none right-0 top-0 bottom-0 w-full max-w-[512px] border-l slide-in-from-right max-md:inset-x-0 max-md:bottom-0 max-md:top-auto max-md:max-h-[60vh] max-md:max-w-none max-md:rounded-t-2xl max-md:border-t max-md:border-l-0 max-md:slide-in-from-bottom"
       >
         {topBar}
         {chatArea}
