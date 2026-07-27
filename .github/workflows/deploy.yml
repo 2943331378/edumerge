@@ -1,0 +1,101 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      service:
+        description: '要部署的服务 (backend / frontend / all)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - backend
+          - frontend
+
+env:
+  REGISTRY: ghcr.io
+  BACKEND_IMAGE: ghcr.io/${{ github.repository_owner }}/edumerge-backend
+  FRONTEND_IMAGE: ghcr.io/${{ github.repository_owner }}/edumerge-frontend
+
+jobs:
+  build-and-push:
+    name: Build & Push Docker Images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push Backend
+        if: ${{ github.event.inputs.service == 'all' || github.event.inputs.service == 'backend' || github.event_name == 'push' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./Dockerfile.backend
+          push: true
+          tags: |
+            ${{ env.BACKEND_IMAGE }}:latest
+            ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & Push Frontend
+        if: ${{ github.event.inputs.service == 'all' || github.event.inputs.service == 'frontend' || github.event_name == 'push' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./Dockerfile.frontend
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_BASE=/api
+          tags: |
+            ${{ env.FRONTEND_IMAGE }}:latest
+            ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to Server
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    # 如果 SSH_HOST secret 未配置则跳过（首次设置时不会报错）
+    if: ${{ vars.SSH_HOST != '' }}
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ vars.SSH_HOST }}
+          username: ${{ vars.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ vars.SSH_PORT || '22' }}
+          script: |
+            set -e
+            cd ${{ vars.DEPLOY_PATH }}
+
+            echo "=== 登录 GitHub Container Registry ==="
+            echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io \
+              --username ${{ github.repository_owner }} \
+              --password-stdin
+
+            echo "=== 拉取最新镜像 ==="
+            docker compose pull backend frontend 2>/dev/null || true
+
+            echo "=== 重启服务 ==="
+            docker compose up -d --remove-orphans backend frontend
+
+            echo "=== 清理旧镜像 ==="
+            docker image prune -f
+
+            echo "=== 部署完成 ==="
+            docker compose ps

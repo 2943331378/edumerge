@@ -139,6 +139,7 @@ services:
 
   # ===== Spring Boot 后端 =====
   backend:
+    image: ghcr.io/2943331378/edumerge-backend:latest
     build:
       context: ./backend
       dockerfile: ../Dockerfile.backend
@@ -184,6 +185,7 @@ services:
 
   # ===== Next.js 前端 =====
   frontend:
+    image: ghcr.io/2943331378/edumerge-frontend:latest
     build:
       context: ./frontend
       dockerfile: ../Dockerfile.frontend
