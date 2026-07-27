@@ -862,7 +862,7 @@ export function AppSidebar({
       <aside
         className={cn(
           "relative flex h-full flex-col shrink-0 overflow-hidden border-r border-border",
-          "bg-white/70 dark:bg-slate-900/80 backdrop-blur-xl",
+          "bg-card/80 dark:bg-card/80 backdrop-blur-md",
           "transition-all duration-300 ease-in-out",
           // Desktop: inline sidebar
           "hidden md:flex",
@@ -886,8 +886,8 @@ export function AppSidebar({
         onClick={onToggleCollapse}
         className={cn(
           "absolute z-50 flex h-9 w-9 items-center justify-center rounded-full",
-          "bg-white dark:bg-slate-800 border border-border shadow-lg",
-          "hover:shadow-xl hover:scale-110",
+          "bg-card dark:bg-card border border-border shadow-lg",
+          "hover:shadow-lg hover:scale-[1.03]",
           "transition-all duration-300",
           // Desktop: right edge, centered vertically
           "-right-3.5 bottom-20 max-md:bottom-auto",
