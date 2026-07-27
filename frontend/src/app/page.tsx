@@ -1197,7 +1197,7 @@ export default function HomePage() {
               type="button"
               aria-label="打开 AI 对话"
               onClick={openTutor}
-              className="absolute bottom-4 right-4 z-20 flex items-center gap-2 px-4 py-2.5 rounded-full bg-primary text-primary-foreground shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all text-sm font-medium"
+              className="absolute bottom-4 right-4 z-20 flex items-center gap-2 px-4 py-2.5 rounded-full bg-primary text-primary-foreground shadow-md hover:shadow-lg active:scale-[0.98] transition-all text-sm font-medium"
             >
               <MessageSquare className="h-4 w-4" />
               <span className="hidden sm:inline">Ask AI</span>
@@ -1268,7 +1268,7 @@ export default function HomePage() {
       {userMenuOpen && (
         <>
           <div className="hidden md:block fixed inset-0 z-40 bg-black/30" onClick={() => setUserMenuOpen(false)} />
-          <div ref={userMenuRef} role="dialog" aria-modal="true" aria-label="学习概况" className="hidden md:flex fixed right-0 top-0 bottom-0 z-50 w-[340px] max-w-[85vw] bg-card border-l border-border shadow-2xl flex-col animate-in slide-in-from-right duration-200">
+          <div ref={userMenuRef} role="dialog" aria-modal="true" aria-label="学习概况" className="hidden md:flex fixed right-0 top-0 bottom-0 z-50 w-[340px] max-w-[85vw] bg-card border-l border-border shadow-lg flex-col animate-in slide-in-from-right duration-200">
             {/* 用户信息 */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -1360,7 +1360,7 @@ export default function HomePage() {
         );
         return (
           <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[70] w-[calc(100%-2rem)] max-w-md animate-in slide-in-from-bottom-4 duration-300">
-            <div className="rounded-xl border border-border bg-card shadow-xl p-3 space-y-2.5">
+            <div className="rounded-xl border border-border bg-card shadow-md p-3 space-y-2.5">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium text-foreground">
                   上传成功！要归入文件夹吗？
