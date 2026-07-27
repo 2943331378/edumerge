@@ -1,0 +1,48 @@
+# ============================================================
+# EduMerge 生产部署 — 仅 backend + frontend
+# 基础设施 (MySQL/Redis/RabbitMQ/Milvus/Nginx) 由宝塔面板管理
+# ============================================================
+
+services:
+  backend:
+    image: ghcr.io/2943331378/edumerge-backend:latest
+    container_name: edumerge-backend
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      - SERVER_PORT=8085
+      - MYSQL_HOST=127.0.0.1
+      - MYSQL_PORT=3306
+      - MYSQL_DATABASE=edumerge
+      - MYSQL_USER=edumerge
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - REDIS_HOST=127.0.0.1
+      - REDIS_PORT=26739
+      - RABBITMQ_HOST=127.0.0.1
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USERNAME=rabbitmq
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - MILVUS_HOST=127.0.0.1
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
+      - AI_API_KEY=${AI_API_KEY}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
+      - APP_UPLOAD_DIR=/data/uploads
+      - JAVA_OPTS=-Xms256m -Xmx1024m -XX:+UseG1GC
+    volumes:
+      - uploads:/data/uploads
+      - /www/wwwroot/edumerge/backend/logs:/var/log/edumerge
+
+  frontend:
+    image: ghcr.io/2943331378/edumerge-frontend:latest
+    container_name: edumerge-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - HOSTNAME=0.0.0.0
+      - PORT=3000
+
+volumes:
+  uploads:

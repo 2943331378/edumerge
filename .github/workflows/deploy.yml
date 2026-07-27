@@ -89,10 +89,15 @@ jobs:
               --username ${{ github.actor }} \
               --password-stdin
 
+            echo "=== 停止旧服务 ==="
+            systemctl stop edumerge-backend 2>/dev/null || true
+            docker stop edumerge-frontend 2>/dev/null || true
+            docker rm edumerge-frontend 2>/dev/null || true
+
             echo "=== 拉取最新镜像 ==="
             docker compose pull backend frontend 2>/dev/null || true
 
-            echo "=== 重启服务 ==="
+            echo "=== 启动新服务 ==="
             docker compose up -d --remove-orphans backend frontend
 
             echo "=== 清理旧镜像 ==="
@@ -100,3 +105,6 @@ jobs:
 
             echo "=== 部署完成 ==="
             docker compose ps
+            echo ""
+            echo "后端日志 (最近 10 行):"
+            docker logs edumerge-backend --tail 10 2>/dev/null || true
