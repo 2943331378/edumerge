@@ -1,22 +1,22 @@
 "use client";
 
-import { useEffect, useState, useRef, useMemo, useCallback } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { toast } from "sonner";
-import { BookOpenCheck, Clipboard, Download, Loader2, MoreHorizontal, NotebookText, Pencil, RotateCw, Save, Sparkles, Trash2, X, XCircle } from "lucide-react";
+import { Clipboard, Download, Loader2, MoreHorizontal, NotebookText, Pencil, Save, Sparkles, Trash2, X, XCircle } from "lucide-react";
 import { GenerationProgress, NOTE_PHASES } from "@/components/GenerationProgress";
 import { GenerationResultCard } from "@/components/GenerationResultCard";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { ExportBottomSheet } from "@/components/ui/export-bottom-sheet";
 import type { StudyNoteRecord } from "@/lib/api";
 import { deleteStudyNote, generateStudyNoteStream, listNoteHistory, updateStudyNote } from "@/lib/api";
 import {
@@ -46,30 +46,6 @@ const sanitizeSchema = {
   },
 };
 
-/** 从 Markdown 中提取标题（跳过代码块） */
-function extractHeadings(markdown: string): { level: number; text: string; id: string }[] {
-  // 先移除围栏代码块和行内代码，避免误匹配
-  const stripped = markdown
-    .replace(/```[\s\S]*?```/g, "")
-    .replace(/`[^`\n]+`/g, "");
-  const headings: { level: number; text: string; id: string }[] = [];
-  const slugCount: Record<string, number> = {};
-  for (const line of stripped.split("\n")) {
-    const m = line.match(/^(#{1,3})\s+(.+)$/);
-    if (!m) continue;
-    const text = m[2].replace(/\*\*|__|\*|_|`/g, "").trim();
-    let slug = text.toLowerCase().replace(/[^\w一-鿿]+/g, "-").replace(/^-|-$/g, "");
-    if (slugCount[slug] !== undefined) {
-      slugCount[slug]++;
-      slug = `${slug}-${slugCount[slug]}`;
-    } else {
-      slugCount[slug] = 0;
-    }
-    headings.push({ level: m[1].length, text, id: `heading-${slug}` });
-  }
-  return headings;
-}
-
 interface Props {
   docId: number | null;
   docStatus?: string | null;
@@ -91,31 +67,15 @@ interface Props {
   onGeneratingChange?: (v: boolean) => void;
 }
 
-/** 从 React children 中提取纯文本（用于生成 heading slug） */
-function extractText(children: React.ReactNode): string {
-  if (typeof children === "string") return children;
-  if (typeof children === "number") return String(children);
-  if (Array.isArray(children)) return children.map(extractText).join("");
-  if (children && typeof children === "object" && "props" in children) {
-    return extractText((children as React.ReactElement<{ children?: React.ReactNode }>).props.children);
-  }
-  return "";
-}
-
-function headingSlug(children: React.ReactNode): string {
-  const text = extractText(children).replace(/\*\*|__|\*|_|`/g, "").trim();
-  return text.toLowerCase().replace(/[^\w一-鿿]+/g, "-").replace(/^-|-$/g, "");
-}
-
 const markdownComponents: Components = {
   h1: ({ children }) => (
-    <h1 id={`heading-${headingSlug(children)}`} className="text-2xl font-semibold tracking-tight text-foreground scroll-mt-20">{children}</h1>
+    <h1 className="text-2xl font-semibold tracking-tight text-foreground">{children}</h1>
   ),
   h2: ({ children }) => (
-    <h2 id={`heading-${headingSlug(children)}`} className="mt-8 border-b border-border/60 pb-2 text-base font-semibold text-foreground/90 scroll-mt-20">{children}</h2>
+    <h2 className="mt-8 border-b border-border/60 pb-2 text-base font-semibold text-foreground/90">{children}</h2>
   ),
   h3: ({ children }) => (
-    <h3 id={`heading-${headingSlug(children)}`} className="mt-5 text-sm font-semibold text-foreground/85 scroll-mt-20">{children}</h3>
+    <h3 className="mt-5 text-sm font-semibold text-foreground/85">{children}</h3>
   ),
   p: ({ children }) => (
     <p className="my-3 text-[15px] leading-7 text-foreground/75">{children}</p>
@@ -186,7 +146,6 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
   const [history, setHistory] = useState<StudyNoteRecord[]>([]);
   const [activeVersionIdx, setActiveVersionIdx] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [requirements, setRequirements] = useState("");
   const [streamingContent, setStreamingContent] = useState<string | null>(null);
   const [streamingError, setStreamingError] = useState<string | null>(null);
   const [streamingProgress, setStreamingProgress] = useState(0);
@@ -208,26 +167,16 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
     };
   }, []);
 
-  // TOC 收起/展开
-  const [tocOpen, setTocOpen] = useState(true);
-
   // 编辑模式状态
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState("");
   const [saving, setSaving] = useState(false);
-  const [showExportSheet, setShowExportSheet] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showResultCard, setShowResultCard] = useState(false);
 
   const isReady = docStatus === "COMPLETED";
   const generatedAt = note?.createdAt ? new Date(note.createdAt).toLocaleString("zh-CN") : "";
   const hasHistory = history.length > 1;
-
-  // T1: 动态目录
-  const headings = useMemo(() => (note?.content ? extractHeadings(note.content) : []), [note?.content]);
-  const scrollToHeading = useCallback((id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, []);
 
   // T5: 版本 diff
   const [showDiff, setShowDiff] = useState(false);
@@ -298,7 +247,6 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
     setStreamingProgress(0);
 
     generateStudyNoteStream(docId, {
-      requirements: requirements.trim() || undefined,
       sectionContext: sectionContext || undefined,
       startChunk,
       endChunk,
@@ -405,7 +353,6 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
   const handleExportPDF = () => {
     if (!note?.content) return;
     printNote(note.title || "学习笔记", note.content);
-    setShowExportSheet(false);
   };
 
   const handleStartEdit = () => {
@@ -497,95 +444,71 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center justify-between border-b bg-muted/20 px-6 py-3">
-        {!embedded && (
-          <div className="flex items-center gap-2">
-            <NotebookText className="h-4 w-4 text-muted-foreground" />
-            <div>
-              <h2 className="text-sm font-medium text-foreground/85">学习笔记</h2>
-              {generatedAt && <p className="text-[11px] text-muted-foreground/60">生成时间 {generatedAt}</p>}
-            </div>
-          </div>
-        )}
-        {embedded && <div />}
-        <div className="flex items-center gap-2">
-          {note?.content && !editing && (
-            <>
-              <Button size="sm" variant="outline" className="h-10 rounded-xl gap-1.5" onClick={handleStartEdit}>
-                <Pencil className="h-3.5 w-3.5" />
-                编辑
-              </Button>
-              <Button size="sm" variant="outline" className="h-10 rounded-xl gap-1.5" onClick={handleCopy}>
-                <Clipboard className="h-3.5 w-3.5" />
-                复制
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-input bg-background hover:bg-accent hover:text-accent-foreground transition-colors">
-                  <MoreHorizontal className="h-4 w-4" />
-                  <span className="sr-only">更多操作</span>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => setShowExportSheet(true)}>
-                    <Download className="h-3.5 w-3.5 mr-2" />
-                    导出
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setShowDeleteDialog(true)} variant="destructive">
-                    <Trash2 className="h-3.5 w-3.5 mr-2" />
-                    删除
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          )}
-          {editing && (
-            <>
-              <Button size="sm" variant="outline" className="h-10 rounded-xl gap-1.5" onClick={handleCancelEdit}>
-                <X className="h-3.5 w-3.5" />
-                取消
-              </Button>
-              <Button size="sm" className="h-10 rounded-xl gap-1.5" onClick={handleSave} disabled={saving}>
-                <Save className="h-3.5 w-3.5" />
-                {saving ? "保存中..." : "保存"}
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {isReady && note?.content && !streamingContent && (
-        <div className="shrink-0 px-6 pt-2 pb-1">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary/60" />
-            <input
-              type="text"
-              value={requirements}
-              onChange={(e) => setRequirements(e.target.value)}
-              placeholder="自定义生成要求（可选）例如：只整理第3章、重点关注实验方法..."
-              className="flex-1 bg-transparent text-xs text-foreground/80 placeholder:text-muted-foreground/35 outline-none"
-            />
-            {requirements && (
-              <button onClick={() => setRequirements("")} className="shrink-0 text-[11px] text-muted-foreground/40 hover:text-muted-foreground">
-                清除
-              </button>
+      {/* Header — 极简：仅标题 + 三点菜单 */}
+      <div className="flex shrink-0 items-center justify-between border-b border-border/40 px-6 py-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <NotebookText className="h-4 w-4 shrink-0 text-muted-foreground/60" />
+          <div className="min-w-0">
+            <h2 className="text-sm font-medium text-foreground/85 truncate">
+              {note?.title ?? "学习笔记"}
+            </h2>
+            {generatedAt && (
+              <p className="text-[11px] text-muted-foreground/50">{generatedAt}</p>
             )}
-            <Button
-              size="sm"
-              className="h-10 rounded-lg gap-1 shrink-0"
-              onClick={handleGenerate}
-              disabled={generating}
-              aria-busy={generating}
-            >
-              <Sparkles className="h-3 w-3" />
-              重新生成
+          </div>
+        </div>
+
+        {/* 操作收敛到三点菜单 */}
+        {note?.content && !editing && (
+          <DropdownMenu>
+            <DropdownMenuTrigger className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border/50 bg-background hover:bg-accent hover:text-accent-foreground transition-all duration-200">
+              <MoreHorizontal className="h-4 w-4" />
+              <span className="sr-only">更多操作</span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem onClick={handleStartEdit}>
+                <Pencil className="h-3.5 w-3.5 mr-2" />
+                编辑
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={handleCopy}>
+                <Clipboard className="h-3.5 w-3.5 mr-2" />
+                复制 Markdown
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={handleDownload}>
+                <Download className="h-3.5 w-3.5 mr-2" />
+                导出 Markdown
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={handleExportPDF}>
+                <Download className="h-3.5 w-3.5 mr-2" />
+                导出 PDF
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setShowDeleteDialog(true)} variant="destructive">
+                <Trash2 className="h-3.5 w-3.5 mr-2" />
+                删除笔记
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
+        {editing && (
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" className="h-9 rounded-xl gap-1.5" onClick={handleCancelEdit}>
+              <X className="h-3.5 w-3.5" />
+              取消
+            </Button>
+            <Button size="sm" className="h-9 rounded-xl gap-1.5" onClick={handleSave} disabled={saving}>
+              <Save className="h-3.5 w-3.5" />
+              {saving ? "保存中..." : "保存"}
             </Button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Version history tabs */}
       {hasHistory && (
-        <div className="shrink-0 flex items-center gap-1 px-6 pb-2 overflow-x-auto" role="tablist" aria-label="笔记版本历史">
-          <span className="text-[11px] text-muted-foreground/40 mr-1">历史:</span>
+        <div className="shrink-0 flex items-center gap-1 px-6 pt-2 pb-1 overflow-x-auto" role="tablist" aria-label="笔记版本历史">
           {history.map((h, i) => (
             <button
               key={h.id ?? i}
@@ -613,15 +536,10 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
               {showDiff ? "隐藏变更" : "查看变更"}
             </button>
           )}
-          {note?.requirements && (
-            <span className="text-[11px] text-muted-foreground/40 ml-2 truncate max-w-[200px]">
-              · {note.requirements}
-            </span>
-          )}
         </div>
       )}
 
-      {/* T5: 内联 diff 视图 */}
+      {/* Diff view */}
       {showDiff && diffChanges.length > 0 && (
         <div className="shrink-0 mx-6 mb-2 max-h-[30vh] overflow-y-auto rounded-xl border border-border/40 bg-muted/10 p-4 text-xs font-mono leading-6">
           {diffChanges.map((part, i) => {
@@ -646,10 +564,11 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-6">
-        {/* C2: 生成完成 — 结果摘要卡 */}
+      {/* Content area — 全宽阅读，无侧栏 */}
+      <div className="flex-1 overflow-y-auto">
+        {/* Generation result card */}
         {showResultCard && note?.content && (
-          <div className="mb-4">
+          <div className="px-6 pt-4 mb-4">
             <GenerationResultCard
               title="笔记已生成"
               stats={[
@@ -663,129 +582,50 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
             />
           </div>
         )}
+
         {!isReady ? (
           <EmptyState title="文档仍在处理中" description="向量化完成后才能基于文档内容生成学习笔记。" />
         ) : !note?.content ? (
-          <EmptyState title="尚无学习笔记" description="一键生成后，系统会提炼中文概述、核心知识点、易混淆点和复习问题。" onGenerate={handleGenerate} generating={generating} onCancelGeneration={cancelGeneration} requirements={requirements} onRequirementsChange={setRequirements} />
-        ) : (
-          <div className={cn(
-            "mx-auto grid max-w-6xl grid-cols-1 gap-4",
-            tocOpen && "lg:grid-cols-[minmax(0,1fr)_280px]",
-          )}>
-            {editing ? (
-              /* T2: 分栏编辑器 — 移动端上下、桌面端左右 */
-              <div className="col-span-1 lg:col-span-2 grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <Card className="rounded-2xl border-border/60 bg-card/95 shadow-sm">
-                  <CardContent className="p-6 sm:p-8">
-                    <p className="mb-2 text-xs font-medium text-muted-foreground/60">编辑</p>
-                    <textarea
-                      value={editContent}
-                      onChange={(e) => setEditContent(e.target.value)}
-                      className="w-full min-h-[50vh] lg:min-h-[60vh] bg-transparent text-sm leading-7 text-foreground/85 outline-none resize-y font-mono"
-                      spellCheck={false}
-                      aria-label="编辑笔记内容"
-                      placeholder="在此编辑 Markdown 笔记内容..."
-                    />
-                  </CardContent>
-                </Card>
-                <Card className="rounded-2xl border-border/60 bg-card/95 shadow-sm">
-                  <CardContent className="p-6 sm:p-8">
-                    <p className="mb-2 text-xs font-medium text-muted-foreground/60">预览</p>
-                    <article className="max-w-none">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, sanitizeSchema]]} components={markdownComponents}>
-                        {debouncedContent}
-                      </ReactMarkdown>
-                    </article>
-                  </CardContent>
-                </Card>
+          <EmptyState title="尚无学习笔记" description="一键生成后，系统会提炼中文概述、核心知识点、易混淆点和复习问题。" onGenerate={handleGenerate} generating={generating} onCancelGeneration={cancelGeneration} />
+        ) : editing ? (
+          /* 分栏编辑器 — 移动端上下、桌面端左右 */
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-0 lg:gap-0 h-full">
+            <div className="border-r-0 lg:border-r border-border/40 bg-muted/10">
+              <div className="px-6 sm:px-8 py-3 border-b border-border/30">
+                <p className="text-xs font-medium text-muted-foreground/60">编辑</p>
               </div>
-            ) : (
-              <>
-                <Card className="rounded-2xl border-border/60 bg-card/95 shadow-sm">
-                  <CardContent className="p-6 sm:p-8">
-                    <article className="max-w-none">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, sanitizeSchema]]} components={markdownComponents}>
-                        {note.content}
-                      </ReactMarkdown>
-                    </article>
-                  </CardContent>
-                </Card>
-
-                <aside className={cn("space-y-3", !tocOpen && "hidden lg:hidden")}>
-                  {/* T1: 动态目录 */}
-                  {headings.length > 0 && (
-                    <Card className="rounded-2xl border-border/60 bg-muted/20 shadow-sm">
-                      <CardContent className="p-4">
-                        <div className="flex items-center gap-2 text-sm font-medium text-foreground/80">
-                          <BookOpenCheck className="h-4 w-4 text-teal-500" />
-                          目录
-                          <button
-                            onClick={() => setTocOpen(false)}
-                            className="ml-auto rounded-lg p-1 text-muted-foreground/40 hover:text-muted-foreground hover:bg-muted/40 transition-colors"
-                            title="收起目录"
-                          >
-                            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                              <path d="M4 6l4 4 4-4" />
-                            </svg>
-                          </button>
-                        </div>
-                        <nav className="mt-3 space-y-0.5 text-xs">
-                          {headings.map((h) => (
-                            <button
-                              key={h.id}
-                              onClick={() => scrollToHeading(h.id)}
-                              className={cn(
-                                "block w-full rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-background/60 hover:text-foreground/80 text-muted-foreground",
-                                h.level === 1 && "font-medium text-foreground/80",
-                                h.level === 2 && "pl-6",
-                                h.level === 3 && "pl-10 text-[11px]",
-                              )}
-                            >
-                              {h.text}
-                            </button>
-                          ))}
-                        </nav>
-                      </CardContent>
-                    </Card>
-                  )}
-
-                  {note.sourceSummary && (
-                    <Card className="rounded-2xl border-border/60 bg-muted/10 shadow-sm">
-                      <CardContent className="p-4">
-                        <p className="text-sm font-medium text-foreground/80">参考片段摘要</p>
-                        <pre className="mt-3 max-h-[360px] overflow-y-auto whitespace-pre-wrap text-[11px] leading-5 text-muted-foreground">
-                          {note.sourceSummary}
-                    </pre>
-                  </CardContent>
-                </Card>
-              )}
-            </aside>
-                {/* TOC 收起后的浮动展开按钮 */}
-                {!tocOpen && headings.length > 0 && (
-                  <button
-                    onClick={() => setTocOpen(true)}
-                    className="fixed right-4 bottom-20 z-30 flex items-center gap-2 rounded-xl border border-border/60 bg-card/95 px-3 py-2 text-xs text-muted-foreground shadow-lg backdrop-blur hover:text-foreground/80 hover:border-teal-500/40 hover:bg-teal-50/80 dark:hover:bg-teal-950/40 transition-all"
-                    title="展开目录"
-                  >
-                    <BookOpenCheck className="h-3.5 w-3.5 text-teal-500" />
-                    目录
-                  </button>
-                )}
-              </>
-            )}
+              <textarea
+                value={editContent}
+                onChange={(e) => setEditContent(e.target.value)}
+                className="w-full h-full min-h-[50vh] lg:min-h-0 bg-transparent px-6 sm:px-8 py-4 text-sm leading-7 text-foreground/85 outline-none resize-none font-mono"
+                spellCheck={false}
+                aria-label="编辑笔记内容"
+                placeholder="在此编辑 Markdown 笔记内容..."
+              />
+            </div>
+            <div className="bg-[--surface-paper] dark:bg-background">
+              <div className="px-6 sm:px-8 py-3 border-b border-border/30">
+                <p className="text-xs font-medium text-muted-foreground/60">预览</p>
+              </div>
+              <div className="px-6 sm:px-8 py-4 overflow-y-auto">
+                <article className="max-w-3xl mx-auto">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, sanitizeSchema]]} components={markdownComponents}>
+                    {debouncedContent}
+                  </ReactMarkdown>
+                </article>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-[--surface-paper] dark:bg-background min-h-full">
+            <article className="max-w-3xl mx-auto px-6 sm:px-12 py-8 sm:py-12">
+              <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, sanitizeSchema]]} components={markdownComponents}>
+                {note.content}
+              </ReactMarkdown>
+            </article>
           </div>
         )}
       </div>
-
-      <ExportBottomSheet
-        open={showExportSheet}
-        onClose={() => setShowExportSheet(false)}
-        options={[
-          { icon: Clipboard, title: "复制 Markdown", description: "复制纯文本到剪贴板", onClick: handleCopy },
-          { icon: Download, title: "导出 Markdown 文件", description: "下载 .md 文件", onClick: handleDownload },
-          { icon: Download, iconColor: "text-primary", title: "导出为 PDF", description: "通过浏览器打印保存为 PDF", onClick: handleExportPDF },
-        ]}
-      />
 
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
@@ -811,19 +651,15 @@ function EmptyState({
   onGenerate,
   generating,
   onCancelGeneration,
-  requirements,
-  onRequirementsChange,
 }: {
   title: string;
   description: string;
   onGenerate?: () => void;
   generating?: boolean;
   onCancelGeneration?: () => void;
-  requirements?: string;
-  onRequirementsChange?: (v: string) => void;
 }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-5 text-center text-muted-foreground">
+    <div className="flex h-full flex-col items-center justify-center gap-5 text-center text-muted-foreground bg-[--surface-paper] dark:bg-background">
       <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/60">
         <NotebookText className="h-7 w-7 text-muted-foreground/45" />
       </div>
@@ -831,15 +667,6 @@ function EmptyState({
         <p className="text-sm font-medium text-foreground/75">{title}</p>
         <p className="max-w-sm text-xs leading-6 text-muted-foreground/60">{description}</p>
       </div>
-      {onRequirementsChange && (
-        <textarea
-          value={requirements ?? ""}
-          onChange={(e) => onRequirementsChange(e.target.value)}
-          placeholder="例如：只整理第3章的内容、重点关注实验方法和结论..."
-          rows={3}
-          className="w-full max-w-sm rounded-xl border border-border/60 bg-muted/30 px-3 py-2 text-xs text-foreground/80 placeholder:text-muted-foreground/40 resize-none focus:outline-none focus:ring-2 focus:ring-primary/20"
-        />
-      )}
       {onGenerate && generating && onCancelGeneration && (
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
