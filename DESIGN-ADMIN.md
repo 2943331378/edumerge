@@ -23,6 +23,7 @@
 | 6 步学习路径 | ✅ 有 | ❌ 无 |
 | 全宽数据表格 | ❌ 无 | ✅ 核心交互 |
 | 多列指标卡 | ❌ 无 | ✅ 核心交互 |
+| 圆角系统 | 8/12/16px | 6/10/14px（更锐利，传达严肃数据气质） |
 
 ## Aesthetic Direction
 
@@ -53,27 +54,48 @@
 ## Color
 
 - **Approach:** restrained — 继承学习端品牌色，减少装饰性色彩使用
-- **Primary:** `#CC5C3C` (brand-terracotta) — CTA、active states、focus ring
-- **Background:** `#F8F7F4` (bg-root)
-- **Card surface:** `#FCFBF8` (bg-card)
-- **Alt surface:** `#F3F1EC` (bg-surface, 表格斑马纹/表头)
-- **Primary text:** `#2D2926` (text-primary)
-- **Secondary text:** `#6B6560` (text-secondary)
-- **Muted text:** `#99948F` (text-muted)
-- **Border:** `#E6E2DC` (border), `#F0EDE8` (border-light)
+- **色彩空间:** oklch（与学习端一致，不再使用 hex 定义）
+- **Primary:** `var(--brand-terracotta)` = `oklch(0.55 0.18 40)` — CTA、active states、focus ring
+- **Background:** `var(--background)` = `oklch(0.975 0.007 75)`
+- **Card surface:** `var(--card)` = `oklch(0.99 0.004 75)`
+- **Alt surface:** `var(--muted)` = `oklch(0.96 0.008 72)` (表格斑马纹/表头)
+- **Primary text:** `var(--foreground)` = `oklch(0.20 0.03 50)`
+- **Secondary text:** `var(--muted-foreground)` = `oklch(0.48 0.03 55)`
+- **Border:** `var(--border)` = `oklch(0.88 0.02 60)`
 
-### Semantic Colors (管理端专有)
+> **v2 变更:** 所有颜色改为引用 DESIGN.md 的 CSS 变量，不再使用 hex 硬编码。
+> 管理端不定义自己的颜色值，而是映射到学习端已有的 token — 保证品牌色系唯一真相源。
 
-| Token | Hex | Usage |
-|-------|-----|-------|
-| `accent-positive` | `#10B981` | 增长指标、在线状态、成功 |
-| `accent-warning` | `#F59E0B` | 警告、新注册用户 |
-| `accent-negative` | `#EF4444` | 下降指标、错误、禁用 |
-| `accent-info` | `#3B82F6` | 信息提示、链接 |
+### Semantic Colors (管理端专有 → 品牌衍生)
+
+| Token | Value | Source | Usage |
+|-------|-------|--------|-------|
+| `accent-positive` | `oklch(0.62 0.18 145)` | 品牌暖绿（从 lime 色系衍生） | 增长指标、在线状态、成功 |
+| `accent-warning` | `var(--accent-amber)` = `oklch(0.55 0.16 75)` | 品牌琥珀 | 警告、新注册用户 |
+| `accent-negative` | `var(--destructive)` = `oklch(0.55 0.22 25)` | 品牌错误色 | 下降指标、错误、禁用 |
+| `accent-info` | `oklch(0.55 0.12 240)` | 品牌暖蓝（从 slate 色系衍生） | 信息提示、链接 |
+
+> **v2 变更:** 管理端语义色不再使用 Tailwind 默认色（`#10B981`, `#F59E0B`, `#EF4444`, `#3B82F6`），
+> 改为从品牌调色板衍生。这保证了管理端的成功/警告/错误/信息色与学习端视觉一致。
 
 ### Dark Mode
 
-继承学习端 `.dark` 变量，管理员端不需要额外配置。暗色背景 `#1A1816`，主色调整为 `#E07B5A`。
+| Token | Light | Dark |
+|-------|-------|------|
+| Background | `oklch(0.975 0.007 75)` | `oklch(0.16 0.015 50)` |
+| Card | `oklch(0.99 0.004 75)` | `oklch(0.20 0.015 50)` |
+| Muted (alt surface) | `oklch(0.96 0.008 72)` | `oklch(0.22 0.01 55)` |
+| Foreground | `oklch(0.20 0.03 50)` | `oklch(0.94 0.01 65)` |
+| Muted foreground | `oklch(0.48 0.03 55)` | `oklch(0.65 0.02 55)` |
+| Border | `oklch(0.88 0.02 60)` | `oklch(1 0 0 / 10%)` |
+| Primary | `oklch(0.55 0.18 40)` | `oklch(0.70 0.16 45)` |
+| accent-positive | `oklch(0.62 0.18 145)` | `oklch(0.72 0.16 145)` |
+| accent-warning | `oklch(0.55 0.16 75)` | `oklch(0.70 0.14 75)` |
+| accent-negative | `oklch(0.55 0.22 25)` | `oklch(0.62 0.20 20)` |
+| accent-info | `oklch(0.55 0.12 240)` | `oklch(0.65 0.10 240)` |
+
+> **v2 变更:** 暗色模式补全了之前仅给出的背景和主色。
+> 所有值继承自 DESIGN.md 的 `.dark` 变量体系。
 
 ### Chart Colors (管理员端折线图/饼图/热力图)
 
@@ -87,11 +109,13 @@
 
 ## Typography
 
-- **UI / Labels:** Geist Sans (现有 `font-sans`，含 `Microsoft YaHei` 中文回退) — 不引入新字体
-- **Data / Tables:** Geist Sans + `font-variant-numeric: tabular-nums` — 数字对齐
-- **Code:** Geist Mono (现有 `font-mono`)
-- **Note:** 管理员端不使用 `font-brand` (Playfair Display)
-- **Loading:** 已通过 Tailwind v4 + globals.css 加载，无需额外配置
+- **UI / Labels:** 系统原生字体栈 (`system-ui, -apple-system, "Microsoft YaHei", sans-serif`) — 与学习端一致，确保 CJK 渲染质量
+- **Data / Tables:** 同上 + `font-variant-numeric: tabular-nums` — 数字对齐
+- **Code:** 等宽字体栈 (`ui-monospace, "Cascadia Code", "Source Code Pro", monospace`)
+- **Note:** 管理员端不使用 `.font-brand-heading` (Playfair Display)
+- **Note:** 早期版本将系统字体误标为 "Geist Sans"，已更正。管理端字体与学习端 `--font-sans` 一致。
+
+> **v2 变更:** 修正字体描述（原误标为 Geist Sans，实际是系统原生字体栈）。
 
 ### Scale
 
@@ -104,11 +128,14 @@
 | Table header | 11px | 500, uppercase | 表格列头 |
 | Table body | 13px | 400 | 表格数据 |
 | Nav item | 13px | 400 / 600 | 侧边导航 |
-| Nav section | 10px | 400, uppercase | 导航分组标签 |
+| Nav section | 11px | 400, uppercase | 导航分组标签（原 10px 提升为 11px） |
 | Badge | 11px | 500 | 状态标签 |
 | Secondary info | 12px | 400 | 辅助信息 |
 
-## Spacing
+> **v2 变更:** Nav section 从 10px 提升为 11px。10px 在多数显示器上难以辨认，
+> 违反可读性底线。11px 是管理端最小字号。
+
+### Spacing
 
 - **Base unit:** 4px
 - **Density:** comfortable — 数据多但不过度拥挤
@@ -130,6 +157,9 @@
 | Stat cards / swatches | 10px | `rounded-[10px]` |
 | Large containers | 14px | `rounded-[14px]` |
 
+> 管理端圆角比学习端 (8/12/16px) 小 2px，传达更锐利、严肃的数据气质。
+> 同一 shadcn 组件在不同路由下可能显示不同圆角 — 通过父级 CSS scope 隔离。
+
 ## Shadows
 
 | Usage | Shadow |
@@ -138,7 +168,7 @@
 | Dropdown / popover | `0 2px 8px rgba(0,0,0,0.06)` → `shadow-md` |
 | Modal / dialog | `0 4px 16px rgba(0,0,0,0.08)` → `shadow-lg` |
 
-轻阴影 — 内部工具不需要浮夸的投影层次。
+三级阴影系统（与学习端 v2 统一）。
 
 ## Motion
 
@@ -153,9 +183,13 @@
 
 ## Responsive Breakpoints
 
-- Desktop: `≥ 1024px` (4-col stat grid, 2-col content layout)
-- Tablet: `768px - 1024px` (2-col stat grid, single column content)
-- Mobile: `< 768px` (nav hidden, full-width single column)
+| Breakpoint | Width | Layout |
+|------------|-------|--------|
+| Desktop | `≥ 1024px` (`lg:`) | 4-col stat grid, 2-col content layout |
+| Tablet | `768px – 1024px` (`md:`) | 2-col stat grid, single column content |
+| Mobile | `< 768px` (`max-md:`) | nav hidden, full-width single column |
+
+> 与学习端 v2 统一的断点系统。
 
 ### Mobile-Specific
 - Sidebar: 隐藏（管理员端预期在桌面端使用，移动端不优先支持）
@@ -174,11 +208,15 @@
 ```
 Props: `label`, `value`, `change` (percentage + direction)
 
+实现: `frontend/src/components/admin/StatCard.tsx`
+
 ### StatusBadge
 Variants: `green` (启用/正常), `yellow` (新注册/警告), `red` (禁用/错误), `slate` (无活动/默认), `brand` (活跃/高亮)
 ```html
 <span class="badge badge-green">启用</span>
 ```
+
+实现: `frontend/src/components/admin/StatusBadge.tsx`
 
 ### DataTable
 - 表头 11px uppercase, bg-surface 底色
@@ -201,28 +239,39 @@ Variants: `green` (启用/正常), `yellow` (新注册/警告), `red` (禁用/�
 ### /admin → Dashboard
 首屏核心指标（4 列 stat cards）+ 最近注册用户表（左）+ 活动时间线（右）+ 系统服务状态栏
 
+实现: `frontend/src/app/admin/page.tsx`
+
 ### /admin/users → 用户管理
 全宽用户表格：ID, 用户名, 显示名, 邮箱, 注册日期, 文档数, 最近活跃, 状态 (badge)
 搜索 + 筛选（按活跃度/注册日期） + 状态切换（启用/禁用）
+
+实现: `frontend/src/app/admin/users/page.tsx`
 
 ### /admin/documents → 文档管理
 全宽文档表格：文档名, 所属用户, 类型, 大小, 状态, 创建日期
 按用户筛选 + 按状态筛选
 
+实现: `frontend/src/app/admin/documents/page.tsx`
+
 ### /admin/system → 系统监控
 Milvus 集合状态、RabbitMQ 队列深度、Redis 连接状态、磁盘用量、后端健康检查
+
+> **注意:** 当前实现中服务状态为静态展示。建议改为通过 health-check API 动态获取，
+> 或明确标注为 "Expected / Configured" 以避免误导。
+
+实现: `frontend/src/app/admin/system/page.tsx`
 
 ## Implementation Notes
 
 ### CSS Variables
 
-管理员端复用学习端的 CSS 变量体系（定义在 `globals.css`）。管理端特有的变量直接使用 Tailwind 自定义值或内联在管理端布局组件中：
+管理员端复用学习端的 CSS 变量体系（定义在 `globals.css`）。管理端特有的 token 在 globals.css 的 `@theme inline` 中注册：
 
 ```css
-/* admin-layout.css — 管理端私有不污染全局 */
-.admin-stat-value {
-  font-variant-numeric: tabular-nums;
-}
+--color-accent-positive: var(--accent-positive);
+--color-accent-warning: var(--accent-warning);
+--color-accent-negative: var(--accent-negative);
+--color-accent-info: var(--accent-info);
 ```
 
 ### 路由隔离
@@ -230,36 +279,41 @@ Milvus 集合状态、RabbitMQ 队列深度、Redis 连接状态、磁盘用量�
 管理员端组件放在 `frontend/src/app/admin/`，使用 Next.js App Router 的文件系统路由：
 ```
 src/app/admin/
-  layout.tsx          # 管理端外层布局（sidebar + topbar）
-  page.tsx            # Dashboard
+  layout.tsx          # 管理端外层布局（sidebar + topbar 内嵌）
+  page.tsx            # Dashboard（含 stat cards + user table + activity timeline）
   users/page.tsx      # 用户管理
   documents/page.tsx  # 文档管理
-  system/page.tsx     # 系统监控
+  system/page.tsx     # 系统监控（含 service status cards）
 ```
 
 ### 组件复用
 
 - 复用 shadcn/ui 的 `Table`, `Card`, `Badge`, `Button`, `Dialog` 组件
 - 管理端专属组件放在 `frontend/src/components/admin/`：
-  - `StatCard.tsx`
-  - `AdminSidebar.tsx`
-  - `AdminTopbar.tsx`
-  - `SystemStatus.tsx`
-  - `ActivityTimeline.tsx`
-  - `UserTable.tsx`
+  - `StatCard.tsx` — 指标卡
+  - `StatusBadge.tsx` — 状态标签
+
+> **v2 变更:** 更新组件清单以匹配实际代码结构。
+> `AdminSidebar` / `AdminTopbar` 内嵌在 `layout.tsx` 中，
+> `SystemStatus` / `ActivityTimeline` / `UserTable` 内嵌在对应 `page.tsx` 中，
+> 均未拆分为独立组件文件。
 
 ### 权限控制
 
 - `/admin/*` 路由通过 middleware 检查用户角色
-- 后端已有 `users` 表，需添加 `role` 字段（`USER` / `ADMIN`）
-- 管理员 API 需要单独的权限注解
+- 后端 `users` 表含 `role` 字段（`USER` / `ADMIN`）
+- 管理员 API 需要 `ROLE_ADMIN` 权限
 
-## Decisions Log
+## Changelog
 
-| Date | Decision | Rationale |
-|------|----------|-----------|
+| Date | Change | Rationale |
+|------|--------|-----------|
+| 2026-07-27 | 所有颜色 hex → oklch / CSS 变量引用 | 与学习端统一色彩空间，保证品牌色唯一真相源 |
+| 2026-07-27 | 语义色从 Tailwind 默认 → 品牌衍生 | `#10B981` 等冷色与品牌暖调不协调 |
+| 2026-07-27 | 补全暗色模式色板 | 原仅定义背景和主色，缺少卡片/边框/语义色 |
+| 2026-07-27 | Nav section 10px → 11px | 10px 低于可读性底线 |
+| 2026-07-27 | 修正字体描述 | 原误标为 Geist Sans，实际为系统原生字体栈 |
+| 2026-07-27 | 更新组件清单 | 匹配实际代码结构（内嵌 vs 独立组件） |
+| 2026-07-27 | 阴影系统与学习端统一为三级 | sm/md/lg，消除跨规范矛盾 |
+| 2026-07-27 | 断点系统与学习端统一 | 768/1024 两级断点，消除跨规范矛盾 |
 | 2026-07-19 | 管理员端初始设计系统 | 基于学习端 DESIGN.md 延伸，去除装饰元素，强化数据密度 |
-| 2026-07-19 | 不复用学习端侧边栏 | 学习端的 260px 玻璃拟态侧边栏为学习场景设计；管理员端用 240px 简洁导航 |
-| 2026-07-19 | 管理员端嵌入现有前端作为 /admin 路由 | 减少部署复杂度，共享组件库和暗黑模式；独立域名部署增加运维负担 |
-| 2026-07-19 | 不引入新字体 | Geist Sans 已支持 tabular-nums，对数据场景足够好 |
-| 2026-07-19 | 移动端不优先 | 管理员端预期在桌面端使用，移动端只做基础适配 |
