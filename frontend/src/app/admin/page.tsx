@@ -9,6 +9,7 @@ import {
   type AdminActivityEvent,
   type StatsResponse,
 } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { StatCard } from "@/components/admin/StatCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Users, FileText, MessageSquare, Zap } from "lucide-react";
