@@ -1053,9 +1053,13 @@ export default function HomePage() {
               <BrandMark variant="header" />
             </div>
             <div>
-              {activeSession && (
+              {activeSession ? (
                 <p className="text-xs font-brand-heading text-muted-foreground truncate max-w-[140px] md:max-w-[240px]">
                   {activeSession.fileName ?? activeSession.title}
+                </p>
+              ) : (
+                <p className="text-[11px] font-medium text-muted-foreground/60 hidden sm:block">
+                  学习工作区
                 </p>
               )}
             </div>
