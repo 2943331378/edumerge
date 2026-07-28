@@ -83,7 +83,7 @@ jobs:
           username: ${{ vars.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
-          script_stop: true
+          command_timeout: 30m
           script: |
             set -e
             cd ${{ vars.DEPLOY_PATH }}
