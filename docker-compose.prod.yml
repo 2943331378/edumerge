@@ -5,7 +5,7 @@
 
 services:
   backend:
-    image: ghcr.io/2943331378/edumerge-backend:latest
+    image: crpi-9i6kdfwy4xjfjwa4.cn-beijing.personal.cr.aliyuncs.com/edumerge/edumerge-backend:latest
     container_name: edumerge-backend
     restart: unless-stopped
     network_mode: host
@@ -34,7 +34,7 @@ services:
       - /www/wwwroot/edumerge/backend/logs:/var/log/edumerge
 
   frontend:
-    image: ghcr.io/2943331378/edumerge-frontend:latest
+    image: crpi-9i6kdfwy4xjfjwa4.cn-beijing.personal.cr.aliyuncs.com/edumerge/edumerge-frontend:latest
     container_name: edumerge-frontend
     restart: unless-stopped
     ports:
