@@ -20,9 +20,8 @@ import { FlowNoteView } from "@/components/FlowNoteView";
 import { KnowledgeGraphPage } from "@/components/KnowledgeGraphPage";
 import { DocumentOutlineView } from "@/components/DocumentOutlineView";
 import { StatsDashboard } from "@/components/StatsDashboard";
-import AgentRecommendationCard from "@/components/AgentRecommendationCard";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { TodayActionCard, type TodayAction } from "@/components/TodayActionCard";
+import { TodayActionCard } from "@/components/TodayActionCard";
 import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { OnboardingTour, isOnboardingDone } from "@/components/OnboardingTour";
 import { StepHint, isStepHintDismissed, dismissStepHint } from "@/components/StepHint";
@@ -1124,65 +1123,34 @@ export default function HomePage() {
             />
           )}
           <ErrorBoundary>
-          {/* TodayActionCard — 今日一件事，唯一主 CTA */}
+          {/* 到期闪卡提醒条 — 极简，仅在有闪卡到期时出现 */}
           {!showKnowledgeGraph && (
             <TodayActionCard
               hasSessions={sessions.length > 0}
-              onUpload={() => fileInputRef.current?.click()}
-              onAction={(action: TodayAction) => {
-                switch (action.type) {
-                  case "upload":
-                    fileInputRef.current?.click();
-                    break;
-                  case "flashcard": {
-                    const s = sessions.find((x) => x.docId === action.docId);
-                    if (s) setActiveSession(s);
-                    setCurrentStep(4);
-                    break;
-                  }
-                  case "quiz": {
-                    if (action.docId) {
-                      const s = sessions.find((x) => x.docId === action.docId);
-                      if (s) setActiveSession(s);
-                    }
-                    setCurrentStep(5);
-                    break;
-                  }
-                  case "continue": {
-                    if (action.docId) {
-                      const s = sessions.find((x) => x.docId === action.docId);
-                      if (s) setActiveSession(s);
-                    }
-                    setCurrentStep(action.step);
-                    break;
-                  }
-                }
+              onAction={(action) => {
+                const s = sessions.find((x) => x.docId === action.docId);
+                if (s) setActiveSession(s);
+                setCurrentStep(4);
               }}
             />
           )}
-          {/* A2.1: 文档就绪但无笔记 → 「开始学习」快捷入口 */}
+          {/* 文档就绪 → 快捷入口（极简细条） */}
           {!showKnowledgeGraph && activeSession?.docStatus === "COMPLETED" && !note && currentStep === 1 && (
             <div className="shrink-0 px-3 md:px-4 pt-2">
-              <div className="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 animate-in fade-in slide-in-from-top-2 duration-300">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10">
-                    <NotebookText className="h-4.5 w-4.5 text-primary" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground">文档已就绪，开始学习吧</p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      AI 已解析完「{activeSession.fileName ?? activeSession.title}」，建议先生成笔记
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  size="sm"
+              <div className="flex items-center gap-2.5 rounded-lg border border-primary/10 bg-primary/5 px-3 py-1.5 animate-in fade-in slide-in-from-top-2 duration-300">
+                <NotebookText className="h-3.5 w-3.5 text-primary/60 shrink-0" />
+                <p className="text-xs text-foreground/80 flex-1 min-w-0 truncate">
+                  <span className="text-muted-foreground">AI 已解析完</span>
+                  <span className="font-medium text-foreground/90">「{activeSession.fileName ?? activeSession.title}」</span>
+                </p>
+                <button
+                  type="button"
                   onClick={() => setCurrentStep(2)}
-                  className="gap-1.5 rounded-lg px-4 h-9 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm shadow-primary/15"
+                  className="inline-flex items-center gap-0.5 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors shrink-0"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  开始学习
-                </Button>
+                  生成笔记
+                  <ChevronRight className="h-3 w-3 opacity-60" />
+                </button>
               </div>
             </div>
           )}
@@ -1320,9 +1288,6 @@ export default function HomePage() {
                   setCurrentStep(4);
                 }
               }} />
-              <div className="mt-4">
-                <AgentRecommendationCard />
-              </div>
             </div>
 
             {/* 退出登录 */}

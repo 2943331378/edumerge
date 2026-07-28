@@ -1074,32 +1074,6 @@ export async function getLearnerDashboard(): Promise<LearnerDashboardResponse> {
   return request<LearnerDashboardResponse>("/stats/learner");
 }
 
-// ===== 每日复习回顾 =====
-
-export interface RecapStats {
-  totalQuizzes: number;
-  correctQuizzes: number;
-  totalFlashcards: number;
-  qualityDistribution: Record<number, number>;
-  weakConcepts: Array<{
-    conceptId: number;
-    conceptName: string;
-    wrongCount: number;
-    errorPattern: string;
-  }>;
-}
-
-export interface RecapResponse {
-  stats: RecapStats;
-  recapText: string | null;
-  actionSuggestion: string | null;
-  recapDate: string;
-}
-
-export async function getRecap(): Promise<RecapResponse> {
-  return request<RecapResponse>("/stats/recap");
-}
-
 // ===== FlowNote 持续学习日志 =====
 
 export interface FlowNoteItem {
