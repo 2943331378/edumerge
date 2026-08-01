@@ -30,9 +30,12 @@ import {
   ChevronDown,
   ChevronUp,
   Timer,
+  Trash2,
+  Loader2,
+  History,
 } from "lucide-react";
 import type { ExamSessionResponse, ExamQuiz, ExamReport } from "@/lib/api";
-import { createExamSession, submitExamSession } from "@/lib/api";
+import { createExamSession, submitExamSession, getExamSession, listExamSessions, deleteExamSession } from "@/lib/api";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 
 interface Props {
@@ -60,6 +63,17 @@ function isMultiCorrect(correctAnswer: string, selected: string): boolean {
 }
 
 // ─── 格式化 ──────────────────────────────────────────────────
+
+/** 格式化日期为中文短格式 */
+function formatDate(dateStr?: string): string {
+  if (!dateStr) return "";
+  try {
+    const d = new Date(dateStr);
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  } catch {
+    return dateStr;
+  }
+}
 
 function formatMMSS(totalSeconds: number): string {
   const m = Math.floor(totalSeconds / 60);
@@ -126,6 +140,11 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
   const abortRef = useRef<AbortController | null>(null);
   const [creating, setCreating] = useState(false);
 
+  // ── 模考历史
+  const [history, setHistory] = useState<ExamSessionResponse[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [viewingHistoryId, setViewingHistoryId] = useState<number | null>(null);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -133,6 +152,57 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
       // 不 abort — React double-mount 安全
     };
   }, []);
+
+  // ── 加载模考历史 (进入 config 阶段时刷新)
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const list = await listExamSessions(10);
+      if (mountedRef.current) setHistory(list);
+    } catch {
+      // 历史加载失败不阻塞主流程
+    } finally {
+      if (mountedRef.current) setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (phase === "config") loadHistory();
+  }, [phase, loadHistory]);
+
+  /** 查看历史模考的完整报告 (只读) */
+  const viewHistory = async (id: number) => {
+    if (viewingHistoryId !== null) return;
+    setViewingHistoryId(id);
+    try {
+      const detail = await getExamSession(id);
+      if (!mountedRef.current) return;
+      setReportData(detail);
+      setPhase("report");
+    } catch {
+      toast.error("加载模考记录失败");
+    } finally {
+      if (mountedRef.current) setViewingHistoryId(null);
+    }
+  };
+
+  /** 删除历史模考记录 */
+  const handleDeleteHistory = async (e: React.MouseEvent, id: number) => {
+    e.stopPropagation();
+    if (!(await confirm({
+      title: "删除模考记录",
+      description: "确定删除该次模考记录？删除后无法恢复。",
+      confirmLabel: "删除",
+      destructive: true,
+    }))) return;
+    try {
+      await deleteExamSession(id);
+      setHistory((prev) => prev.filter((h) => h.id !== id));
+      toast.success("已删除");
+    } catch {
+      toast.error("删除失败");
+    }
+  };
 
   // ── 清理计时器
   useEffect(() => {
@@ -432,6 +502,85 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
                 </div>
               </CardContent>
             </Card>
+
+            {/* ── 最近模考 ── */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-foreground/80 flex items-center gap-1.5">
+                  <History className="h-3.5 w-3.5 text-muted-foreground/50" />
+                  最近模考
+                </h3>
+                {historyLoading && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground/50" />
+                )}
+              </div>
+
+              {!historyLoading && history.length === 0 ? (
+                <p className="text-xs text-muted-foreground/50 text-center py-3 rounded-xl border border-dashed border-border/50">
+                  暂无模考记录 — 完成一次模考后，这里会显示历史成绩
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {history.map((h) => {
+                    const submitted = h.status === "SUBMITTED";
+                    const score = h.scorePercent ?? 0;
+                    return (
+                      <Card
+                        key={h.id}
+                        className="rounded-xl border-border/50 cursor-pointer hover:shadow-sm hover:border-border transition-all"
+                      >
+                        <CardContent className="p-0">
+                          <div className="flex items-center gap-3 px-3 py-2.5">
+                            {/* 分数徽章 */}
+                            <span
+                              className={cn(
+                                "shrink-0 inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums w-[64px] justify-center",
+                                !submitted && "border-border/50 text-muted-foreground/50 bg-muted/30",
+                                submitted && score >= 85 && "border-teal-200 dark:border-teal-800 text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/30",
+                                submitted && score >= 60 && score < 85 && "border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30",
+                                submitted && score < 60 && "border-destructive/20 text-destructive bg-destructive/5",
+                              )}
+                            >
+                              {submitted ? `${score}分` : "未完成"}
+                            </span>
+
+                            {/* 标题 + 时间 */}
+                            <button
+                              type="button"
+                              className="flex-1 min-w-0 text-left"
+                              onClick={() => viewHistory(h.id)}
+                              disabled={viewingHistoryId !== null}
+                            >
+                              <p className="text-xs text-foreground/80 truncate">{h.title}</p>
+                              <p className="text-[10px] text-muted-foreground/50 mt-0.5">
+                                {formatDate(h.createdAt)}
+                                {submitted && ` · 正确 ${(h.answers ?? []).filter((a) => a.correct).length}/${h.totalQuestions}`}
+                              </p>
+                            </button>
+
+                            {viewingHistoryId === h.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground/50 shrink-0" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/30 shrink-0" />
+                            )}
+
+                            {/* 删除 */}
+                            <button
+                              type="button"
+                              className="shrink-0 p-1.5 rounded-lg text-muted-foreground/20 hover:text-destructive hover:bg-destructive/5 transition-colors"
+                              onClick={(e) => handleDeleteHistory(e, h.id)}
+                              aria-label="删除记录"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
         {confirmDialog}
