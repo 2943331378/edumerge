@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getSummary, clearAnalytics } from "@/lib/analytics";
+import { StudyPlanPanel } from "@/components/StudyPlanPanel";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 
@@ -153,6 +154,26 @@ const BADGES: BadgeDef[] = [
     check: (d) => d.achievement.totalFlashcards >= 100,
     progress: (d) => ({ current: d.achievement.totalFlashcards, target: 100 }),
   },
+  {
+    id: "on-time-reviews",
+    name: "按时复习家",
+    desc: "本周 85% 的复习准时完成",
+    icon: Clock,
+    color: "text-teal-500",
+    bg: "bg-teal-500/10",
+    check: (d) => d.weeklySummary?.onTimeRate >= 85 && d.weeklySummary.reviews >= 5,
+    progress: (d) => ({ current: d.weeklySummary?.onTimeRate ?? 0, target: 85 }),
+  },
+  {
+    id: "error-master",
+    name: "错题清零官",
+    desc: "错题掌握率 ≥ 80%（至少 5 道）",
+    icon: CheckCircle2,
+    color: "text-lime-500",
+    bg: "bg-lime-500/10",
+    check: (d) => d.weeklySummary?.errorMasteryRate >= 80 && (d.weeklySummary.wrongTotal ?? 0) >= 5,
+    progress: (d) => ({ current: d.weeklySummary?.errorMasteryRate ?? 0, target: 80 }),
+  },
 ];
 
 interface StatsDashboardProps {
@@ -286,6 +307,11 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
             </div>
           )}
         </div>
+      </section>
+
+      {/* === 学习计划 === */}
+      <section>
+        <StudyPlanPanel />
       </section>
 
       {/* === 目标设置面板 === */}
@@ -436,6 +462,30 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
                   {weeklySummary.topDocReviews > 0 && ` (${weeklySummary.topDocReviews}张)`}
                 </span>
               )}
+            </div>
+
+            {/* 质量型指标: 按时复习率 + 错题掌握率 (对冲刷量倾向) */}
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/30">
+              <div className="rounded-lg bg-muted/30 px-2.5 py-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-muted-foreground/60">按时复习</span>
+                  <span className={cn("font-semibold tabular-nums", (weeklySummary.onTimeRate ?? 0) >= 85 ? "text-teal-600 dark:text-teal-400" : "text-foreground/70")}>
+                    {weeklySummary.onTimeRate ?? 0}%
+                  </span>
+                </div>
+                <p className="text-[10px] text-muted-foreground/40 mt-0.5">到期 24h 内完成 · 防止拖延复习</p>
+              </div>
+              <div className="rounded-lg bg-muted/30 px-2.5 py-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-muted-foreground/60">错题掌握</span>
+                  <span className={cn("font-semibold tabular-nums", (weeklySummary.errorMasteryRate ?? 0) >= 80 ? "text-lime-600 dark:text-lime-400" : "text-foreground/70")}>
+                    {(weeklySummary.errorMasteryRate ?? 0)}%
+                  </span>
+                </div>
+                <p className="text-[10px] text-muted-foreground/40 mt-0.5">
+                  已掌握 {(weeklySummary.wrongTotal ?? 0) > 0 ? `${Math.round((weeklySummary.errorMasteryRate ?? 0) * (weeklySummary.wrongTotal ?? 0) / 100)}/${weeklySummary.wrongTotal}` : "—"} 道错题
+                </p>
+              </div>
             </div>
           </div>
         </section>

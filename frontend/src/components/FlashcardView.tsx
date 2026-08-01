@@ -113,6 +113,26 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
   const mountedRef = useRef(true);
   const prevCounterRef = useRef<number | undefined>(undefined);
 
+  // 移动端滑动手势: 左滑下一张 / 右滑上一张 (阈值 60px, 横向分量需显著大于纵向)
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipedRef = useRef(false);
+  const handleCardPointerDown = (e: React.PointerEvent) => {
+    touchStartRef.current = { x: e.clientX, y: e.clientY };
+  };
+  const handleCardPointerUp = (e: React.PointerEvent) => {
+    if (!touchStartRef.current) return;
+    const dx = e.clientX - touchStartRef.current.x;
+    const dy = e.clientY - touchStartRef.current.y;
+    touchStartRef.current = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    swipedRef.current = true;
+    if (dx < 0) {
+      if (currentIdx < displayCards.length - 1) goTo(currentIdx + 1);
+    } else if (currentIdx > 0) {
+      goTo(currentIdx - 1);
+    }
+  };
+
   // Cleanup: 重置 generating 状态（不 abort 请求 — React double-mount 会误杀）
   useEffect(() => {
     mountedRef.current = true;
@@ -779,12 +799,17 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
 
         {/* 容器: 宽大 + 渐变边框光晕 + 动画 */}
         <div
-          className="w-full max-w-[800px] cursor-pointer [perspective:1200px] animate-card-enter"
+          className="w-full max-w-[800px] cursor-pointer [perspective:1200px] animate-card-enter [touch-action:pan-y]"
           key={currentIdx}
           tabIndex={0}
           role="button"
           aria-label={flipped ? "翻回问题面" : "翻转查看答案"}
-          onClick={() => setFlipped((v) => !v)}
+          onClick={() => {
+            if (swipedRef.current) { swipedRef.current = false; return; }
+            setFlipped((v) => !v);
+          }}
+          onPointerDown={handleCardPointerDown}
+          onPointerUp={handleCardPointerUp}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
@@ -806,7 +831,10 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
                 <p className="text-base sm:text-3xl text-center leading-relaxed text-foreground/90 font-medium max-w-2xl">
                   {card?.question}
                 </p>
-                <p className="mt-4 sm:mt-8 text-[11px] sm:text-xs text-muted-foreground/30">点击翻转查看答案</p>
+                <p className="mt-4 sm:mt-8 text-[11px] sm:text-xs text-muted-foreground/30">
+                  点击翻转查看答案
+                  <span className="md:hidden"> · 左右滑动切卡</span>
+                </p>
               </CardContent>
             </Card>
 
@@ -890,10 +918,10 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
 
         {/* 导航 */}
         <div className="flex items-center gap-3">
-          <Button variant="outline" size="icon" className="h-8 w-8 rounded-lg" disabled={currentIdx === 0} onClick={() => goTo(currentIdx - 1)}>
+          <Button variant="outline" size="icon" className="max-md:h-10 max-md:w-10 h-8 w-8 rounded-lg" disabled={currentIdx === 0} onClick={() => goTo(currentIdx - 1)}>
             <ChevronLeft className="h-4 w-4" />
           </Button>
-          <Button variant="outline" size="icon" className="h-8 w-8 rounded-lg" disabled={currentIdx >= displayCards.length - 1} onClick={() => goTo(currentIdx + 1)}>
+          <Button variant="outline" size="icon" className="max-md:h-10 max-md:w-10 h-8 w-8 rounded-lg" disabled={currentIdx >= displayCards.length - 1} onClick={() => goTo(currentIdx + 1)}>
             <ChevronRight className="h-4 w-4" />
           </Button>
           <Button
@@ -921,7 +949,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
               <Button
                 size="sm"
                 variant="default"
-                className="rounded-lg h-8 text-xs gap-1"
+                className="max-md:h-11 rounded-lg h-8 text-xs gap-1"
                 onClick={() => {
                   if (currentIdx < displayCards.length - 1) {
                     goTo(currentIdx + 1);
@@ -937,16 +965,16 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
             ) : (
               <>
                 <span className="text-[11px] text-muted-foreground/40 mr-1">自评:</span>
-                <Button size="sm" variant="outline" className="rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30" onClick={() => handleSelfAssess(1)}>
+                <Button size="sm" variant="outline" className="max-md:flex-1 max-md:min-w-[64px] max-md:h-11 rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30" onClick={() => handleSelfAssess(1)}>
                   <kbd className="text-[11px] font-mono bg-red-100 dark:bg-red-900/40 px-1 rounded">1</kbd> 忘了
                 </Button>
-                <Button size="sm" variant="outline" className="rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-orange-200 dark:border-orange-800 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950/30" onClick={() => handleSelfAssess(2)}>
+                <Button size="sm" variant="outline" className="max-md:flex-1 max-md:min-w-[64px] max-md:h-11 rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-orange-200 dark:border-orange-800 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950/30" onClick={() => handleSelfAssess(2)}>
                   <kbd className="text-[11px] font-mono bg-orange-100 dark:bg-orange-900/40 px-1 rounded">2</kbd> 模糊
                 </Button>
-                <Button size="sm" variant="outline" className="rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-green-200 dark:border-green-800 text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-950/30" onClick={() => handleSelfAssess(3)}>
+                <Button size="sm" variant="outline" className="max-md:flex-1 max-md:min-w-[64px] max-md:h-11 rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-green-200 dark:border-green-800 text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-950/30" onClick={() => handleSelfAssess(3)}>
                   <kbd className="text-[11px] font-mono bg-green-100 dark:bg-green-900/40 px-1 rounded">3</kbd> 记住
                 </Button>
-                <Button size="sm" variant="outline" className="rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-teal-200 dark:border-teal-800 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/30" onClick={() => handleSelfAssess(4)}>
+                <Button size="sm" variant="outline" className="max-md:flex-1 max-md:min-w-[64px] max-md:h-11 rounded-lg h-7 sm:h-8 text-[11px] sm:text-xs gap-1 border-teal-200 dark:border-teal-800 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/30" onClick={() => handleSelfAssess(4)}>
                   <kbd className="text-[11px] font-mono bg-teal-100 dark:bg-teal-900/40 px-1 rounded">4</kbd> 秒答
                 </Button>
                 <span className="hidden sm:inline text-[11px] text-muted-foreground/30 ml-1">快捷键 1-4</span>

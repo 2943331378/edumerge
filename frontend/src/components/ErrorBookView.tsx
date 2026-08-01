@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { ErrorBookItem } from "@/lib/api";
 import { listErrorBook, listMasteredQuizzes, markQuizMastered, unmarkQuizMastered } from "@/lib/api";
+import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
 import {
   BookX,
   RotateCw,
@@ -661,6 +662,21 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{current.explanation}</p>
               </CardContent>
             </Card>
+          )}
+
+          {submitted && current && (
+            <div className="pt-1">
+              <QuizVerifyBadge
+                quizId={current.quizId}
+                verifyStatus={current.verifyStatus}
+                verifyReason={current.verifyReason}
+                onStatusChange={(status, reason) => {
+                  setItems((prev) => prev.map((it) =>
+                    it.quizId === current.quizId ? { ...it, verifyStatus: status, verifyReason: reason } : it,
+                  ));
+                }}
+              />
+            </div>
           )}
         </div>
       </div>

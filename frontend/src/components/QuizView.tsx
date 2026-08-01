@@ -13,7 +13,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, XCircle, Pencil, Download, Clock } from "lucide-react";
+import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, XCircle, Pencil, Download, Clock, PenLine, Timer, Activity } from "lucide-react";
 import { GenerationProgress, QUIZ_PHASES } from "@/components/GenerationProgress";
 import { GenerationResultCard } from "@/components/GenerationResultCard";
 import { cn } from "@/lib/utils";
@@ -21,6 +21,9 @@ import { toast } from "sonner";
 import type { DeckRecord, QuizItem, QuizAttemptRecord, WeaknessItem } from "@/lib/api";
 import { listDecks, listQuizzesByDeck, generateQuizzes as generateApi, deleteDeck, saveQuizAttempt, listQuizAttempts, updateQuiz, deleteQuiz, listWeakness } from "@/lib/api";
 import { ErrorBookView } from "@/components/ErrorBookView";
+import { EssayView } from "@/components/EssayView";
+import { ExamSimulatorView } from "@/components/ExamSimulatorView";
+import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
 import { saveProgress, loadProgress, clearProgress, quizProgressKey } from "@/lib/progressStorage";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { getStoredToken } from "@/lib/auth-context";
@@ -63,6 +66,28 @@ function isMultiCorrect(quiz: { answer?: string }, selected: string): boolean {
   return correct.every((c: string, i: number) => c === user[i]);
 }
 
+/** 难度归一: 缺失/非法难度按中等(3)处理 */
+function difficultyOf(q: QuizItem): number {
+  return q.difficulty && q.difficulty >= 1 && q.difficulty <= 5 ? q.difficulty : 3;
+}
+
+/** 当前 θ 对应的目标难度 (clamp 1-5): 3 为起点, 答对升、答错降 */
+function targetDifficulty(theta: number): number {
+  return Math.max(1, Math.min(5, Math.round(3 + theta)));
+}
+
+/** 自适应选题: 从剩余池中选择难度最接近目标难度的题 (IRT 简化的贪心近似) */
+function pickNextAdaptive(remaining: QuizItem[], theta: number): QuizItem | null {
+  const target = targetDifficulty(theta);
+  let best: QuizItem | null = null;
+  let bestDist = Infinity;
+  for (const q of remaining) {
+    const dist = Math.abs(difficultyOf(q) - target);
+    if (dist < bestDist) { bestDist = dist; best = q; }
+  }
+  return best;
+}
+
 /** 格式化秒数为 MM:SS */
 function formatElapsed(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -100,7 +125,14 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   const [editQuizForm, setEditQuizForm] = useState({ question: "", options: "", answer: "", explanation: "" });
   const [saving, setSaving] = useState(false);
   const [showErrorBook, setShowErrorBook] = useState(false);
+  const [showEssay, setShowEssay] = useState(false);
+  const [showExam, setShowExam] = useState(false);
   const [weakness, setWeakness] = useState<WeaknessItem[]>([]);
+
+  // 自适应难度 (IRT 简化版): θ 估计 + 难度就近选题, 答对升难度/答错降难度
+  const [adaptive, setAdaptive] = useState(false);
+  const [theta, setTheta] = useState(0);
+  const [adaptiveOrder, setAdaptiveOrder] = useState<QuizItem[]>([]);
 
   // Timer state — elapsed quiz time
   const [startTime, setStartTime] = useState<Date | null>(null);
@@ -206,8 +238,9 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   }, [view, reviewMode, currentIdx, reviewIdx, selected, submitted, reviewSelected, reviewSubmitted, quizzes.length, wrongQuizzes.length, onContextChange]);
 
   // Persist quiz progress to localStorage (debounced — not every timer tick)
+  // 自适应模式顺序由 θ 动态决定, 不持久化进度
   useEffect(() => {
-    if (view === "quiz" && currentDeck && answers.length > 0) {
+    if (view === "quiz" && currentDeck && answers.length > 0 && !adaptive) {
       saveProgress(quizProgressKey(currentDeck.id), {
         idx: currentIdx,
         answers,
@@ -246,6 +279,21 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     try {
       const loaded = await listQuizzesByDeck(deck.id);
       setQuizzes(loaded);
+
+      // 自适应模式: 从中间难度起步, 不恢复历史进度 (顺序由 θ 动态决定)
+      if (adaptive) {
+        setTheta(0);
+        const first = pickNextAdaptive(loaded, 0);
+        setAdaptiveOrder(first ? [first] : []);
+        setCurrentIdx(0);
+        setSelected(null);
+        setSubmitted(false);
+        setScore(0);
+        setAnswers([]);
+        setView("quiz");
+        setLoading(false);
+        return;
+      }
 
       // Attempt to restore saved progress
       const key = quizProgressKey(deck.id);
@@ -359,7 +407,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
 
   const handleSelect = (opt: string) => {
     if (submitted) return;
-    const quiz = quizzes[currentIdx];
+    const quiz = adaptive ? adaptiveOrder[currentIdx] : quizzes[currentIdx];
     if (quiz?.quizType === "MULTI") {
       // Multi-select toggle: comma-separated
       setSelected((prev) => {
@@ -379,12 +427,21 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   const handleSubmit = () => {
     if (!selected || submitted || !docId) return;
     setSubmitted(true);
-    const quiz = quizzes[currentIdx];
+    const quiz = adaptive ? adaptiveOrder[currentIdx] : quizzes[currentIdx];
     const isCorrect = quiz && (
       quiz.quizType === "MULTI" ? isMultiCorrect(quiz, selected || "") :
       quiz.quizType === "FILL_BLANK" ? isAnswerMatch(selected, quiz.answer) : selected === quiz.answer
     );
     if (isCorrect) setScore((s) => s + 1);
+    // 自适应模式: 更新 θ 并挑选下一题 (答对 +0.3 升难度, 答错 -0.3 降难度)
+    if (quiz && adaptive) {
+      const nextTheta = Math.max(-2, Math.min(2, theta + (isCorrect ? 0.3 : -0.3)));
+      setTheta(nextTheta);
+      const usedIds = new Set(adaptiveOrder.map((q) => q.id));
+      const remaining = quizzes.filter((q) => !usedIds.has(q.id));
+      const next = pickNextAdaptive(remaining, nextTheta);
+      if (next) setAdaptiveOrder((prev) => [...prev, next]);
+    }
     if (quiz) {
       const newAnswer = { quizId: quiz.id, selectedAnswer: selected!, correct: !!isCorrect };
       const newAnswers = [...answers, newAnswer];
@@ -430,6 +487,16 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     return <ErrorBookView docId={docId} onBack={() => setShowErrorBook(false)} onContextChange={onContextChange} />;
   }
 
+  // ═══════════════ 主观题练习视图 ═══════════════
+  if (showEssay) {
+    return <EssayView docId={docId} docUuid={docUuid} sessionId={sessionId} onBack={() => setShowEssay(false)} onContextChange={onContextChange} />;
+  }
+
+  // ═══════════════ 全真模考视图 (全屏覆盖) ═══════════════
+  if (showExam) {
+    return <ExamSimulatorView docId={docId} docUuid={docUuid} sessionId={sessionId} onClose={() => setShowExam(false)} />;
+  }
+
   // ═══════════════ Deck 列表视图 ═══════════════
   if (view === "decks") {
     return (
@@ -443,9 +510,30 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
           )}
           {embedded && <div />}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8 border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/30" onClick={() => setShowEssay(true)}>
+              <PenLine className="h-3.5 w-3.5" />
+              主观题练习
+            </Button>
             <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30" onClick={() => setShowErrorBook(true)}>
               <Target className="h-3.5 w-3.5" />
               错题本
+            </Button>
+            <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8" onClick={() => setShowExam(true)}>
+              <Timer className="h-3.5 w-3.5" />
+              全真模考
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className={cn(
+                "rounded-xl gap-1.5 h-8",
+                adaptive && "border-primary/40 bg-primary/5 text-primary hover:bg-primary/10",
+              )}
+              onClick={() => setAdaptive((v) => !v)}
+              title="按你的作答动态调整难度: 答对升难度, 答错降难度"
+            >
+              <Activity className="h-3.5 w-3.5" />
+              自适应
             </Button>
             {(quizzes.length > 0 || decks.length > 0) && (
               <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8" onClick={handleExportCSV}>
@@ -608,7 +696,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   }
 
   // ═══════════════ 答题详情视图 ═══════════════
-  const quiz = reviewMode ? wrongQuizzes[reviewIdx] : quizzes[currentIdx];
+  const quiz = reviewMode ? wrongQuizzes[reviewIdx] : (adaptive ? adaptiveOrder[currentIdx] : quizzes[currentIdx]);
   const activeIdx = reviewMode ? reviewIdx : currentIdx;
   const totalItems = reviewMode ? wrongQuizzes.length : quizzes.length;
   const activeSelected = reviewMode ? reviewSelected : selected;
@@ -839,6 +927,11 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
               {quiz?.quizType === "JUDGE" && (
                 <span className="inline-flex items-center rounded-md bg-teal-50 dark:bg-teal-900/20 px-1.5 py-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">判断题</span>
               )}
+              {adaptive && (
+                <span className="inline-flex items-center rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                  自适应 {theta >= 0 ? "+" : ""}{theta.toFixed(1)}
+                </span>
+              )}
               {quiz?.difficulty && (
                 <span
                   className={cn(
@@ -1050,6 +1143,21 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{quiz.explanation}</p>
               </CardContent>
             </Card>
+          )}
+
+          {activeSubmitted && quiz && (
+            <div className="pt-1">
+              <QuizVerifyBadge
+                quizId={quiz.id}
+                verifyStatus={quiz.verifyStatus}
+                verifyReason={quiz.verifyReason}
+                onStatusChange={(status, reason) => {
+                  setQuizzes((prev) => prev.map((q) =>
+                    q.id === quiz.id ? { ...q, verifyStatus: status, verifyReason: reason } : q,
+                  ));
+                }}
+              />
+            </div>
           )}
         </div>
       </div>

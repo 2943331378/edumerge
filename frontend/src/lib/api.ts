@@ -795,33 +795,35 @@ export interface QuizItem {
   explanation?: string;
   quizType?: string;
   difficulty?: number;
+  /** 校验状态: UNVERIFIED|PASSED|FAILED|NEEDS_REVIEW */
+  verifyStatus?: string;
+  /** 核验说明(存疑原因/核实备注) */
+  verifyReason?: string;
+}
+
+function mapQuiz(raw: Record<string, unknown>): QuizItem {
+  return {
+    id: Number(raw.id ?? 0),
+    question: String(raw.question ?? ""),
+    options: typeof raw.options === "string" ? (() => { try { return JSON.parse(raw.options as string); } catch { console.warn("选项数据解析失败"); return []; } })() : (raw.options as string[] ?? []),
+    answer: String(raw.answer ?? ""),
+    explanation: raw.explanation ? String(raw.explanation) : undefined,
+    quizType: raw.quizType ? String(raw.quizType) : undefined,
+    difficulty: raw.difficulty ? Number(raw.difficulty) : undefined,
+    verifyStatus: raw.verifyStatus ? String(raw.verifyStatus) : undefined,
+    verifyReason: raw.verifyReason ? String(raw.verifyReason) : undefined,
+  };
 }
 
 export async function listQuizzes(docId?: number, sessionId?: number): Promise<QuizItem[]> {
   const params = sessionId ? `?sessionId=${sessionId}` : docId ? `?docId=${docId}` : "";
   const raw = await request<Array<Record<string, unknown>>>(`/quizzes${params}`);
-  return raw.map((q) => ({
-    id: Number(q.id ?? 0),
-    question: String(q.question ?? ""),
-    options: typeof q.options === "string" ? (() => { try { return JSON.parse(q.options as string); } catch { console.warn("选项数据解析失败"); return []; } })() : (q.options as string[] ?? []),
-    answer: String(q.answer ?? ""),
-    explanation: q.explanation ? String(q.explanation) : undefined,
-    quizType: q.quizType ? String(q.quizType) : undefined,
-    difficulty: q.difficulty ? Number(q.difficulty) : undefined,
-  }));
+  return raw.map(mapQuiz);
 }
 
 export async function listQuizzesByDeck(deckId: number): Promise<QuizItem[]> {
   const raw = await request<Array<Record<string, unknown>>>(`/quizzes?deckId=${deckId}`);
-  return raw.map((q) => ({
-    id: Number(q.id ?? 0),
-    question: String(q.question ?? ""),
-    options: typeof q.options === "string" ? (() => { try { return JSON.parse(q.options as string); } catch { console.warn("选项数据解析失败"); return []; } })() : (q.options as string[] ?? []),
-    answer: String(q.answer ?? ""),
-    explanation: q.explanation ? String(q.explanation) : undefined,
-    quizType: q.quizType ? String(q.quizType) : undefined,
-    difficulty: q.difficulty ? Number(q.difficulty) : undefined,
-  }));
+  return raw.map(mapQuiz);
 }
 
 export interface QuizAttemptRecord {
@@ -891,6 +893,8 @@ export interface ErrorBookItem {
   quizType?: string;
   errorCount: number;
   deckId: number;
+  verifyStatus?: string;
+  verifyReason?: string;
 }
 
 export async function listErrorBook(docId: number, signal?: AbortSignal): Promise<ErrorBookItem[]> {
@@ -914,6 +918,22 @@ export async function markQuizMastered(quizId: number): Promise<void> {
 /** 取消错题掌握标记 */
 export async function unmarkQuizMastered(quizId: number): Promise<void> {
   return request<void>(`/quizzes/${quizId}/master`, { method: "DELETE" });
+}
+
+/** 题目存疑上报 (verifyStatus → NEEDS_REVIEW) */
+export async function reportQuizIssue(quizId: number, reason: string): Promise<void> {
+  return request<void>(`/quizzes/${quizId}/report`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+/** 更新题目核验状态 (PASSED=已核实 / FAILED=确认有误 / UNVERIFIED=撤销) */
+export async function setQuizVerifyStatus(quizId: number, status: string, note?: string): Promise<void> {
+  return request<void>(`/quizzes/${quizId}/verify`, {
+    method: "PUT",
+    body: JSON.stringify({ status, note }),
+  });
 }
 
 /** 按知识点统计正确率 (薄弱度热力图) */
@@ -1067,6 +1087,12 @@ export interface LearnerDashboardResponse {
     prevReviews: number;
     prevQuizzes: number;
     prevAccuracy: number;
+    /** 到期按时复习率 0-100 */
+    onTimeRate: number;
+    /** 累计错题数 */
+    wrongTotal: number;
+    /** 错题掌握率 0-100 */
+    errorMasteryRate: number;
   };
 }
 
@@ -1444,4 +1470,257 @@ export async function exportUsersCsv(): Promise<Blob> {
   });
   if (!res.ok) throw new Error("导出失败");
   return res.blob();
+}
+
+// ===== 主观题批改 (Essay) =====
+
+/** 采分点核对项 */
+export interface EssayPointCheck {
+  point: string;
+  status: "FULL" | "PARTIAL" | "MISSED";
+  note: string;
+}
+
+/** 逐段批注项 */
+export interface EssayParagraphComment {
+  quote: string;
+  comment: string;
+}
+
+/** 批改反馈详情 */
+export interface EssayFeedback {
+  score: number;
+  pointCheck: EssayPointCheck[];
+  paragraphComments: EssayParagraphComment[];
+  strengths: string[];
+  weaknesses: string[];
+  suggestions: string[];
+  referenceAnswer: string;
+}
+
+/** 主观题批改记录 */
+export interface EssayRecord {
+  id: number;
+  docId: number;
+  question: string;
+  answer: string;
+  score: number;
+  feedback?: EssayFeedback | string; // 后端 JSON 列可能序列化为字符串
+  sourceSegment?: string;
+  sectionId?: string;
+  createdAt: string;
+}
+
+/** AI 生成主观题题目 */
+export async function generateEssayQuestion(
+  body: {
+    docId: number;
+    docUuid?: string | null;
+    sessionId?: number | null;
+    sectionContext?: string;
+    startChunk?: number;
+    endChunk?: number;
+  },
+  signal?: AbortSignal,
+): Promise<{ question: string; sourceSegment: string }> {
+  return request("/essays/generate-question", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+/** 提交批改 */
+export async function gradeEssay(
+  body: {
+    docId: number;
+    docUuid?: string | null;
+    sessionId?: number | null;
+    question: string;
+    answer: string;
+    sectionContext?: string;
+    startChunk?: number;
+    endChunk?: number;
+  },
+  signal?: AbortSignal,
+): Promise<EssayRecord> {
+  return request("/essays/grade", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+/** 查询批改记录列表 */
+export async function listEssays(docId: number): Promise<EssayRecord[]> {
+  return request(`/essays?docId=${docId}`);
+}
+
+/** 删除批改记录 */
+export async function deleteEssay(id: number): Promise<void> {
+  return request(`/essays/${id}`, { method: "DELETE" });
+}
+
+// ===== 学习计划 (Study Plan) =====
+
+export interface StudyPlanItem {
+  id: number;
+  dayIndex: number;
+  sortOrder: number;
+  docId: number | null;
+  conceptName: string | null;
+  activityType: "READ_NOTE" | "REVIEW_CARDS" | "TAKE_QUIZ" | "WRITE_ESSAY";
+  title: string;
+  estimatedMinutes: number;
+  status: "PENDING" | "DONE" | "SKIPPED";
+  completedAt: string | null;
+}
+
+export interface StudyPlanResponse {
+  id: number;
+  title: string;
+  targetDate: string | null;
+  dailyMinutes: number;
+  days: number;
+  createdAt: string;
+  items: StudyPlanItem[];
+}
+
+/** AI 生成学习计划 */
+export async function generateStudyPlan(
+  body: { dailyMinutes?: number; days?: number; targetDate?: string },
+  signal?: AbortSignal,
+): Promise<StudyPlanResponse> {
+  return request<StudyPlanResponse>("/study-plan/generate", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+/** 获取当前活跃的 ACTIVE 学习计划 */
+export async function getStudyPlan(): Promise<StudyPlanResponse | null> {
+  return request<StudyPlanResponse | null>("/study-plan");
+}
+
+/** 更新单个任务状态 */
+export async function updateStudyPlanItem(
+  id: number,
+  status: string,
+): Promise<StudyPlanItem> {
+  return request<StudyPlanItem>(`/study-plan/items/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({ status }),
+  });
+}
+
+/** 删除学习计划（级联删除所有任务） */
+export async function deleteStudyPlan(): Promise<void> {
+  return request<void>("/study-plan", { method: "DELETE" });
+}
+
+// ===== 全真模考 (Exam Simulator) =====
+
+export interface ExamQuiz {
+  id: number;
+  question: string;
+  options: string[];
+  answer: string;
+  explanation?: string;
+  quizType: "SINGLE" | "MULTI" | "JUDGE" | "FILL_BLANK";
+  difficulty?: number;
+}
+
+/** 把后端返回的 quiz item（options 可能是 JSON 字符串）转为 ExamQuiz */
+function parseExamQuiz(raw: Record<string, unknown>): ExamQuiz {
+  let opts: string[] = [];
+  if (typeof raw.options === "string") {
+    try { opts = JSON.parse(raw.options as string); } catch { opts = []; }
+  } else if (Array.isArray(raw.options)) {
+    opts = raw.options as string[];
+  }
+  return {
+    id: Number(raw.id ?? 0),
+    question: String(raw.question ?? ""),
+    options: opts,
+    answer: String(raw.answer ?? ""),
+    explanation: raw.explanation ? String(raw.explanation) : undefined,
+    quizType: (raw.quizType as ExamQuiz["quizType"]) ?? "SINGLE",
+    difficulty: raw.difficulty ? Number(raw.difficulty) : undefined,
+  };
+}
+
+export interface ExamAnswerItem {
+  quizId: number;
+  selected: string;
+  correct: boolean;
+}
+
+export interface ExamReport {
+  typeBreakdown: { type: string; label: string; correct: number; total: number; rate: number }[];
+  deckBreakdown: { deckId: number; deckTitle: string; correct: number; total: number; rate: number }[];
+  weakQuizzes: { quizId: number; question: string; correctAnswer: string; yourAnswer: string; explanation?: string }[];
+  suggestions: string[];
+}
+
+export interface ExamSessionResponse {
+  id: number;
+  title: string;
+  examTrack?: string;
+  totalQuestions: number;
+  timeLimitMinutes: number;
+  quizzes?: ExamQuiz[];
+  answers?: ExamAnswerItem[];
+  scorePercent?: number;
+  report?: ExamReport;
+  status: string;
+  submittedAt?: string;
+  createdAt: string;
+}
+
+/** POST /exam/sessions — 创建模考会话 */
+export async function createExamSession(
+  body: { docIds?: number[]; count?: number; minutes?: number },
+  signal?: AbortSignal,
+): Promise<ExamSessionResponse> {
+  const raw = await request<Record<string, unknown>>("/exam/sessions", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+  // 解析 quizzes 数组中的 options 字段
+  if (Array.isArray(raw.quizzes)) {
+    raw.quizzes = raw.quizzes.map((q) => parseExamQuiz(q as Record<string, unknown>));
+  }
+  return raw as unknown as ExamSessionResponse;
+}
+
+/** GET /exam/sessions/{id} — 获取模考会话（含题目全量） */
+export async function getExamSession(id: number): Promise<ExamSessionResponse> {
+  const raw = await request<Record<string, unknown>>(`/exam/sessions/${id}`);
+  if (Array.isArray(raw.quizzes)) {
+    raw.quizzes = raw.quizzes.map((q) => parseExamQuiz(q as Record<string, unknown>));
+  }
+  return raw as unknown as ExamSessionResponse;
+}
+
+/** POST /exam/sessions/{id}/submit — 交卷 */
+export async function submitExamSession(
+  id: number,
+  answers: { quizId: number; selected: string }[],
+): Promise<ExamSessionResponse> {
+  return request<ExamSessionResponse>(`/exam/sessions/${id}/submit`, {
+    method: "POST",
+    body: JSON.stringify({ answers }),
+  });
+}
+
+/** GET /exam/sessions — 模考历史列表（不含题目） */
+export async function listExamSessions(limit = 10): Promise<ExamSessionResponse[]> {
+  return request<ExamSessionResponse[]>(`/exam/sessions?limit=${limit}`);
+}
+
+/** DELETE /exam/sessions/{id} — 删除模考记录 */
+export async function deleteExamSession(id: number): Promise<void> {
+  return request<void>(`/exam/sessions/${id}`, { method: "DELETE" });
 }

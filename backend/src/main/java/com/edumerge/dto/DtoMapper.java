@@ -53,7 +53,9 @@ public final class DtoMapper {
                 .id(q.getId()).docId(q.getDocId()).deckId(q.getDeckId())
                 .question(q.getQuestion()).options(q.getOptions()).answer(q.getAnswer())
                 .explanation(q.getExplanation()).sourceSegment(q.getSourceSegment())
-                .quizType(q.getQuizType()).difficulty(q.getDifficulty()).status(q.getStatus())
+                .quizType(q.getQuizType()).difficulty(q.getDifficulty())
+                .verifyStatus(q.getVerifyStatus()).verifyReason(q.getVerifyReason())
+                .status(q.getStatus())
                 .createdAt(q.getCreatedAt()).updatedAt(q.getUpdatedAt())
                 .build();
     }

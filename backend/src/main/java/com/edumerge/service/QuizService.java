@@ -17,6 +17,7 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.*;
 
 /**
@@ -113,6 +114,36 @@ public class QuizService {
         int rows = quizMapper.deleteById(id);
         if (rows > 0) log.info("测试题已删除: id={}", id);
         return rows;
+    }
+
+    /**
+     * 题目存疑上报 — 标记为 NEEDS_REVIEW 并记录原因
+     */
+    @Transactional
+    public void reportQuizIssue(Long quizId, String reason) {
+        verifyOwnership(quizId);
+        Quiz quiz = new Quiz();
+        quiz.setId(quizId);
+        quiz.setVerifyStatus("NEEDS_REVIEW");
+        quiz.setVerifyReason(reason);
+        quiz.setVerifiedAt(LocalDateTime.now());
+        quizMapper.updateById(quiz);
+        log.info("题目存疑上报: id={}, reason={}", quizId, reason);
+    }
+
+    /**
+     * 更新题目核验状态（已核实/确认有误/取消存疑）
+     */
+    @Transactional
+    public void setVerifyStatus(Long quizId, String status, String note) {
+        verifyOwnership(quizId);
+        Quiz quiz = new Quiz();
+        quiz.setId(quizId);
+        quiz.setVerifyStatus(status);
+        if (note != null && !note.isBlank()) quiz.setVerifyReason(note);
+        quiz.setVerifiedAt(LocalDateTime.now());
+        quizMapper.updateById(quiz);
+        log.info("题目核验状态更新: id={}, status={}", quizId, status);
     }
 
     private void verifyOwnership(Long quizId) {
@@ -258,6 +289,8 @@ public class QuizService {
             item.put("quizType", quiz.getQuizType());
             item.put("errorCount", entry.getValue()[0]);
             item.put("deckId", quiz.getDeckId());
+            item.put("verifyStatus", quiz.getVerifyStatus());
+            item.put("verifyReason", quiz.getVerifyReason());
             result.add(item);
         }
 

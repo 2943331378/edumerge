@@ -199,5 +199,11 @@ public class LearnerDashboardResponse {
         private long prevQuizzes;
         /** 上周测验正确率 */
         private double prevAccuracy;
+        /** 到期按时复习率 0-100 (复习时间 ≤ 到期+24h 宽限) */
+        private double onTimeRate;
+        /** 累计错题数 (近 90 天) */
+        private long wrongTotal;
+        /** 错题掌握率 0-100 (已掌握错题 / 累计错题, 无错题时为 100) */
+        private double errorMasteryRate;
     }
 }

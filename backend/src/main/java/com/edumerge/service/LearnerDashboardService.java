@@ -34,6 +34,7 @@ public class LearnerDashboardService {
     private final QuizMapper quizMapper;
     private final FlashcardReviewLogMapper flashcardReviewLogMapper;
     private final QuizAttemptMapper quizAttemptMapper;
+    private final MasteredQuizMapper masteredQuizMapper;
     private final ObjectMapper objectMapper;
 
     public LearnerDashboardService(DocumentMapper documentMapper,
@@ -42,6 +43,7 @@ public class LearnerDashboardService {
                                     QuizMapper quizMapper,
                                     FlashcardReviewLogMapper flashcardReviewLogMapper,
                                     QuizAttemptMapper quizAttemptMapper,
+                                    MasteredQuizMapper masteredQuizMapper,
                                     ObjectMapper objectMapper) {
         this.documentMapper = documentMapper;
         this.cardDeckMapper = cardDeckMapper;
@@ -49,6 +51,7 @@ public class LearnerDashboardService {
         this.quizMapper = quizMapper;
         this.flashcardReviewLogMapper = flashcardReviewLogMapper;
         this.quizAttemptMapper = quizAttemptMapper;
+        this.masteredQuizMapper = masteredQuizMapper;
         this.objectMapper = objectMapper;
     }
 
@@ -554,6 +557,31 @@ public class LearnerDashboardService {
             prevCorrect += toLong(row, "correct");
         }
 
+        // 到期按时复习率: 复习时间 ≤ 到期时间 + 24h 宽限 (首次复习无到期时间视为按时)
+        double onTimeRate = weekLogs.isEmpty() ? 100 : 0;
+        if (!weekLogs.isEmpty()) {
+            Set<Long> weekFcIds = weekLogs.stream()
+                    .map(FlashcardReviewLog::getFlashcardId).filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            Map<Long, Flashcard> weekFcMap = new HashMap<>();
+            if (!weekFcIds.isEmpty()) {
+                flashcardMapper.selectBatchIds(weekFcIds).forEach(fc -> weekFcMap.put(fc.getId(), fc));
+            }
+            int onTimeCount = 0;
+            for (FlashcardReviewLog r : weekLogs) {
+                if (r.getFlashcardId() == null || r.getCreatedAt() == null) continue;
+                Flashcard fc = weekFcMap.get(r.getFlashcardId());
+                if (fc == null) continue;
+                if (fc.getNextReviewAt() == null || !r.getCreatedAt().isAfter(fc.getNextReviewAt().plusDays(1))) {
+                    onTimeCount++;
+                }
+            }
+            onTimeRate = Math.round(onTimeCount * 1000.0 / weekLogs.size()) / 10.0;
+        }
+
+        // 错题掌握率: 已掌握错题数 / 累计错题数 (近 90 天答题记录)
+        double[] mastery = computeErrorMasteryRate(userId, todayStart.minusDays(89));
+
         return LearnerDashboardResponse.WeeklySummary.builder()
                 .reviews(weekReviews)
                 .quizzes(weekQuizCount)
@@ -564,7 +592,47 @@ public class LearnerDashboardService {
                 .prevReviews(prevWeekReviews)
                 .prevQuizzes(prevQuizCount)
                 .prevAccuracy(prevTotalQ > 0 ? Math.round(prevCorrect * 1000.0 / prevTotalQ) / 10.0 : 0)
+                .onTimeRate(onTimeRate)
+                .wrongTotal((long) mastery[0])
+                .errorMasteryRate(mastery[1])
                 .build();
+    }
+
+    /**
+     * 错题掌握率: [累计错题数, 掌握率 0-100 (无错题时为 100)]
+     * 从近 90 天答题记录的 answer_details 聚合错误 quizId, 与 user_mastered_quizzes 求交
+     */
+    private double[] computeErrorMasteryRate(Long userId, LocalDateTime since) {
+        Set<Long> wrongIds = new HashSet<>();
+        List<QuizAttempt> attempts = quizAttemptMapper.selectList(
+                new LambdaQueryWrapper<QuizAttempt>()
+                        .eq(QuizAttempt::getUserId, userId)
+                        .ge(QuizAttempt::getCreatedAt, since)
+                        .orderByDesc(QuizAttempt::getCreatedAt)
+                        .last("LIMIT 200"));
+        for (QuizAttempt a : attempts) {
+            if (a.getAnswerDetails() == null) continue;
+            try {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> details = objectMapper.readValue(a.getAnswerDetails(), List.class);
+                for (Map<String, Object> d : details) {
+                    if (!Boolean.TRUE.equals(d.get("correct"))) {
+                        Object qid = d.get("quizId");
+                        if (qid instanceof Number n) wrongIds.add(n.longValue());
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("解析 answer_details 跳过: attemptId={}", a.getId());
+            }
+        }
+        if (wrongIds.isEmpty()) return new double[]{0, 100};
+
+        Set<Long> masteredIds = masteredQuizMapper.selectList(
+                        new LambdaQueryWrapper<MasteredQuiz>().eq(MasteredQuiz::getUserId, userId))
+                .stream().map(MasteredQuiz::getQuizId).collect(Collectors.toSet());
+        long masteredWrong = wrongIds.stream().filter(masteredIds::contains).count();
+        double rate = Math.round(masteredWrong * 1000.0 / wrongIds.size()) / 10.0;
+        return new double[]{wrongIds.size(), rate};
     }
 
     // ═══════ 工具方法 ═══════

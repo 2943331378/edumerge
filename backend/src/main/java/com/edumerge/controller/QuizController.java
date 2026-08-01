@@ -129,4 +129,16 @@ public class QuizController {
         quizService.unmarkMastered(id);
         return Result.success(null);
     }
+
+    @PostMapping("/{id}/report")
+    public Result<Void> reportIssue(@PathVariable Long id, @Valid @RequestBody ReportQuizIssueRequest req) {
+        quizService.reportQuizIssue(id, req.getReason().trim());
+        return Result.success("已提交存疑,建议对照原文核实后处理", null);
+    }
+
+    @PutMapping("/{id}/verify")
+    public Result<Void> verify(@PathVariable Long id, @Valid @RequestBody VerifyQuizRequest req) {
+        quizService.setVerifyStatus(id, req.getStatus(), req.getNote());
+        return Result.success("核验状态已更新", null);
+    }
 }

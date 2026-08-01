@@ -74,6 +74,12 @@ public class Quiz {
     /** 校验状态: UNVERIFIED|PASSED|FAILED|NEEDS_REVIEW */
     private String verifyStatus;
 
+    /** 核验说明: 存疑原因或核实备注 */
+    private String verifyReason;
+
+    /** 最近核验时间 */
+    private LocalDateTime verifiedAt;
+
     /** 状态: ACTIVE=活跃, ARCHIVED=归档 */
     private String status;
 

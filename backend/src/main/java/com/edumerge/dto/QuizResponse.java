@@ -22,6 +22,8 @@ public class QuizResponse {
     private String sourceSegment;
     private String quizType;
     private Integer difficulty;
+    private String verifyStatus;
+    private String verifyReason;
     private String status;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
