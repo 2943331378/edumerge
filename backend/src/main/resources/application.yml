@@ -154,7 +154,7 @@ langchain4j:
 app:
   jwt:
     secret: ${JWT_SECRET:edumerge-jwt-secret-key-2026-for-hs256}
-    expiration-ms: 7200000     # 2h (access token)
+    expiration-ms: 604800000   # 7d (access token)
     refresh-expiration-ms: 604800000  # 7d (refresh token)
 
   rag:

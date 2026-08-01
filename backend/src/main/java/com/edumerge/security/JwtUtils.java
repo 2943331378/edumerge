@@ -18,7 +18,7 @@ public class JwtUtils {
     private final long refreshExpirationMs;
 
     public JwtUtils(@Value("${app.jwt.secret:}") String secret,
-                    @Value("${app.jwt.expiration-ms:7200000}") long expirationMs,
+                    @Value("${app.jwt.expiration-ms:604800000}") long expirationMs,
                     @Value("${app.jwt.refresh-expiration-ms:604800000}") long refreshExpirationMs) {
         if (secret == null || secret.isBlank()) {
             this.key = Jwts.SIG.HS256.key().build();
@@ -29,7 +29,7 @@ public class JwtUtils {
         this.refreshExpirationMs = refreshExpirationMs;
     }
 
-    /** 生成 access token (短期, 默认 2h) */
+    /** 生成 access token (默认 7d) */
     public String generateToken(Long userId, String username) {
         return generateToken(userId, username, "USER");
     }
