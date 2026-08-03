@@ -8,7 +8,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import {
   FileText, NotebookText, GitFork, Layers, HelpCircle, BookOpen,
   ArrowRight, Shield, Zap, Play, ChevronRight,
-  Menu, X, Brain,
+  Menu, X, Brain, LogIn,
 } from "lucide-react";
 
 /* ─── 动态打字效果 ─── */
@@ -97,18 +97,18 @@ export default function LandingPage() {
           >
             体验演示
           </Link>
+          {/* 登录/注册 — 同高按钮对（描边 + 实心），视觉平衡 */}
           <Link
             href="/login"
-            className="text-sm text-muted-foreground hover:text-foreground transition-colors px-3 py-2"
+            className="inline-flex h-9 items-center justify-center rounded-xl border border-border/70 px-4 text-sm font-medium text-foreground hover:border-primary/40 hover:bg-muted transition-all duration-200"
           >
             登录
           </Link>
           <Link
             href="/register"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 hover:opacity-90 transition-all"
+            className="inline-flex h-9 items-center justify-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm shadow-primary/20 hover:shadow hover:shadow-primary/30 hover:opacity-90 transition-all duration-200"
           >
             免费注册
-            <ArrowRight className="h-3.5 w-3.5" />
           </Link>
           <ThemeToggle />
         </div>
@@ -145,7 +145,6 @@ export default function LandingPage() {
           <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-2 px-8">
             {[
               { href: "/demo", label: "体验演示", icon: Play },
-              { href: "/login", label: "登录", icon: null },
             ].map((item) => (
               <Link
                 key={item.href}
@@ -158,6 +157,20 @@ export default function LandingPage() {
               </Link>
             ))}
             <div className="w-12 h-px bg-border my-4" />
+            {/* 登录/注册 — 同高按钮对 */}
+            <Link
+              href="/login"
+              onClick={() => setMobileMenuOpen(false)}
+              className={cn(
+                "w-full max-w-xs text-center text-base font-medium py-3.5 rounded-xl",
+                "border border-border/70 text-foreground",
+                "hover:bg-muted/60 hover:border-primary/40 transition-all",
+                "flex items-center justify-center gap-2",
+              )}
+            >
+              <LogIn className="h-4 w-4 text-muted-foreground" />
+              登录
+            </Link>
             <Link
               href="/register"
               onClick={() => setMobileMenuOpen(false)}
@@ -329,7 +342,7 @@ export default function LandingPage() {
           </div>
         </div>
 
-        {/* ── CTAs ── */}
+        {/* ── CTAs — 注册（主）+ 登录（描边）+ 演示（文字） ── */}
         <div className="mt-10 sm:mt-12 flex flex-col sm:flex-row items-center gap-3">
           <Link
             href="/register"
@@ -344,7 +357,7 @@ export default function LandingPage() {
             <ArrowRight className="h-4 w-4" />
           </Link>
           <Link
-            href="/demo"
+            href="/login"
             className={cn(
               "inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-medium",
               "border border-border bg-background/50 backdrop-blur",
@@ -352,8 +365,15 @@ export default function LandingPage() {
               "transition-all duration-200",
             )}
           >
+            <LogIn className="h-4 w-4" />
+            登录
+          </Link>
+          <Link
+            href="/demo"
+            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary transition-colors"
+          >
             <Play className="h-4 w-4" />
-            先看看效果
+            先体验演示
           </Link>
         </div>
       </section>
