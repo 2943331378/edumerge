@@ -13,8 +13,6 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
-import jakarta.mail.internet.MimeMessage;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -25,6 +23,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+
+import jakarta.mail.internet.MimeMessage;
 
 /**
  * 密码重置验证码服务 — 邮箱验证码找回密码
@@ -78,13 +78,14 @@ public class PasswordResetService {
     public void sendCode(String email) {
         String normalized = normalize(email);
         User user = userService.getByEmail(normalized);
-        if (user == null || (user.getStatus() != null && user.getStatus() == 0)) {
-            log.warn("忘记密码: 邮箱不存在或已禁用, 静默返回 email={}", masked(normalized));
-            return;
-        }
         String code = generateCode();
         redisCache.set(CODE_KEY_PREFIX + normalized, sha256(code), codeTtlSeconds, TimeUnit.SECONDS);
         redisCache.set(ATTEMPTS_KEY_PREFIX + normalized, "0", codeTtlSeconds, TimeUnit.SECONDS);
+        if (user == null || (user.getStatus() != null && user.getStatus() == 0)) {
+            // 防枚举: 未注册/禁用邮箱也写入假验证码，使 reset-password 的错误响应不可区分
+            log.warn("忘记密码: 邮箱不存在或已禁用, 静默处理 email={}", masked(normalized));
+            return;
+        }
         sendEmailAsync(normalized, code);
     }
 

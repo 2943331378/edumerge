@@ -74,7 +74,7 @@ spring:
           ssl:
             enable: true
           socketFactory:
-            port: 465
+            port: ${MAIL_PORT:465}
             class: javax.net.ssl.SSLSocketFactory
           connectiontimeout: 5000
           timeout: 5000

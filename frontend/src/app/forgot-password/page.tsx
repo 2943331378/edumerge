@@ -41,6 +41,10 @@ export default function ForgotPasswordPage() {
     setSending(true);
     try {
       await auth.forgotPassword(email.trim());
+      // 清空残留状态，防止换邮箱/重发后旧验证码混入提交
+      setCode("");
+      setPassword("");
+      setConfirmPassword("");
       toast.success("验证码已发送，请查收邮件");
       setCountdown(60);
       setStep(2);
@@ -51,8 +55,7 @@ export default function ForgotPasswordPage() {
     }
   };
 
-  const handleReset = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleReset = async () => {
     if (!/^\d{6}$/.test(code.trim())) { toast.error("请输入 6 位数字验证码"); return; }
     if (password.length < 6) { toast.error("密码至少需要 6 个字符"); return; }
     if (password !== confirmPassword) { toast.error("两次输入的密码不一致"); return; }
@@ -65,6 +68,16 @@ export default function ForgotPasswordPage() {
       toast.error(err instanceof Error ? err.message : "重置失败，请重试");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  /** 表单提交统一分发 — Step 1 回车 = 发送验证码；Step 2 提交 = 重置密码 */
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (step === 1) {
+      handleSendCode();
+    } else {
+      handleReset();
     }
   };
 
@@ -190,7 +203,7 @@ export default function ForgotPasswordPage() {
               </div>
             ) : (
               /* ─── Step 1 / 2: Form ─── */
-              <form onSubmit={handleReset} className="space-y-4">
+              <form onSubmit={handleSubmit} className="space-y-4">
                 {step === 1 ? (
                   <div className="space-y-1.5">
                     <label htmlFor="fp-email" className="text-xs font-medium uppercase tracking-widest text-muted-foreground">注册邮箱</label>
