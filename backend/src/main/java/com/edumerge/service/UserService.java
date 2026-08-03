@@ -67,6 +67,20 @@ public class UserService {
                 new LambdaQueryWrapper<User>().eq(User::getEmail, email)) > 0;
     }
 
+    @Transactional(readOnly = true)
+    public User getByEmail(String email) {
+        return userMapper.selectOne(
+                new LambdaQueryWrapper<User>().eq(User::getEmail, email));
+    }
+
+    @Transactional
+    public void updatePassword(Long userId, String rawPassword) {
+        User user = new User();
+        user.setId(userId);
+        user.setPassword(passwordEncoder.encode(rawPassword));
+        userMapper.updateById(user);
+    }
+
     @Transactional
     public void updateById(User user) {
         userMapper.updateById(user);

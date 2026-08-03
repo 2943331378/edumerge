@@ -38,7 +38,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** 端点限流配置 */
     private static final Map<String, RateLimit> ENDPOINT_LIMITS = Map.of(
             "/auth/login", new RateLimit(10, 60_000),
-            "/auth/register", new RateLimit(5, 60_000)
+            "/auth/register", new RateLimit(5, 60_000),
+            "/auth/forgot-password", new RateLimit(5, 60_000),
+            "/auth/reset-password", new RateLimit(10, 60_000)
     );
 
     /** 全局默认限流 */

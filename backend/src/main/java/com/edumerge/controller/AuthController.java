@@ -3,12 +3,15 @@ package com.edumerge.controller;
 import com.edumerge.common.result.Result;
 import com.edumerge.common.result.ResultCode;
 import com.edumerge.dto.CreateUserRequest;
+import com.edumerge.dto.ForgotPasswordRequest;
 import com.edumerge.dto.LoginRequest;
 import com.edumerge.dto.LoginResponse;
+import com.edumerge.dto.ResetPasswordRequest;
 import com.edumerge.dto.UserResponse;
 import com.edumerge.entity.User;
 import com.edumerge.security.JwtUtils;
 import com.edumerge.security.SecurityUtils;
+import com.edumerge.service.PasswordResetService;
 import com.edumerge.service.UserService;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -21,10 +24,13 @@ public class AuthController {
 
     private final UserService userService;
     private final JwtUtils jwtUtils;
+    private final PasswordResetService passwordResetService;
 
-    public AuthController(UserService userService, JwtUtils jwtUtils) {
+    public AuthController(UserService userService, JwtUtils jwtUtils,
+                          PasswordResetService passwordResetService) {
         this.userService = userService;
         this.jwtUtils = jwtUtils;
+        this.passwordResetService = passwordResetService;
     }
 
     @PostMapping("/register")
@@ -71,6 +77,20 @@ public class AuthController {
 
         log.info("Token 刷新成功: userId={}", userId);
         return Result.success("Token 刷新成功", buildLoginResponse(user));
+    }
+
+    /** 发送密码重置验证码 — 无论邮箱是否注册都返回统一成功（防枚举） */
+    @PostMapping("/forgot-password")
+    public Result<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest req) {
+        passwordResetService.sendCode(req.getEmail());
+        return Result.success("如果该邮箱已注册，验证码已发送至邮箱", null);
+    }
+
+    /** 校验验证码并重置密码 */
+    @PostMapping("/reset-password")
+    public Result<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest req) {
+        passwordResetService.resetPassword(req.getEmail(), req.getCode(), req.getNewPassword());
+        return Result.success("密码重置成功，请使用新密码登录", null);
     }
 
     private LoginResponse buildLoginResponse(User user) {

@@ -172,17 +172,22 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              {/* Remember */}
-              <label htmlFor="login-remember" className="flex items-center gap-2 cursor-pointer select-none group">
-                <input
-                  id="login-remember"
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary/20"
-                />
-                <span className="text-xs text-muted-foreground group-hover:text-foreground transition-colors">记住登录</span>
-              </label>
+              {/* Remember + forgot */}
+              <div className="flex items-center justify-between">
+                <label htmlFor="login-remember" className="flex items-center gap-2 cursor-pointer select-none group">
+                  <input
+                    id="login-remember"
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary/20"
+                  />
+                  <span className="text-xs text-muted-foreground group-hover:text-foreground transition-colors">记住登录</span>
+                </label>
+                <Link href="/forgot-password" className="text-xs text-muted-foreground hover:text-primary transition-colors">
+                  忘记密码？
+                </Link>
+              </div>
 
               {/* Submit */}
               <button

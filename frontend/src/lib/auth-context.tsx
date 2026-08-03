@@ -17,6 +17,8 @@ interface AuthState {
   loading: boolean;
   login: (username: string, password: string, rememberMe?: boolean) => Promise<void>;
   register: (username: string, email: string, password: string, displayName: string) => Promise<void>;
+  forgotPassword: (email: string) => Promise<void>;
+  resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -141,8 +143,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     saveAuth(json.data.token, json.data.user, json.data.refreshToken);
   }, [logout]);
 
+  const forgotPassword = useCallback(async (email: string) => {
+    const res = await fetch(`${BASE}/auth/forgot-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    if (!res.ok) {
+      let msg = `请求失败 (${res.status})`;
+      try { msg = (await res.json()).message ?? msg; } catch { /* non-JSON response */ }
+      throw new Error(msg);
+    }
+    let json;
+    try { json = await res.json(); } catch { throw new Error("服务器返回了无效的数据格式"); }
+    if (json.code !== 0) throw new Error(json.message ?? "发送失败");
+  }, []);
+
+  const resetPassword = useCallback(async (email: string, code: string, newPassword: string) => {
+    const res = await fetch(`${BASE}/auth/reset-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, code, newPassword }),
+    });
+    if (!res.ok) {
+      let msg = `请求失败 (${res.status})`;
+      try { msg = (await res.json()).message ?? msg; } catch { /* non-JSON response */ }
+      throw new Error(msg);
+    }
+    let json;
+    try { json = await res.json(); } catch { throw new Error("服务器返回了无效的数据格式"); }
+    if (json.code !== 0) throw new Error(json.message ?? "重置失败");
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, login, register, forgotPassword, resetPassword, logout }}>
       {children}
     </AuthContext.Provider>
   );

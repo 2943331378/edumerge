@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/register", "/landing", "/demo"];
+const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/landing", "/demo"];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -13,8 +13,8 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(landingUrl);
   }
 
-  // 已登录访问登录/注册页 → 跳转首页
-  if (token && (pathname === "/login" || pathname === "/register")) {
+  // 已登录访问登录/注册/找回密码页 → 跳转首页
+  if (token && (pathname === "/login" || pathname === "/register" || pathname === "/forgot-password")) {
     return NextResponse.redirect(new URL("/", request.url));
   }
 

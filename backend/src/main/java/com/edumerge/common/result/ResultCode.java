@@ -31,6 +31,12 @@ public enum ResultCode {
     RAG_QUERY_FAILED(4007, "RAG查询失败"),
     MODEL_API_ERROR(4008, "模型API调用失败"),
 
+    /* 验证码 / 密码重置 */
+    VERIFICATION_CODE_INVALID(4009, "验证码错误"),
+    VERIFICATION_CODE_EXPIRED(4010, "验证码已过期，请重新获取"),
+    VERIFICATION_CODE_TOO_MANY_ATTEMPTS(4011, "验证码错误次数过多，请重新获取"),
+    EMAIL_SEND_FAILED(4012, "验证码发送失败，请稍后重试"),
+
     /* 系统异常 5xx */
     SYSTEM_ERROR(500, "系统异常"),
     DATABASE_ERROR(5001, "数据库异常"),

@@ -59,6 +59,27 @@ spring:
           max-wait: -1ms
       client-type: lettuce
 
+  # ===== 邮件发送 (Aliyun DirectMail SMTP) =====
+  mail:
+    host: ${MAIL_HOST:smtpdm.aliyun.com}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:}      # 空 = 未配置，走 dev 控制台打印回退
+    password: ${MAIL_PASSWORD:}
+    protocol: smtp
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl:
+            enable: true
+          socketFactory:
+            port: 465
+            class: javax.net.ssl.SSLSocketFactory
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
   # ===== RabbitMQ 消息队列配置 =====
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
@@ -207,6 +228,13 @@ app:
     core-pool-size: 4
     max-pool-size: 16
     queue-capacity: 100
+
+  # ===== 密码重置验证码 =====
+  mail:
+    from: ${MAIL_FROM:}              # DirectMail 控制台已验证的发件地址
+    from-name: ${MAIL_FROM_NAME:EduMerge}
+    code-ttl-seconds: 300            # 验证码有效期 5 分钟
+    code-max-attempts: 5             # 最多验证 5 次
 
   # ===== AI Vision 配置 (图片/扫描版 PDF OCR) =====
   ai:
