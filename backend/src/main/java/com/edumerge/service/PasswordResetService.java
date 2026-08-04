@@ -7,10 +7,7 @@ import com.edumerge.entity.User;
 
 import lombok.extern.slf4j.Slf4j;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -18,21 +15,15 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Locale;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
-import jakarta.mail.internet.MimeMessage;
 
 /**
  * 密码重置验证码服务 — 邮箱验证码找回密码
  *
  * 设计要点：
- * - 防枚举：邮箱不存在/禁用时静默返回，Controller 层统一成功响应
+ * - 防枚举：邮箱不存在/禁用时也写入假验证码，Controller 层统一成功响应
  * - 验证码 SHA-256 存储于 Redis（不存明文），TTL 300s，最多 5 次验证尝试
- * - 邮件异步发送；SMTP 未配置时打印验证码到控制台（本地开发回退）
+ * - 邮件发送委托 MailSenderService（异步；SMTP 未配置时打印验证码到控制台）
  */
 @Slf4j
 @Service
@@ -41,10 +32,9 @@ public class PasswordResetService {
     private static final String CODE_KEY_PREFIX = "pw_reset:code:";
     private static final String ATTEMPTS_KEY_PREFIX = "pw_reset:attempts:";
 
-    private final JavaMailSender mailSender;
     private final RedisConfig.RedisCache redisCache;
     private final UserService userService;
-    private final ExecutorService asyncExecutor;
+    private final MailSenderService mailSenderService;
 
     @Value("${app.mail.code-ttl-seconds:300}")
     private long codeTtlSeconds;
@@ -52,26 +42,12 @@ public class PasswordResetService {
     @Value("${app.mail.code-max-attempts:5}")
     private int codeMaxAttempts;
 
-    @Value("${app.mail.from:}")
-    private String mailFrom;
-
-    @Value("${app.mail.from-name:EduMerge}")
-    private String mailFromName;
-
-    @Value("${spring.mail.username:}")
-    private String mailUsername;
-
-    @Value("${spring.mail.password:}")
-    private String mailPassword;
-
-    public PasswordResetService(JavaMailSender mailSender,
-                                RedisConfig.RedisCache redisCache,
+    public PasswordResetService(RedisConfig.RedisCache redisCache,
                                 UserService userService,
-                                @Qualifier("asyncExecutor") ExecutorService asyncExecutor) {
-        this.mailSender = mailSender;
+                                MailSenderService mailSenderService) {
         this.redisCache = redisCache;
         this.userService = userService;
-        this.asyncExecutor = asyncExecutor;
+        this.mailSenderService = mailSenderService;
     }
 
     /** 发送验证码 — 无论邮箱是否注册都返回统一成功（防枚举） */
@@ -86,7 +62,7 @@ public class PasswordResetService {
             log.warn("忘记密码: 邮箱不存在或已禁用, 静默处理 email={}", masked(normalized));
             return;
         }
-        sendEmailAsync(normalized, code);
+        mailSenderService.sendVerificationCode(normalized, code);
     }
 
     /** 校验验证码并重置密码 */
@@ -133,39 +109,6 @@ public class PasswordResetService {
         redisCache.delete(codeKey);
         redisCache.delete(attemptsKey);
         log.info("密码重置成功: userId={}", user.getId());
-    }
-
-    /** 异步发送邮件；SMTP 未配置时打印验证码到控制台（本地开发回退） */
-    private void sendEmailAsync(String to, String code) {
-        if (mailFrom.isBlank() || mailUsername.isBlank() || mailPassword.isBlank()) {
-            log.info("[DEV] 邮箱未配置 SMTP — 验证码打印到控制台: to={}, code={}", masked(to), code);
-            return;
-        }
-        CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
-            try {
-                MimeMessage msg = mailSender.createMimeMessage();
-                MimeMessageHelper helper = new MimeMessageHelper(msg, true, "UTF-8");
-                helper.setFrom(mailFrom, mailFromName);
-                helper.setTo(to);
-                helper.setSubject("【EduMerge】密码重置验证码");
-                helper.setText("您的密码重置验证码是：" + code + "，5 分钟内有效。"
-                        + "若非本人操作，请忽略此邮件。", false);
-                mailSender.send(msg);
-                log.info("验证码邮件已发送: to={}", masked(to));
-            } catch (Exception e) {
-                log.error("验证码邮件发送失败: to={}, err={}", masked(to), e.getMessage());
-                throw new RuntimeException(e);
-            }
-        }, asyncExecutor);
-        try {
-            future.get(5, TimeUnit.SECONDS);
-        } catch (ExecutionException e) {
-            throw new BusinessException(ResultCode.EMAIL_SEND_FAILED);
-        } catch (TimeoutException e) {
-            log.warn("邮件发送超时(可能仍在投递): to={}", masked(to));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     /** 6 位数字码: 100000-999999，避免前导零歧义 */

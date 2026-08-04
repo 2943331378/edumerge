@@ -40,7 +40,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
             "/auth/login", new RateLimit(10, 60_000),
             "/auth/register", new RateLimit(5, 60_000),
             "/auth/forgot-password", new RateLimit(5, 60_000),
-            "/auth/reset-password", new RateLimit(10, 60_000)
+            "/auth/reset-password", new RateLimit(10, 60_000),
+            "/auth/send-register-code", new RateLimit(5, 60_000)
     );
 
     /** 全局默认限流 */

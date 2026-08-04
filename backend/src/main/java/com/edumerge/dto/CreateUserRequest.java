@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 
 /**
  * 用户创建请求 DTO（示例）
@@ -43,4 +44,11 @@ public class CreateUserRequest {
      */
     @NotBlank(message = "显示名称不能为空")
     private String displayName;
+
+    /**
+     * 邮箱验证码（注册前先通过 /auth/send-register-code 获取）
+     */
+    @NotBlank(message = "验证码不能为空")
+    @Pattern(regexp = "^\\d{6}$", message = "验证码必须为 6 位数字")
+    private String code;
 }

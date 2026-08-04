@@ -16,7 +16,8 @@ interface AuthState {
   token: string | null;
   loading: boolean;
   login: (username: string, password: string, rememberMe?: boolean) => Promise<void>;
-  register: (username: string, email: string, password: string, displayName: string) => Promise<void>;
+  register: (username: string, email: string, password: string, displayName: string, code: string) => Promise<void>;
+  sendRegisterCode: (email: string) => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
   resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   logout: () => void;
@@ -122,11 +123,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     saveAuth(json.data.token, json.data.user, json.data.refreshToken, rememberMe);
   }, [logout]);
 
-  const register = useCallback(async (username: string, email: string, password: string, displayName: string) => {
+  const sendRegisterCode = useCallback(async (email: string) => {
+    const res = await fetch(`${BASE}/auth/send-register-code`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    if (!res.ok) {
+      let msg = `请求失败 (${res.status})`;
+      try { msg = (await res.json()).message ?? msg; } catch { /* non-JSON response */ }
+      throw new Error(msg);
+    }
+    let json;
+    try { json = await res.json(); } catch { throw new Error("服务器返回了无效的数据格式"); }
+    if (json.code !== 0) throw new Error(json.message ?? "发送失败");
+  }, []);
+
+  const register = useCallback(async (username: string, email: string, password: string, displayName: string, code: string) => {
     const res = await fetch(`${BASE}/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, email, password, displayName }),
+      body: JSON.stringify({ username, email, password, displayName, code }),
     });
     if (res.status === 401) {
       logout();
@@ -176,7 +193,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, forgotPassword, resetPassword, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, login, register, sendRegisterCode, forgotPassword, resetPassword, logout }}>
       {children}
     </AuthContext.Provider>
   );

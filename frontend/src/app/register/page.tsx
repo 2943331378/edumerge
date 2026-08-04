@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
 import {
   UserPlus, Lock, Eye, EyeOff, ArrowRight, Sparkles, User, AtSign, Play,
-  ChevronRight, BrainCircuit, Zap, Shield,
+  ChevronRight, BrainCircuit, Zap, Shield, KeyRound,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/BrandMark";
@@ -25,22 +25,47 @@ export default function RegisterPage() {
 
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [countdown, setCountdown] = useState(0); // 60s 重发冷却
   const [focused, setFocused] = useState<string | null>(null);
   const [step, setStep] = useState(1);
 
-  const canProceed = username.trim() && email.trim() && displayName.trim();
+  const canProceed = username.trim() && email.trim() && code.trim() && displayName.trim();
   const passwordsMatch = password === confirmPassword;
+
+  // 倒计时 — setTimeout 驱动，组件卸载时清理
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [countdown]);
+
+  const handleSendCode = async () => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { toast.error("邮箱格式不正确"); return; }
+    setSendingCode(true);
+    try {
+      await auth.sendRegisterCode(email.trim());
+      toast.success("验证码已发送，请查收邮件");
+      setCountdown(60);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "发送失败，请稍后重试");
+    } finally {
+      setSendingCode(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (step === 1) {
       if (!canProceed) { toast.error("请填写所有必填字段"); return; }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { toast.error("邮箱格式不正确"); return; }
+      if (!/^\d{6}$/.test(code.trim())) { toast.error("请输入 6 位数字验证码"); return; }
       setStep(2);
       return;
     }
@@ -49,7 +74,7 @@ export default function RegisterPage() {
 
     setLoading(true);
     try {
-      await auth.register(username.trim(), email.trim(), password, displayName.trim());
+      await auth.register(username.trim(), email.trim(), password, displayName.trim(), code.trim());
       toast.success("注册成功，欢迎加入 EduMerge");
       router.push("/");
     } catch (err) {
@@ -167,6 +192,31 @@ export default function RegisterPage() {
                     <div className="relative">
                       <AtSign className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "email" ? "text-primary" : "text-muted-foreground/40")} />
                       <input type="email" value={email} onChange={e => setEmail(e.target.value)} onFocus={() => setFocused("email")} onBlur={() => setFocused(null)} placeholder="your@email.com" className={cn(inputCls, "pl-10 pr-4")} />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">邮箱验证码</label>
+                    <div className="relative">
+                      <KeyRound className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "code" ? "text-primary" : "text-muted-foreground/40")} />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={code}
+                        onChange={e => setCode(e.target.value.replace(/\D/g, ""))}
+                        onFocus={() => setFocused("code")}
+                        onBlur={() => setFocused(null)}
+                        placeholder="6 位数字验证码"
+                        className={cn(inputCls, "pl-10 pr-24")}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSendCode}
+                        disabled={countdown > 0 || sendingCode}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-primary hover:underline underline-offset-2 disabled:text-muted-foreground/40 disabled:hover:no-underline transition-colors"
+                      >
+                        {sendingCode ? "发送中…" : countdown > 0 ? `重新发送 (${countdown}s)` : "发送验证码"}
+                      </button>
                     </div>
                   </div>
                   <div className="space-y-1.5">

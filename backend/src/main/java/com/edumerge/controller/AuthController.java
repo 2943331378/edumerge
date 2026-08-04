@@ -7,10 +7,12 @@ import com.edumerge.dto.ForgotPasswordRequest;
 import com.edumerge.dto.LoginRequest;
 import com.edumerge.dto.LoginResponse;
 import com.edumerge.dto.ResetPasswordRequest;
+import com.edumerge.dto.SendRegisterCodeRequest;
 import com.edumerge.dto.UserResponse;
 import com.edumerge.entity.User;
 import com.edumerge.security.JwtUtils;
 import com.edumerge.security.SecurityUtils;
+import com.edumerge.service.EmailVerificationService;
 import com.edumerge.service.PasswordResetService;
 import com.edumerge.service.UserService;
 import jakarta.validation.Valid;
@@ -25,12 +27,22 @@ public class AuthController {
     private final UserService userService;
     private final JwtUtils jwtUtils;
     private final PasswordResetService passwordResetService;
+    private final EmailVerificationService emailVerificationService;
 
     public AuthController(UserService userService, JwtUtils jwtUtils,
-                          PasswordResetService passwordResetService) {
+                          PasswordResetService passwordResetService,
+                          EmailVerificationService emailVerificationService) {
         this.userService = userService;
         this.jwtUtils = jwtUtils;
         this.passwordResetService = passwordResetService;
+        this.emailVerificationService = emailVerificationService;
+    }
+
+    /** 发送注册邮箱验证码 — 邮箱已注册则拒绝 */
+    @PostMapping("/send-register-code")
+    public Result<Void> sendRegisterCode(@Valid @RequestBody SendRegisterCodeRequest req) {
+        emailVerificationService.sendCode(req.getEmail());
+        return Result.success("验证码已发送至邮箱", null);
     }
 
     @PostMapping("/register")
@@ -41,6 +53,9 @@ public class AuthController {
         if (userService.existsByEmail(req.getEmail())) {
             return Result.fail(ResultCode.USER_ALREADY_EXISTS.getCode(), "邮箱已被注册");
         }
+
+        // 邮箱验证码校验（一次性使用，通过后删除）
+        emailVerificationService.verifyCode(req.getEmail(), req.getCode());
 
         User user = userService.register(req.getUsername(), req.getEmail(),
                 req.getPassword(), req.getDisplayName());
