@@ -101,6 +101,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   const [decks, setDecks] = useState<DeckRecord[]>([]);
   const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [showResultCard, setShowResultCard] = useState(false);
   const [resultStats, setResultStats] = useState<{ questionCount: number; deckCount: number } | null>(null);
   const [currentDeck, setCurrentDeck] = useState<DeckRecord | null>(null);
@@ -218,6 +219,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
       abortRef.current = null;
     }
     setLoading(false);
+    setIsGenerating(false);
     onGeneratingChange?.(false);
     toast.info("已取消生成");
   };
@@ -352,6 +354,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
+    setIsGenerating(true);
     onGeneratingChange?.(true);
     try {
       await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId, controller.signal, sectionContext || undefined, startChunk, endChunk);
@@ -380,6 +383,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     if (abortRef.current === controller) {
       abortRef.current = null;
       setLoading(false);
+      setIsGenerating(false);
       onGeneratingChange?.(false);
     }
   };
@@ -598,6 +602,13 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                 </Button>
               )}
             </div>
+          ) : isGenerating ? (
+            <GenerationProgress
+              phases={QUIZ_PHASES}
+              title="正在生成测试题"
+              status="running"
+              onCancel={cancelGeneration}
+            />
           ) : (
             <div className="space-y-6 max-w-5xl mx-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

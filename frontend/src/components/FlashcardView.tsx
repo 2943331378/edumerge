@@ -90,6 +90,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
   const [decks, setDecks] = useState<DeckRecord[]>([]);
   const [cards, setCards] = useState<FlashcardItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [showResultCard, setShowResultCard] = useState(false);
   const [resultStats, setResultStats] = useState<{ cardCount: number; deckCount: number } | null>(null);
   const [currentDeck, setCurrentDeck] = useState<DeckRecord | null>(null);
@@ -210,6 +211,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
       abortRef.current = null;
     }
     setLoading(false);
+    setIsGenerating(false);
     onGeneratingChange?.(false);
     toast.info("已取消生成");
   };
@@ -390,6 +392,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
+    setIsGenerating(true);
     onGeneratingChange?.(true);
     try {
       await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId, controller.signal, sectionContext || undefined, startChunk, endChunk);
@@ -418,6 +421,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
     if (abortRef.current === controller) {
       abortRef.current = null;
       setLoading(false);
+      setIsGenerating(false);
       onGeneratingChange?.(false);
     }
   };
@@ -549,6 +553,13 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
                 </Button>
               )}
             </div>
+          ) : isGenerating ? (
+            <GenerationProgress
+              phases={FLASHCARD_PHASES}
+              title="正在生成学习卡片"
+              status="running"
+              onCancel={cancelGeneration}
+            />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-w-5xl mx-auto">
               {decks.map((deck) => (
