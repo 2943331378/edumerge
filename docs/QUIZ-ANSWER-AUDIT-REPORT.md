@@ -275,7 +275,7 @@
 | #6 | 错题回顾 attempt 增加 `attemptType=REVIEW` 与正式测验区分（DB 加列） | `QuizAttempt.java`、`QuizAttemptResponse.java`、`DtoMapper.java`、`QuizView.tsx`、`api.ts`、`migration_012_quiz_fix.sql` | ✅ |
 | #7 | 回顾模式多选题支持多选 toggle | `QuizView.tsx` | ✅ |
 | #8/#17 | 模考持久化+续考：localStorage 保存作答/标记/剩余时间，config 页"继续考试/放弃"入口；历史列表 IN_PROGRESS 会话点击续考；退出考试删除会话；过期会话自动置 ABANDONED | `ExamSimulatorView.tsx`、`ExamSimulatorService.java` | ✅ |
-| #9 | 测验"已选未提交"答案随进度快照保存 | `QuizView.tsx`（进度保存 effect 扩展） | ✅ |
+| #9 | 测验"已选未提交"答案随进度快照保存：快照增加 `selected` 字段，恢复时还原当前题未提交作答 | `QuizView.tsx` | ✅ |
 | #10 | 空答案 trim 判定：提交/已答/答题卡统计统一 `isBlankAnswer` | `QuizView.tsx`、`ErrorBookView.tsx`、`ExamSimulatorView.tsx` | ✅ |
 | #11 | 倒计时改 deadline 目标时间戳方案，后台节流补偿 | `ExamSimulatorView.tsx` | ✅ |
 | #12/#13 | 交卷幂等：前端 ref 同步锁 + 后端原子状态抢占（`UPDATE ... WHERE status='IN_PROGRESS'`）；计时器副作用移出 setState updater | `ExamSimulatorView.tsx`、`ExamSimulatorService.java` | ✅ |
@@ -292,6 +292,7 @@
 | #26 | 测验保存成功后再清进度，失败保留可重试 | `QuizView.tsx` | ✅ |
 | #27 | API 统一 30s 超时（已有外部 signal 的生成接口不受影响） | `api.ts` | ✅ |
 | #29 | 错题本/薄弱度批量查题（消除 N+1） | `QuizService.java` | ✅ |
+| #31 | 答题历史接口分页：后端 limit 参数（默认 50，上限 100 clamp），前端默认 50 | `QuizController.java`、`QuizService.java`、`api.ts` | ✅ |
 | #32 | 导出 CSV 延迟 revoke | `QuizView.tsx`、`FlashcardView.tsx` | ✅ |
 | #33 | 闪卡键盘翻转双触发修复（移除卡片 onKeyDown，统一 window 层） | `FlashcardView.tsx` | ✅ |
 | #34 | 单选选项 key 统一下标 | `QuizView.tsx` | ✅ |
@@ -301,7 +302,8 @@
 - #22 恢复记录信任历史判定：重判会改变用户已看到的判定结果，建议保持现状（进度仅用于展示）。
 - #28 Agent 诊断节流：涉及后端任务队列策略，建议后续单独评估。
 - #30 计时器每秒全组件重渲染：抽独立 memo 小组件，改动面较大，列为后续优化。
-- #31 答题历史接口分页：前端已 slice(10)，后端分页参数待统一设计。
+
+已修复 33/36 项；#9（已选未提交快照）与 #31（历史分页）于 2026-08-05 第二轮补齐。
 
 **部署注意事项**：需执行 `backend/src/main/resources/db/migration_012_quiz_fix.sql`（新增 `exam_sessions.quiz_ids_json`、`quiz_attempts.attempt_type` 两列，均为可空/默认值，向后兼容）。
 

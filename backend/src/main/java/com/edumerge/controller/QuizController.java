@@ -75,9 +75,12 @@ public class QuizController {
     }
 
     @GetMapping("/attempts")
-    public Result<List<QuizAttemptResponse>> listAttempts(@RequestParam Long docId) {
+    public Result<List<QuizAttemptResponse>> listAttempts(@RequestParam Long docId,
+                                                          @RequestParam(defaultValue = "50") int limit) {
         documentService.verifyOwnership(docId);
-        return Result.success(DtoMapper.toQuizAttemptResponseList(quizService.listAttempts(docId)));
+        // limit 上限保护，避免一次拉全量历史（#31 分页）
+        int safeLimit = Math.min(Math.max(limit, 1), 100);
+        return Result.success(DtoMapper.toQuizAttemptResponseList(quizService.listAttempts(docId, safeLimit)));
     }
 
     @PutMapping("/{id}")

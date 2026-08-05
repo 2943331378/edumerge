@@ -875,8 +875,8 @@ export async function saveQuizAttempt(attempt: {
   });
 }
 
-export async function listQuizAttempts(docId: number): Promise<QuizAttemptRecord[]> {
-  return request<QuizAttemptRecord[]>(`/quizzes/attempts?docId=${docId}`);
+export async function listQuizAttempts(docId: number, limit = 50): Promise<QuizAttemptRecord[]> {
+  return request<QuizAttemptRecord[]>(`/quizzes/attempts?docId=${docId}&limit=${limit}`);
 }
 
 export async function generateQuizzes(docId?: number, docUuid?: string, sessionId?: number, signal?: AbortSignal, sectionContext?: string, startChunk?: number, endChunk?: number): Promise<QuizItem[]> {

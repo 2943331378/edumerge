@@ -342,15 +342,16 @@ public class QuizService {
         return null;
     }
 
-    /** 查询某文档的答题历史（仅当前用户） */
+    /** 查询某文档的答题历史（仅当前用户，limit 上限保护） */
     @Transactional(readOnly = true)
-    public List<QuizAttempt> listAttempts(Long docId) {
+    public List<QuizAttempt> listAttempts(Long docId, int limit) {
         Long userId = SecurityUtils.getCurrentUserId();
         return quizAttemptMapper.selectList(
                 new LambdaQueryWrapper<QuizAttempt>()
                         .eq(QuizAttempt::getDocId, docId)
                         .eq(QuizAttempt::getUserId, userId)
-                        .orderByDesc(QuizAttempt::getCreatedAt));
+                        .orderByDesc(QuizAttempt::getCreatedAt)
+                        .last("LIMIT " + Math.min(Math.max(limit, 1), 100)));
     }
 
     // ═══════ 错题本 & 薄弱度 ═══════

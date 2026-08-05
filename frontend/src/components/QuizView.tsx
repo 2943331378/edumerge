@@ -232,11 +232,13 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
 
   // Persist quiz progress to localStorage (debounced — not every timer tick)
   // 自适应模式也持久化（顺序 id 序列 + θ），刷新后可恢复
+  // #9 修复: 当前题"已选未提交"的 selected 一并入快照，刷新/切走不丢作答
   useEffect(() => {
-    if (view === "quiz" && currentDeck && answers.length > 0) {
+    if (view === "quiz" && currentDeck && (answers.length > 0 || !isBlankAnswer(selected))) {
       saveProgress(quizProgressKey(currentDeck.id), {
         idx: currentIdx,
         answers,
+        selected: isBlankAnswer(selected) ? null : selected,
         elapsed: elapsedSeconds,
         ...(adaptive
           ? { adaptiveOrderIds: adaptiveOrder.map((q) => q.id), theta }
@@ -244,7 +246,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, currentDeck, currentIdx, answers, adaptive, adaptiveOrder, theta]);
+  }, [view, currentDeck, currentIdx, answers, selected, adaptive, adaptiveOrder, theta]);
 
   const reloadDecks = async () => {
     if (!docId) return;
@@ -312,8 +314,8 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
 
       // 自适应模式: 优先恢复历史进度（顺序 id 序列 + θ），否则从中间难度起步
       if (adaptive) {
-        const saved = loadProgress<{ idx: number; answers: { quizId: number; selectedAnswer: string; correct: boolean }[]; elapsed: number; adaptiveOrderIds?: number[]; theta?: number }>(key);
-        if (saved?.adaptiveOrderIds?.length && saved.answers.length > 0) {
+        const saved = loadProgress<{ idx: number; answers: { quizId: number; selectedAnswer: string; correct: boolean }[]; selected?: string | null; elapsed: number; adaptiveOrderIds?: number[]; theta?: number }>(key);
+        if (saved?.adaptiveOrderIds?.length && (saved.answers.length > 0 || !isBlankAnswer(saved.selected))) {
           const loadedMap = new Map(loaded.map((q) => [q.id, q]));
           const order = saved.adaptiveOrderIds.map((id) => loadedMap.get(id)).filter((q): q is QuizItem => !!q);
           if (order.length > 0) {
@@ -326,6 +328,10 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
             if (validAnswers.length > saved.idx && saved.idx < order.length) {
               setSelected(validAnswers[saved.idx].selectedAnswer);
               setSubmitted(true);
+            } else if (!isBlankAnswer(saved.selected)) {
+              // #9: 恢复"已选未提交"的当前题作答
+              setSelected(saved.selected as string);
+              setSubmitted(false);
             } else {
               setSelected(null);
               setSubmitted(false);
@@ -357,14 +363,15 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
       }
 
       // Attempt to restore saved progress
-      const saved = loadProgress<{ idx: number; answers: { quizId: number; selectedAnswer: string; correct: boolean }[]; elapsed: number }>(key);
+      const saved = loadProgress<{ idx: number; answers: { quizId: number; selectedAnswer: string; correct: boolean }[]; selected?: string | null; elapsed: number }>(key);
       let restored = false;
       if (saved && saved.idx >= 0 && saved.idx < loaded.length && saved.answers.length <= loaded.length) {
         // Verify all saved quizIds still exist in the loaded set
         const loadedIds = new Set(loaded.map((q) => q.id));
         const validAnswers = saved.answers.filter((a) => loadedIds.has(a.quizId));
         // 题库部分删除时仍恢复有效部分（修复原先整份丢弃的问题）
-        if (validAnswers.length > 0) {
+        // #9: 无已提交答案但存在"已选未提交"时也恢复
+        if (validAnswers.length > 0 || !isBlankAnswer(saved.selected)) {
           setCurrentIdx(Math.min(saved.idx, Math.max(0, validAnswers.length)));
           setAnswers(validAnswers);
           setScore(validAnswers.filter((a) => a.correct).length);
@@ -374,6 +381,10 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
             const currentAnswer = validAnswers[saved.idx];
             setSelected(currentAnswer.selectedAnswer);
             setSubmitted(true);
+          } else if (!isBlankAnswer(saved.selected)) {
+            // #9: 恢复"已选未提交"的当前题作答
+            setSelected(saved.selected as string);
+            setSubmitted(false);
           } else {
             setSelected(null);
             setSubmitted(false);
