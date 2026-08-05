@@ -183,6 +183,23 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     setReviewIdx(0);
   };
 
+  /** 完成页: 用当前题库重新作答（清进度 + 重置状态，不重新生成） */
+  const handleRestartQuiz = () => {
+    if (currentDeck) clearProgress(quizProgressKey(currentDeck.id));
+    setCurrentIdx(0);
+    setSelected(null);
+    setSubmitted(false);
+    setScore(0);
+    setAnswers([]);
+    setElapsedSeconds(0);
+    setStartTime(new Date()); // 重新计时
+    if (adaptive) {
+      setTheta(0);
+      const first = pickNextAdaptive(quizzes, 0);
+      setAdaptiveOrder(first ? [first] : []);
+    }
+  };
+
   const abortRef = useRef<AbortController | null>(null);
   const generatingRef = useRef(false);
   const propGeneratingRef = useRef(generating);
@@ -343,6 +360,21 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                 const q = loadedMap.get(a.quizId)!;
                 return { ...a, correct: isAnsweredCorrect(q.quizType, q.answer, a.selectedAnswer) };
               });
+            // 完成态: 全部题目已答 → 清进度从头开始，避免停留在完成页无法重答
+            if (validAnswers.length >= loaded.length) {
+              if (saved) clearProgress(key);
+              setTheta(0);
+              const first = pickNextAdaptive(loaded, 0);
+              setAdaptiveOrder(first ? [first] : []);
+              setCurrentIdx(0);
+              setSelected(null);
+              setSubmitted(false);
+              setScore(0);
+              setAnswers([]);
+              setView("quiz");
+              setLoading(false);
+              return;
+            }
             setAdaptiveOrder(order);
             setTheta(saved.theta ?? 0);
             setCurrentIdx(Math.min(saved.idx, order.length - 1));
@@ -399,7 +431,17 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
           });
         // 题库部分删除时仍恢复有效部分（修复原先整份丢弃的问题）
         // #9: 无已提交答案但存在"已选未提交"时也恢复
-        if (validAnswers.length > 0 || !isBlankAnswer(saved.selected)) {
+        if (validAnswers.length >= loaded.length) {
+          // 完成态: 全部题目已答（保存失败/竞态残留的完成快照），清进度从头作答，
+          // 避免再次进入时停留在完成页无法重新答题
+          if (saved) clearProgress(key);
+          setCurrentIdx(0);
+          setSelected(null);
+          setSubmitted(false);
+          setScore(0);
+          setAnswers([]);
+          restored = true;
+        } else if (validAnswers.length > 0 || !isBlankAnswer(saved.selected)) {
           setCurrentIdx(Math.min(saved.idx, Math.max(0, validAnswers.length)));
           setAnswers(validAnswers);
           setScore(validAnswers.filter((a) => a.correct).length);
@@ -1291,6 +1333,12 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                         ? `错题完成! 重新正确 ${reviewScore}/${wrongQuizzes.length}`
                         : `完成! 正确率 ${Math.round((score / quizzes.length) * 100)}%${elapsedSeconds > 0 ? ` · 用时 ${formatElapsed(elapsedSeconds)}` : ""}`}
                     </p>
+                    {!reviewMode && (
+                      <Button variant="outline" size="sm" className="rounded-lg text-xs h-8" onClick={handleRestartQuiz}>
+                        <RotateCw className="h-3 w-3 mr-1" />
+                        重新答题
+                      </Button>
+                    )}
                     {reviewMode && (
                       <Button variant="ghost" size="sm" className="rounded-lg text-xs h-8" onClick={endReview}>
                         返回成绩
