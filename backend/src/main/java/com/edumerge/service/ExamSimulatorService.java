@@ -44,7 +44,6 @@ public class ExamSimulatorService {
     private final QuizAttemptMapper quizAttemptMapper;
     private final CardDeckMapper cardDeckMapper;
     private final DocumentService documentService;
-    private final CardDeckService cardDeckService;
     private final ObjectMapper objectMapper;
 
     @Autowired
@@ -53,14 +52,12 @@ public class ExamSimulatorService {
                                 QuizAttemptMapper quizAttemptMapper,
                                 CardDeckMapper cardDeckMapper,
                                 DocumentService documentService,
-                                CardDeckService cardDeckService,
                                 ObjectMapper objectMapper) {
         this.examSessionMapper = examSessionMapper;
         this.quizMapper = quizMapper;
         this.quizAttemptMapper = quizAttemptMapper;
         this.cardDeckMapper = cardDeckMapper;
         this.documentService = documentService;
-        this.cardDeckService = cardDeckService;
         this.objectMapper = objectMapper;
     }
 

@@ -258,9 +258,9 @@ public class QuizService {
 
         quizAttemptMapper.insert(attempt);
         statsService.clearRecapCache(attempt.getUserId());
-        log.info("测验记录已保存: id={}, docId={}, score={}%", attempt.getId(), attempt.getDocId(), attempt.getScorePercent());
-        // Phase 3: 错题写入 learner_memory
-        if (attempt.getScorePercent() != null && attempt.getScorePercent() < 80) {
+        log.info("测验记录已保存: id={}, docId={}, type={}, score={}%", attempt.getId(), attempt.getDocId(), attempt.getAttemptType(), attempt.getScorePercent());
+        // Phase 3: 错题写入 learner_memory（仅正式测验，REVIEW 不污染学习者记忆）
+        if ("QUIZ".equals(attempt.getAttemptType()) && attempt.getScorePercent() != null && attempt.getScorePercent() < 80) {
             try {
                 learnerMemoryService.onQuizAttempt(attempt);
             } catch (Exception e) {
