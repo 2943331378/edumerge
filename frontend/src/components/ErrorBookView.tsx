@@ -38,6 +38,8 @@ interface Props {
 }
 
 const MASTERED_KEY = (docId: number) => `edumerge_mastered_${docId}`;
+/** M4: 掌握标记待同步队列（markQuizMastered 失败时暂存，下次进入重试） */
+const PENDING_KEY = (docId: number) => `edumerge_mastered_pending_${docId}`;
 
 function loadMasteredLocal(docId: number): Set<number> {
   try {
@@ -45,6 +47,18 @@ function loadMasteredLocal(docId: number): Set<number> {
     if (raw) return new Set(JSON.parse(raw));
   } catch { /* ignore */ }
   return new Set();
+}
+
+function loadPendingMastered(docId: number): number[] {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY(docId));
+    if (raw) return JSON.parse(raw);
+  } catch { /* ignore */ }
+  return [];
+}
+
+function savePendingMastered(docId: number, ids: number[]) {
+  try { localStorage.setItem(PENDING_KEY(docId), JSON.stringify(ids)); } catch { /* ignore */ }
 }
 
 const isFillBlank = (item: { quizType?: string } | undefined) => item?.quizType === "FILL_BLANK";
@@ -122,12 +136,32 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
       if (docId) {
         try { localStorage.setItem(MASTERED_KEY(docId), JSON.stringify([...next])); } catch { /* ignore */ }
       }
-      // Persist to backend (fire-and-forget)
-      if (addedQuizId != null) markQuizMastered(addedQuizId).catch(() => {});
+      // Persist to backend (fire-and-forget)；失败入待同步队列（M4）
+      if (addedQuizId != null) markQuizMastered(addedQuizId).catch(() => {
+        if (!docId) return;
+        const pending = loadPendingMastered(docId);
+        if (!pending.includes(addedQuizId)) savePendingMastered(docId, [...pending, addedQuizId]);
+      });
       if (removedQuizId != null) unmarkQuizMastered(removedQuizId).catch(() => {});
     },
     [docId],
   );
+
+  /** M4: 重试待同步的掌握标记 */
+  const syncPendingMastered = useCallback(async (docId: number) => {
+    const pending = loadPendingMastered(docId);
+    if (pending.length === 0) return;
+    const rest: number[] = [];
+    for (const qid of pending) {
+      try { await markQuizMastered(qid); } catch { rest.push(qid); }
+    }
+    savePendingMastered(docId, rest);
+  }, []);
+
+  // M4: 进入错题本时重试上次失败的掌握标记同步
+  useEffect(() => {
+    if (docId) syncPendingMastered(docId);
+  }, [docId, syncPendingMastered]);
 
   // ---------- Browse mode handlers ----------
 
@@ -207,37 +241,49 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
     }
   }, [retakeSelected, retakeCurrent, mastered, persistMastered]);
 
+  /** M2: 批量提交重做中答对的题目为已掌握（handleRetakeNext 与 exitRetake 共用） */
+  const commitRetakeMastered = useCallback(() => {
+    if (retakeMasteredRef.current.size === 0) return;
+    const next = new Set(mastered);
+    for (const qid of retakeMasteredRef.current) {
+      next.add(qid);
+      markQuizMastered(qid).catch(() => {
+        // M4: 失败入待同步队列
+        if (!docId) return;
+        const pending = loadPendingMastered(docId);
+        if (!pending.includes(qid)) savePendingMastered(docId, [...pending, qid]);
+      });
+    }
+    setMastered(next);
+    if (docId) {
+      try { localStorage.setItem(MASTERED_KEY(docId), JSON.stringify([...next])); } catch { /* ignore */ }
+    }
+    retakeMasteredRef.current = new Set();
+  }, [mastered, docId]);
+
   const handleRetakeNext = useCallback(() => {
     const nextIdx = retakeIdx + 1;
     if (nextIdx >= retakeQueue.length) {
-      // Batch-mark all correct answers as mastered
-      if (retakeMasteredRef.current.size > 0) {
-        const next = new Set(mastered);
-        for (const qid of retakeMasteredRef.current) {
-          next.add(qid);
-          markQuizMastered(qid).catch(() => {});
-        }
-        setMastered(next);
-        if (docId) {
-          try { localStorage.setItem(MASTERED_KEY(docId), JSON.stringify([...next])); } catch { /* ignore */ }
-        }
-      }
+      // Batch-mark all correct answers as mastered（含失败重试队列）
+      commitRetakeMastered();
       setRetakeDone(true);
     } else {
       setRetakeIdx(nextIdx);
       setRetakeSelected(null);
       setRetakeSubmitted(false);
     }
-  }, [retakeIdx, retakeQueue.length]);
+  }, [retakeIdx, retakeQueue.length, commitRetakeMastered]);
 
   const exitRetake = useCallback(() => {
+    // M2: 中途退出也提交已答对的标记，避免丢失
+    commitRetakeMastered();
     setRetakeMode(false);
     setRetakeDone(false);
     setRetakeQueue([]);
     setReviewIdx(0);
     setSelected(null);
     setSubmitted(false);
-  }, []);
+  }, [commitRetakeMastered]);
 
   // ---------- Render ----------
 

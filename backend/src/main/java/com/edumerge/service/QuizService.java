@@ -106,6 +106,19 @@ public class QuizService {
                         .orderByAsc(Quiz::getId));
     }
 
+    /** 仅查询题干，供 AI 生成去重（M3: 避免 LIMIT 500 导致去重失效） */
+    @Transactional(readOnly = true)
+    public List<String> listExistingQuestions(Long docId) {
+        return quizMapper.selectList(
+                        new LambdaQueryWrapper<Quiz>()
+                                .eq(Quiz::getDocId, docId)
+                                .select(Quiz::getQuestion)
+                                .last("LIMIT 2000"))
+                .stream()
+                .map(Quiz::getQuestion)
+                .toList();
+    }
+
     @Transactional
     public void updateById(Quiz quiz) {
         verifyOwnership(quiz.getId());
@@ -202,9 +215,8 @@ public class QuizService {
         Long docId = Long.parseLong(docIdStr);
         Long userId = SecurityUtils.getCurrentUserId();
 
-        // 加载已有题目，传问题列表给 AI 以避免重复
-        List<String> existingQuestions = listByDocId(docId).stream()
-                .map(Quiz::getQuestion).toList();
+        // 加载已有题目，传问题列表给 AI 以避免重复（M3: 专用去重查询，避免 LIMIT 500 截断）
+        List<String> existingQuestions = listExistingQuestions(docId);
 
         List<Quiz> quizzes = aiQuizGenerator.generate(docId, userId, docUuid, existingQuestions, sectionContext, startChunk, endChunk);
         if (quizzes.isEmpty()) {
@@ -368,6 +380,7 @@ public class QuizService {
                 new LambdaQueryWrapper<QuizAttempt>()
                         .eq(QuizAttempt::getDocId, docId)
                         .eq(QuizAttempt::getUserId, userId)
+                        .eq(QuizAttempt::getAttemptType, "QUIZ") // 排除错题回顾，避免统计污染
                         .orderByDesc(QuizAttempt::getCreatedAt));
 
         // 统计每道题的错误次数
@@ -431,7 +444,8 @@ public class QuizService {
         List<QuizAttempt> attempts = quizAttemptMapper.selectList(
                 new LambdaQueryWrapper<QuizAttempt>()
                         .eq(QuizAttempt::getDocId, docId)
-                        .eq(QuizAttempt::getUserId, userId));
+                        .eq(QuizAttempt::getUserId, userId)
+                        .eq(QuizAttempt::getAttemptType, "QUIZ")); // 排除错题回顾
 
         // 批量收集所有涉及的 quizId，建立 id→deckId 映射（批量查询，修复 N+1）
         Set<Long> allQuizIds = new LinkedHashSet<>();

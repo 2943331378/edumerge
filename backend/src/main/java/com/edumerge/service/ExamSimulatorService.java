@@ -29,6 +29,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -122,13 +123,14 @@ public class ExamSimulatorService {
         }
 
         // 组卷快照校验: 作答必须恰好覆盖快照题目（老数据无快照时退化为宽松校验）
-        Set<Long> snapshot = parseSnapshot(session.getQuizIdsJson());
+        List<Long> snapshot = parseSnapshot(session.getQuizIdsJson());
         Map<Long, String> selectedMap = new HashMap<>();
         for (SubmitExamRequest.ExamAnswerDto ans : req.getAnswers()) {
             if (ans.getQuizId() != null) selectedMap.put(ans.getQuizId(), ans.getSelected());
         }
         if (!snapshot.isEmpty()) {
-            if (!selectedMap.keySet().equals(snapshot)) {
+            // 快照保留组卷顺序，比对时转 Set
+            if (!selectedMap.keySet().equals(new HashSet<>(snapshot))) {
                 throw new IllegalArgumentException("作答不完整或包含无效题目，请检查后重试");
             }
         }
@@ -223,10 +225,15 @@ public class ExamSimulatorService {
                 }
             }
         } else if ("IN_PROGRESS".equals(session.getStatus())) {
-            // 续考: 按组卷快照返回题目（不含答案），前端刷新后可继续作答
-            Set<Long> snapshot = parseSnapshot(session.getQuizIdsJson());
+            // 续考: 按组卷快照顺序返回题目（不含答案），前端刷新后可继续作答
+            List<Long> snapshot = parseSnapshot(session.getQuizIdsJson());
             if (!snapshot.isEmpty()) {
-                quizzes = quizMapper.selectBatchIds(new ArrayList<>(snapshot));
+                Map<Long, Quiz> byId = new HashMap<>();
+                for (Quiz q : quizMapper.selectBatchIds(snapshot)) {
+                    byId.put(q.getId(), q);
+                }
+                // 按快照顺序重排（selectBatchIds 不保证顺序，S2 修复）
+                quizzes = snapshot.stream().map(byId::get).filter(Objects::nonNull).toList();
             }
         }
 
@@ -419,10 +426,22 @@ public class ExamSimulatorService {
 
     // ═══════ 内部: 薄弱 deck 识别 ═══════
 
+    /** 用户薄弱 deck 缓存（M5: 避免每次组卷全量扫描 attempts），TTL 5 分钟 */
+    private final ConcurrentHashMap<Long, WeakDeckCacheEntry> weakDeckCache = new ConcurrentHashMap<>();
+    private static final long WEAK_CACHE_TTL_MS = 5 * 60 * 1000L;
+    private record WeakDeckCacheEntry(Set<Long> weakDeckIds, long ts) {}
+
     /**
      * 统计用户在各 deck 的历史正确率, 返回正确率 < 80% 的 deckId 集合
+     * 结果按 userId 缓存 5 分钟（薄弱判定在分钟级稳定）
      */
     private Set<Long> getWeakDeckIds(Long userId, List<Quiz> pool) {
+        long now = System.currentTimeMillis();
+        WeakDeckCacheEntry cached = weakDeckCache.get(userId);
+        if (cached != null && now - cached.ts < WEAK_CACHE_TTL_MS) {
+            return cached.weakDeckIds;
+        }
+
         Map<Long, Long> quizDeckMap = new HashMap<>();
         for (Quiz q : pool) {
             if (q.getDeckId() != null) {
@@ -434,7 +453,8 @@ public class ExamSimulatorService {
         Set<Long> poolQuizIds = quizDeckMap.keySet();
         List<QuizAttempt> attempts = quizAttemptMapper.selectList(
                 new LambdaQueryWrapper<QuizAttempt>()
-                        .eq(QuizAttempt::getUserId, userId));
+                        .eq(QuizAttempt::getUserId, userId)
+                        .eq(QuizAttempt::getAttemptType, "QUIZ")); // 排除错题回顾
 
         // 按 deck 统计: [correct, total]
         Map<Long, int[]> deckStats = new HashMap<>();
@@ -466,6 +486,7 @@ public class ExamSimulatorService {
                 if (rate < 80) weak.add(e.getKey());
             }
         }
+        weakDeckCache.put(userId, new WeakDeckCacheEntry(weak, now));
         return weak;
     }
 
@@ -540,12 +561,19 @@ public class ExamSimulatorService {
         Map<Long, List<Quiz>> byDeck = quizzes.stream()
                 .filter(q -> q.getDeckId() != null)
                 .collect(Collectors.groupingBy(Quiz::getDeckId));
+        // 批量查 deck 标题（修复 N+1）
+        Map<Long, CardDeck> deckMap = new HashMap<>();
+        if (!byDeck.isEmpty()) {
+            for (CardDeck d : cardDeckMapper.selectBatchIds(new ArrayList<>(byDeck.keySet()))) {
+                deckMap.put(d.getId(), d);
+            }
+        }
         List<Map<String, Object>> deckList = new ArrayList<>();
         for (Map.Entry<Long, List<Quiz>> e : byDeck.entrySet()) {
             Long deckId = e.getKey();
             List<Quiz> qs = e.getValue();
             int ct = (int) qs.stream().filter(q -> correctMap.getOrDefault(q.getId(), false)).count();
-            CardDeck deck = cardDeckService.getById(deckId);
+            CardDeck deck = deckMap.get(deckId);
             String deckTitle = deck != null ? deck.getTitle() : "未知知识点";
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("deckId", deckId);
@@ -648,12 +676,12 @@ public class ExamSimulatorService {
         return map;
     }
 
-    /** 解析组卷快照 JSON，为空/损坏时返回空集合（老数据退化） */
-    private Set<Long> parseSnapshot(String quizIdsJson) {
-        if (quizIdsJson == null || quizIdsJson.isBlank()) return Set.of();
+    /** 解析组卷快照 JSON（保留组卷顺序并去重），为空/损坏时返回空列表（老数据退化） */
+    private List<Long> parseSnapshot(String quizIdsJson) {
+        if (quizIdsJson == null || quizIdsJson.isBlank()) return List.of();
         List<Long> ids = fromJson(quizIdsJson, new TypeReference<List<Long>>() {});
-        if (ids == null) return Set.of();
-        return new HashSet<>(ids);
+        if (ids == null) return List.of();
+        return ids.stream().distinct().toList();
     }
 
     // ═══════ 内部: 归属校验 ═══════

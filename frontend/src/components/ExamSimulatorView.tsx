@@ -214,7 +214,8 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
       setCurrentIdx(0);
       setAnswersMap(saved?.answers ? new Map(saved.answers) : new Map());
       setMarked(saved?.marked ? new Set(saved.marked) : new Set());
-      const remain = saved?.remainingSeconds ?? calcRemainingSeconds(detail);
+      // M1: 取本地与服务器权威的最小值，防止关页面期间超时被豁免
+      const remain = Math.min(saved?.remainingSeconds ?? Infinity, calcRemainingSeconds(detail));
       setRemainingSeconds(Math.max(0, remain));
       setPhase("exam");
       setPendingExam(null);
@@ -291,7 +292,8 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
         setCurrentIdx(0);
         setAnswersMap(saved?.answers ? new Map(saved.answers) : new Map());
         setMarked(saved?.marked ? new Set(saved.marked) : new Set());
-        setRemainingSeconds(Math.max(0, saved?.remainingSeconds ?? calcRemainingSeconds(detail)));
+        // M1: 取本地与服务器权威的最小值
+        setRemainingSeconds(Math.max(0, Math.min(saved?.remainingSeconds ?? Infinity, calcRemainingSeconds(detail))));
         setPhase("exam");
         setPendingExam(null);
         return;

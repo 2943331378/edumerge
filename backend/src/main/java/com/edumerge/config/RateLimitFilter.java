@@ -35,13 +35,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** IP → 滑动窗口状态 */
     private final ConcurrentHashMap<String, WindowCounter> counters = new ConcurrentHashMap<>();
 
-    /** 端点限流配置 */
+    /** 端点限流配置（key 含 HTTP method，避免 GET 查询被 POST 限制误伤） */
     private static final Map<String, RateLimit> ENDPOINT_LIMITS = Map.of(
-            "/auth/login", new RateLimit(10, 60_000),
-            "/auth/register", new RateLimit(5, 60_000),
-            "/auth/forgot-password", new RateLimit(5, 60_000),
-            "/auth/reset-password", new RateLimit(10, 60_000),
-            "/auth/send-register-code", new RateLimit(5, 60_000)
+            "POST /auth/login", new RateLimit(10, 60_000),
+            "POST /auth/register", new RateLimit(5, 60_000),
+            "POST /auth/forgot-password", new RateLimit(5, 60_000),
+            "POST /auth/reset-password", new RateLimit(10, 60_000),
+            "POST /auth/send-register-code", new RateLimit(5, 60_000),
+            // L2: AI 生成类端点单独限流（消耗配额，防滥用/误用）
+            "POST /quizzes/generate", new RateLimit(10, 60_000),
+            "POST /flashcards/generate", new RateLimit(10, 60_000),
+            "POST /notes/generate", new RateLimit(10, 60_000),
+            "POST /exam/sessions", new RateLimit(10, 60_000)
     );
 
     /** 全局默认限流 */
@@ -51,10 +56,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String clientIp = getClientIp(request);
-        String path = request.getRequestURI();
 
-        // 去掉 context-path 前缀匹配
-        String endpoint = path.startsWith("/api") ? path.substring(4) : path;
+        // 去掉 context-path 前缀，key 含 HTTP method（区分 GET 查询与 POST 写操作）
+        String path = request.getRequestURI();
+        String apiPath = path.startsWith("/api") ? path.substring(4) : path;
+        String endpoint = request.getMethod() + " " + apiPath;
 
         // 查找端点特定限流或使用全局默认
         RateLimit limit = ENDPOINT_LIMITS.getOrDefault(endpoint, GLOBAL_LIMIT);

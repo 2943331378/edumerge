@@ -810,7 +810,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                                 : "text-destructive",
                           )}
                         >
-                          {a.scorePercent}%
+                          {Math.round(a.scorePercent)}%
                         </span>
                       </div>
                     ))}
