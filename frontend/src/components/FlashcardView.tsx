@@ -38,7 +38,9 @@ interface Props {
   startChunk?: number;
   endChunk?: number;
   /** 大纲触发生成信号，counter 变化时自动触发 */
-  generateTrigger?: { type: string; counter: number };
+  generateTrigger?: { type: string; counter: number; ts?: number };
+  /** 消费并清除触发信号（生成触发/完成后调用，防止残留导致下次进入误触发） */
+  onTriggerConsumed?: () => void;
   generating?: boolean;
   onGeneratingChange?: (v: boolean) => void;
 }
@@ -84,7 +86,7 @@ function splitAnswer(answer: string): { core: string; detail: string; isShort: b
   return { core: answer.slice(0, pos), detail: answer.slice(pos).trimStart(), isShort: false };
 }
 
-export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, generating = false, onGeneratingChange }: Props) {
+export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"decks" | "preview" | "cards">("decks");
   const [decks, setDecks] = useState<DeckRecord[]>([]);
@@ -376,6 +378,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
     shuffledRef.current = [];
     setEditingCardId(null);
     setShowResultCard(false);
+    lastGenerateAtRef.current = 0; // 切换文档重置生成冷却
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docId]);
 
@@ -423,8 +426,15 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
   }, [showImportantOnly]);
 
   /** 生成后进入预览模式 */
+  const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   const handleGenerate = async () => {
     if (!sessionId || generating || generatingRef.current) return;
+    const now = Date.now();
+    if (now - lastGenerateAtRef.current < 30_000) {
+      toast.info("生成过于频繁，请稍后再试");
+      return;
+    }
+    lastGenerateAtRef.current = now;
     if (!docId) { toast.error("文档尚未处理完成，请稍后再试"); return; }
     generatingRef.current = true;
     const controller = new AbortController();
@@ -455,6 +465,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
       }
     } finally {
       generatingRef.current = false;
+      onTriggerConsumed?.(); // 无论成功/失败/取消都消费，杜绝残留
     }
     if (abortRef.current === controller) {
       abortRef.current = null;
@@ -465,14 +476,19 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
   };
 
   // 从大纲页面跳转过来时自动触发生成
+  // 防护: ① 命中即乐观消费（onTriggerConsumed 清除残留 trigger）
+  //       ② ts 新鲜度校验（<60s 视为有效；历史残留/旧数据无 ts 直接失效）
+  //       ③ handleGenerate 内 30s 冷却
   useEffect(() => {
-    const counter = generateTrigger?.counter;
-    if (counter !== undefined && counter !== prevCounterRef.current && generateTrigger?.type === "flashcard") {
-      prevCounterRef.current = counter;
+    const t = generateTrigger;
+    if (t && t.counter !== prevCounterRef.current && t.type === "flashcard" && Date.now() - (t.ts ?? 0) < 60_000) {
+      prevCounterRef.current = t.counter;
+      onTriggerConsumed?.();
       handleGenerate();
     } else {
-      prevCounterRef.current = counter;
+      prevCounterRef.current = t?.counter;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generateTrigger?.counter]);
 
   const handleDeleteDeck = async (e: React.MouseEvent, deckId: number) => {

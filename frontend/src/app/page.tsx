@@ -550,10 +550,11 @@ export default function HomePage() {
   };
 
   // 大纲底部工具栏 → 导航到目标步骤并传递选中章节
+  // ts: 触发时间戳，View 侧用"新鲜度校验"兜底历史残留 trigger（见各 View 的 generateTrigger effect）
   const outlineCounterRef = useRef(0);
   const handleOutlineGenerate = useCallback((type: "note" | "mindmap" | "flashcard" | "quiz", sectionContext: string, startChunk?: number, endChunk?: number) => {
     outlineCounterRef.current++;
-    const trigger = { type, counter: outlineCounterRef.current };
+    const trigger = { type, counter: outlineCounterRef.current, ts: Date.now() };
     updateSessionCache({
       sectionContext,
       startChunk,
@@ -563,6 +564,11 @@ export default function HomePage() {
     const targetStep = OUTLINE_STEP_MAP[type];
     if (targetStep) setCurrentStep(targetStep);
   }, [activeSession, sessionCache]);
+
+  /** 消费并清除大纲触发生成标志 — 防止残留 trigger 在后续进入页面时误触发生成 */
+  const consumeOutlineTrigger = useCallback(() => {
+    updateSessionCache({ outlineGenerateTrigger: undefined });
+  }, [updateSessionCache]);
 
   useEffect(() => {
     const t = setTimeout(loadSessions, 0);
@@ -921,6 +927,7 @@ export default function HomePage() {
             studyMode={activeDocMode.studyMode}
             examTrack={activeDocMode.examTrack ?? undefined}
             generateTrigger={activeCache?.outlineGenerateTrigger}
+            onTriggerConsumed={consumeOutlineTrigger}
             generating={activeCache?.noteGenerating}
             onGeneratingChange={(v) => updateSessionCache({ noteGenerating: v })}
             onGenerated={() => {
@@ -945,6 +952,7 @@ export default function HomePage() {
             studyMode={activeDocMode.studyMode}
             examTrack={activeDocMode.examTrack ?? undefined}
             generateTrigger={activeCache?.outlineGenerateTrigger}
+            onTriggerConsumed={consumeOutlineTrigger}
             generating={activeCache?.mindMapGenerating}
             onGeneratingChange={(v) => updateSessionCache({ mindMapGenerating: v })}
             onGenerated={() => updateSessionCache((prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 3]) }))}
@@ -963,6 +971,7 @@ export default function HomePage() {
             startChunk={activeCache?.startChunk}
             endChunk={activeCache?.endChunk}
             generateTrigger={activeCache?.outlineGenerateTrigger}
+            onTriggerConsumed={consumeOutlineTrigger}
             generating={activeCache?.flashcardGenerating}
             onGeneratingChange={(v) => updateSessionCache({ flashcardGenerating: v })}
             onGenerated={() => updateSessionCache((prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 4]) }))}
@@ -981,6 +990,7 @@ export default function HomePage() {
             startChunk={activeCache?.startChunk}
             endChunk={activeCache?.endChunk}
             generateTrigger={activeCache?.outlineGenerateTrigger}
+            onTriggerConsumed={consumeOutlineTrigger}
             generating={activeCache?.quizGenerating}
             onGeneratingChange={(v) => updateSessionCache({ quizGenerating: v })}
             onGenerated={() => updateSessionCache((prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 5]) }))}

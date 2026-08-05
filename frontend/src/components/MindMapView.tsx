@@ -44,13 +44,15 @@ interface Props {
   studyMode?: string;
   examTrack?: string;
   /** 大纲触发生成信号，counter 变化时自动触发 */
-  generateTrigger?: { type: string; counter: number };
+  generateTrigger?: { type: string; counter: number; ts?: number };
+  /** 消费并清除触发信号（生成触发/完成后调用，防止残留导致下次进入误触发） */
+  onTriggerConsumed?: () => void;
   generating?: boolean;
   onGeneratingChange?: (v: boolean) => void;
   onGenerated?: () => void;
 }
 
-export function MindMapView({ docId, docStatus, embedded, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, generating = false, onGeneratingChange, onGenerated }: Props) {
+export function MindMapView({ docId, docStatus, embedded, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange, onGenerated }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"list" | "viewer">("list");
   const [mindMaps, setMindMaps] = useState<MindMapRecord[]>([]);
@@ -87,11 +89,18 @@ export function MindMapView({ docId, docStatus, embedded, onContextChange, secti
     } catch { setMindMaps([]); toast.error("加载思维导图列表失败"); }
   }, [docId]);
 
-  useEffect(() => { reloadList(); setView("list"); setCurrentMap(null); }, [docId]);
+  useEffect(() => { reloadList(); setView("list"); setCurrentMap(null); lastGenerateAtRef.current = 0; }, [docId]);
 
   // 生成思维导图（流式）
+  const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   const handleGenerate = useCallback(() => {
     if (!docId || generating) return;
+    const now = Date.now();
+    if (now - lastGenerateAtRef.current < 30_000) {
+      toast.info("生成过于频繁，请稍后再试");
+      return;
+    }
+    lastGenerateAtRef.current = now;
     const controller = new AbortController();
     abortRef.current = controller;
     const timeoutId = setTimeout(() => controller.abort(), 290_000);
@@ -131,6 +140,7 @@ export function MindMapView({ docId, docStatus, embedded, onContextChange, secti
         if (!mountedRef.current) return;
         toast.success("思维导图生成成功");
         onGenerated?.();
+        onTriggerConsumed?.(); // 成功消费
         if (abortRef.current === controller) {
           abortRef.current = null;
           onGeneratingChange?.(false);
@@ -140,23 +150,29 @@ export function MindMapView({ docId, docStatus, embedded, onContextChange, secti
         clearTimeout(timeoutId);
         if (!mountedRef.current || abortRef.current !== controller) return;
         setStreamingError(msg || "生成中断");
+        onTriggerConsumed?.(); // 失败也消费，避免下次进入重复触发
         if (abortRef.current === controller) {
           abortRef.current = null;
           onGeneratingChange?.(false);
         }
       },
     });
-  }, [docId, generating, sectionContext, startChunk, endChunk, reloadList, onGeneratingChange]);
+  }, [docId, generating, sectionContext, startChunk, endChunk, reloadList, onGeneratingChange, onTriggerConsumed]);
 
   // 从大纲跳转自动触发
+  // 防护: ① 命中即乐观消费（onTriggerConsumed 清除残留 trigger）
+  //       ② ts 新鲜度校验(<60s)；历史残留/旧数据无 ts 直接失效
+  //       ③ handleGenerate 30s 冷却
   useEffect(() => {
-    const counter = generateTrigger?.counter;
-    if (counter !== undefined && counter !== prevCounterRef.current && generateTrigger?.type === "mindmap") {
-      prevCounterRef.current = counter;
+    const t = generateTrigger;
+    if (t && t.counter !== prevCounterRef.current && t.type === "mindmap" && Date.now() - (t.ts ?? 0) < 60_000) {
+      prevCounterRef.current = t.counter;
+      onTriggerConsumed?.();
       handleGenerate();
     } else {
-      prevCounterRef.current = counter;
+      prevCounterRef.current = t?.counter;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generateTrigger?.counter]);
 
   // 查看指定导图
