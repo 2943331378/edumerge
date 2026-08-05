@@ -286,24 +286,24 @@
 | #19 | 到期复习不再写共用 key=-1 的进度 | `FlashcardView.tsx` | ✅ |
 | #20 | enterDeck/reloadDecks 请求序号竞态保护 | `QuizView.tsx`、`FlashcardView.tsx` | ✅ |
 | #21 | useSessionState 移除 setState updater 嵌套（activeSessionRef 方案） | `useSessionState.ts` | ✅ |
+| #22 | 恢复记录按当前题库重判：题库被编辑（答案/选项变更）后，恢复的 score/判定与现状一致（普通/自适应两分支） | `QuizView.tsx` | ✅ |
 | #23 | master 接口归属校验、saveAttempt deckId 归属校验 | `QuizService.java` | ✅ |
 | #24 | SubmitExamRequest 输入上限校验（@Size） | `SubmitExamRequest.java` | ✅ |
 | #25 | 模考历史 limit clamp [1,50] | `ExamSimulatorService.java` | ✅ |
 | #26 | 测验保存成功后再清进度，失败保留可重试 | `QuizView.tsx` | ✅ |
 | #27 | API 统一 30s 超时（已有外部 signal 的生成接口不受影响） | `api.ts` | ✅ |
+| #28 | Agent 诊断节流：完成测验触发 /api/agent/plan 按文档 10 分钟一次（localStorage 时间戳） | `QuizView.tsx` | ✅ |
 | #29 | 错题本/薄弱度批量查题（消除 N+1） | `QuizService.java` | ✅ |
+| #30 | 计时显示抽独立 memo 组件（TimerText 每秒自刷仅自身重渲染）；父组件降为 5s 低频心跳，提交时精确校准 | `QuizView.tsx` | ✅ |
 | #31 | 答题历史接口分页：后端 limit 参数（默认 50，上限 100 clamp），前端默认 50 | `QuizController.java`、`QuizService.java`、`api.ts` | ✅ |
 | #32 | 导出 CSV 延迟 revoke | `QuizView.tsx`、`FlashcardView.tsx` | ✅ |
 | #33 | 闪卡键盘翻转双触发修复（移除卡片 onKeyDown，统一 window 层） | `FlashcardView.tsx` | ✅ |
 | #34 | 单选选项 key 统一下标 | `QuizView.tsx` | ✅ |
 | #35 | 闪卡自评双击 ref 锁 | `FlashcardView.tsx` | ✅ |
 
-**未修复（需人工决策/后续）**：
-- #22 恢复记录信任历史判定：重判会改变用户已看到的判定结果，建议保持现状（进度仅用于展示）。
-- #28 Agent 诊断节流：涉及后端任务队列策略，建议后续单独评估。
-- #30 计时器每秒全组件重渲染：抽独立 memo 小组件，改动面较大，列为后续优化。
+**未修复（需人工决策/后续）**：无 — 36/36 项全部完成。
 
-已修复 33/36 项；#9（已选未提交快照）与 #31（历史分页）于 2026-08-05 第二轮补齐。
+> 2026-08-05 三轮补齐：#9/#31（第二轮）、#22/#28/#30（第三轮，本轮）。
 
 **部署注意事项**：需执行 `backend/src/main/resources/db/migration_012_quiz_fix.sql`（新增 `exam_sessions.quiz_ids_json`、`quiz_attempts.attempt_type` 两列，均为可空/默认值，向后兼容）。
 

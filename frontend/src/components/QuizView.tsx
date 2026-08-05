@@ -10,7 +10,7 @@
  * - 数据治理: 通过 deck_id 外键实现题目与组的关联, 支持分组查询与清理
  */
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, XCircle, Pencil, Download, Clock, PenLine, Timer, Activity } from "lucide-react";
@@ -82,6 +82,23 @@ function formatElapsed(seconds: number): string {
   const s = seconds % 60;
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
+
+/**
+ * #30 修复: 独立计时显示组件 — 每秒自刷但只重渲染自身，
+ * 避免父组件（题目卡/选项/导航）被计时器每秒带动重渲染
+ */
+const TimerText = memo(function TimerText({ startTime }: { startTime: Date | null }) {
+  const [sec, setSec] = useState(0);
+  useEffect(() => {
+    if (!startTime) return;
+    setSec(0);
+    const id = setInterval(() => {
+      setSec(Math.floor((Date.now() - startTime.getTime()) / 1000));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [startTime]);
+  return <>{formatElapsed(startTime ? sec : 0)}</>;
+});
 
 export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
@@ -186,12 +203,12 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     };
   }, []);
 
-  // Timer interval — ticks every second while startTime is set
+  // Timer interval — 低频 5s 心跳，供进度保存/完成页展示（显示由 TimerText 每秒自刷，见 #30）
   useEffect(() => {
     if (!startTime) return;
     timerRef.current = setInterval(() => {
       setElapsedSeconds(Math.floor((Date.now() - startTime.getTime()) / 1000));
-    }, 1000);
+    }, 5000);
     return () => {
       if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
     };
@@ -319,7 +336,13 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
           const loadedMap = new Map(loaded.map((q) => [q.id, q]));
           const order = saved.adaptiveOrderIds.map((id) => loadedMap.get(id)).filter((q): q is QuizItem => !!q);
           if (order.length > 0) {
-            const validAnswers = saved.answers.filter((a) => loadedMap.has(a.quizId));
+            // #22: 按当前题库重判（题库编辑后恢复记录与现状一致）
+            const validAnswers = saved.answers
+              .filter((a) => loadedMap.has(a.quizId))
+              .map((a) => {
+                const q = loadedMap.get(a.quizId)!;
+                return { ...a, correct: isAnsweredCorrect(q.quizType, q.answer, a.selectedAnswer) };
+              });
             setAdaptiveOrder(order);
             setTheta(saved.theta ?? 0);
             setCurrentIdx(Math.min(saved.idx, order.length - 1));
@@ -366,9 +389,14 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
       const saved = loadProgress<{ idx: number; answers: { quizId: number; selectedAnswer: string; correct: boolean }[]; selected?: string | null; elapsed: number }>(key);
       let restored = false;
       if (saved && saved.idx >= 0 && saved.idx < loaded.length && saved.answers.length <= loaded.length) {
-        // Verify all saved quizIds still exist in the loaded set
-        const loadedIds = new Set(loaded.map((q) => q.id));
-        const validAnswers = saved.answers.filter((a) => loadedIds.has(a.quizId));
+        // 恢复时按当前题库重判（#22: 题库编辑后恢复记录与现状一致）
+        const loadedMap = new Map(loaded.map((q) => [q.id, q]));
+        const validAnswers = saved.answers
+          .filter((a) => loadedMap.has(a.quizId))
+          .map((a) => {
+            const q = loadedMap.get(a.quizId)!;
+            return { ...a, correct: isAnsweredCorrect(q.quizType, q.answer, a.selectedAnswer) };
+          });
         // 题库部分删除时仍恢复有效部分（修复原先整份丢弃的问题）
         // #9: 无已提交答案但存在"已选未提交"时也恢复
         if (validAnswers.length > 0 || !isBlankAnswer(saved.selected)) {
@@ -534,6 +562,8 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
       // 最后一题提交时停止计时并保存答题记录
       if (currentIdx >= quizzes.length - 1) {
         if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+        // 停止计时时精确刷新用时（低频 5s 心跳的近似值校准）
+        if (startTime) setElapsedSeconds(Math.floor((Date.now() - startTime.getTime()) / 1000));
         const correctCount = newAnswers.filter((a) => a.correct).length;
         // 先保存成功再清进度 — 失败时保留 localStorage 供重试，避免数据丢失
         saveQuizAttempt({
@@ -548,13 +578,20 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
           if (currentDeck) clearProgress(quizProgressKey(currentDeck.id));
           track({ type: "complete_quiz", docId, score: correctCount, total: quizzes.length });
           reloadDecks();
-          // 自动触发 Agent 诊断
-          const token = getStoredToken();
-          fetch('/api/agent/plan', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-            body: JSON.stringify({ trigger: 'quiz_completed' }),
-          }).catch(() => { /* silent */ });
+          // 自动触发 Agent 诊断（#28: 按文档 10 分钟节流，防高频完成时产生重复任务）
+          try {
+            const planKey = `edumerge_agent_plan_${docId}`;
+            const lastPlan = Number(localStorage.getItem(planKey) ?? 0);
+            if (Date.now() - lastPlan >= 10 * 60 * 1000) {
+              localStorage.setItem(planKey, String(Date.now()));
+              const token = getStoredToken();
+              fetch('/api/agent/plan', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                body: JSON.stringify({ trigger: 'quiz_completed' }),
+              }).catch(() => { /* silent */ });
+            }
+          } catch { /* localStorage 不可用时静默跳过节流判定 */ }
         }).catch(() => { toast.error("保存答题记录失败，进度已保留，返回后会自动重试"); });
       }
     }
@@ -1031,7 +1068,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
               {!reviewMode && (
                 <span className="inline-flex items-center gap-1 tabular-nums text-muted-foreground/60">
                   <Clock className="h-3 w-3" />
-                  {formatElapsed(elapsedSeconds)}
+                  <TimerText startTime={startTime} />
                 </span>
               )}
             </div>
