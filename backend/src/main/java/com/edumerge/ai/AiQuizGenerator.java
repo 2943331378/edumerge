@@ -220,6 +220,27 @@ public class AiQuizGenerator extends AiGeneratorBase {
         }
     }
 
+    /**
+     * 归一化选择题答案: LLM 对多选题常输出纯字母（如 "A,C,D"），而判分逻辑
+     * 以完整选项文本为比较单位 — 入库前统一映射为选项文本。已是文本的答案原样返回。
+     */
+    private String normalizeChoiceAnswer(String answer, List<String> options) {
+        if (answer == null || answer.isBlank() || options.isEmpty()) return answer;
+        String[] parts = answer.split(",");
+        boolean allLetters = true;
+        for (String p : parts) {
+            String t = p.trim();
+            if (!t.matches("[A-Ea-e]\\.?")) { allLetters = false; break; }
+        }
+        if (!allLetters) return answer;
+        List<String> resolved = new ArrayList<>();
+        for (String p : parts) {
+            int idx = Character.toUpperCase(p.trim().charAt(0)) - 'A';
+            if (idx >= 0 && idx < options.size()) resolved.add(options.get(idx));
+        }
+        return String.join(",", resolved);
+    }
+
     private List<Quiz> parseAndSave(String llmResponse, Long docId, Long userId,
                                      Long deckId, List<EmbeddingMatch<TextSegment>> matches, Long conceptId) {
         List<Quiz> quizzes = new ArrayList<>();
@@ -242,7 +263,7 @@ public class AiQuizGenerator extends AiGeneratorBase {
                 List<String> optionList = rawOptions instanceof List ? (List<String>) rawOptions : List.of();
                 String optionsJson = objectMapper.writeValueAsString(optionList);
 
-                String answer = (String) item.getOrDefault("correctAnswer", "");
+                String answer = normalizeChoiceAnswer((String) item.getOrDefault("correctAnswer", ""), optionList);
                 String explanation = (String) item.getOrDefault("explanation", "");
                 String difficulty = (String) item.getOrDefault("difficulty", "basic");
                 String src = i < matches.size() ? truncate(matches.get(i).embedded().text(), 1000) : "";
@@ -385,7 +406,7 @@ public class AiQuizGenerator extends AiGeneratorBase {
                 List<String> optionList = rawOptions instanceof List ? (List<String>) rawOptions : List.of();
                 String optionsJson = objectMapper.writeValueAsString(optionList);
 
-                String answer = (String) item.getOrDefault("correctAnswer", "");
+                String answer = normalizeChoiceAnswer((String) item.getOrDefault("correctAnswer", ""), optionList);
                 String explanation = (String) item.getOrDefault("explanation", "");
                 int difficulty = item.get("difficulty") instanceof Number n ? n.intValue() : 3;
                 String examPoint = (String) item.getOrDefault("examPoint", null);

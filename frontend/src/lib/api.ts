@@ -801,12 +801,22 @@ export interface QuizItem {
   verifyReason?: string;
 }
 
+/** 选择题答案归一化: 兼容存量字母格式 ("A,C,D") — 按选项下标映射为完整选项文本, 已是文本的原样返回 */
+function normalizeMultiAnswer(answer: string, options: string[]): string {
+  const parts = answer.split(",").map((s) => s.trim()).filter(Boolean);
+  if (parts.length === 0 || options.length === 0) return answer;
+  const allLetters = parts.every((p) => /^[A-Ea-e]\.?$/.test(p));
+  if (!allLetters) return answer;
+  return parts.map((p) => options[p.trim().charAt(0).toUpperCase().charCodeAt(0) - 65]).join(",");
+}
+
 function mapQuiz(raw: Record<string, unknown>): QuizItem {
+  const options = typeof raw.options === "string" ? (() => { try { return JSON.parse(raw.options as string); } catch { console.warn("选项数据解析失败"); return []; } })() : (raw.options as string[] ?? []);
   return {
     id: Number(raw.id ?? 0),
     question: String(raw.question ?? ""),
-    options: typeof raw.options === "string" ? (() => { try { return JSON.parse(raw.options as string); } catch { console.warn("选项数据解析失败"); return []; } })() : (raw.options as string[] ?? []),
-    answer: String(raw.answer ?? ""),
+    options,
+    answer: normalizeMultiAnswer(String(raw.answer ?? ""), options),
     explanation: raw.explanation ? String(raw.explanation) : undefined,
     quizType: raw.quizType ? String(raw.quizType) : undefined,
     difficulty: raw.difficulty ? Number(raw.difficulty) : undefined,
@@ -899,10 +909,15 @@ export interface ErrorBookItem {
 
 export async function listErrorBook(docId: number, signal?: AbortSignal): Promise<ErrorBookItem[]> {
   const raw = await request<ErrorBookItem[]>(`/quizzes/error-book?docId=${docId}`, { signal });
-  return raw.map((q) => ({
-    ...q,
-    options: typeof q.options === "string" ? q.options : JSON.stringify(q.options),
-  }));
+  return raw.map((q) => {
+    let parsed: string[] = [];
+    try { parsed = typeof q.options === "string" ? JSON.parse(q.options) : (q.options as unknown as string[]); } catch { parsed = []; }
+    return {
+      ...q,
+      options: typeof q.options === "string" ? q.options : JSON.stringify(q.options),
+      answer: normalizeMultiAnswer(q.answer, parsed),
+    };
+  });
 }
 
 /** 获取已掌握的错题 ID 列表 */
@@ -1643,7 +1658,7 @@ function parseExamQuiz(raw: Record<string, unknown>): ExamQuiz {
     id: Number(raw.id ?? 0),
     question: String(raw.question ?? ""),
     options: opts,
-    answer: String(raw.answer ?? ""),
+    answer: normalizeMultiAnswer(String(raw.answer ?? ""), opts),
     explanation: raw.explanation ? String(raw.explanation) : undefined,
     quizType: (raw.quizType as ExamQuiz["quizType"]) ?? "SINGLE",
     difficulty: raw.difficulty ? Number(raw.difficulty) : undefined,

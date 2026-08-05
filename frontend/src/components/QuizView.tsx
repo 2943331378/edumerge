@@ -1053,6 +1053,19 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                 );
               })}
               <p className="text-[11px] text-amber-600 dark:text-amber-400">* 多选题：可勾选多个选项</p>
+              {activeSubmitted && quiz && (
+                <div className={cn(
+                  "flex items-center gap-2 rounded-xl px-4 py-3 text-sm",
+                  isMultiCorrect(quiz, activeSelected || "")
+                    ? "bg-teal-50 dark:bg-teal-950/20 text-teal-700 dark:text-teal-300"
+                    : "bg-destructive/5 text-destructive"
+                )}>
+                  {isMultiCorrect(quiz, activeSelected || "")
+                    ? <><Check className="h-4 w-4 shrink-0" /><span>正确！</span></>
+                    : <><X className="h-4 w-4 shrink-0" /><span>正确答案: <strong>{(quiz.answer || "").split(",").map((s: string) => s.trim()).join("、")}</strong></span></>
+                  }
+                </div>
+              )}
             </div>
           ) : (
             /* SINGLE 单选题 — 选项按钮 */

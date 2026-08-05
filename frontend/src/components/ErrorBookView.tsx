@@ -53,6 +53,30 @@ function isAnswerMatch(input: string | null | undefined, answer: string | null |
   return normalize(input ?? "") === normalize(answer ?? "");
 }
 
+const isFillBlank = (item: { quizType?: string } | undefined) => item?.quizType === "FILL_BLANK";
+const isMulti = (item: { quizType?: string } | undefined) => item?.quizType === "MULTI";
+
+/** 多选题答案匹配: 逗号分隔，忽略顺序和空格 */
+function isMultiCorrect(correctAnswer: string, selected: string): boolean {
+  const correct = correctAnswer.split(",").map((s: string) => s.trim()).sort();
+  const user = selected.split(",").map((s: string) => s.trim()).filter(Boolean).sort();
+  if (correct.length !== user.length) return false;
+  return correct.every((c: string, i: number) => c === user[i]);
+}
+
+/** 多选题正确答案集合（用于选项高亮） */
+function multiCorrectAnswers(item: { answer: string }): string[] {
+  return (item.answer || "").split(",").map((s: string) => s.trim()).filter(Boolean);
+}
+
+/** 统一判分: 填空模糊匹配 / 多选集合匹配 / 其余文本相等 */
+function isAnsweredCorrect(item: { quizType?: string; answer: string } | undefined, selected: string | null | undefined): boolean {
+  if (!item || !selected) return false;
+  if (isFillBlank(item)) return isAnswerMatch(selected, item.answer);
+  if (isMulti(item)) return isMultiCorrect(item.answer, selected);
+  return selected === item.answer;
+}
+
 export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
   const [items, setItems] = useState<ErrorBookItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -131,14 +155,10 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
 
   const current = visibleItems[reviewIdx];
 
-  const isFillBlank = (item: ErrorBookItem | undefined) => item?.quizType === "FILL_BLANK";
-
   const handleBrowseSubmit = () => {
     if (!selected || !current) return;
     setSubmitted(true);
-    const correct = isFillBlank(current)
-      ? isAnswerMatch(selected, current.answer)
-      : selected === current.answer;
+    const correct = isAnsweredCorrect(current, selected);
     if (correct) {
       toast.success("答对了！");
     }
@@ -201,9 +221,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
   const handleRetakeSubmit = useCallback(() => {
     if (!retakeSelected || !retakeCurrent) return;
     setRetakeSubmitted(true);
-    const isCorrect = isFillBlank(retakeCurrent)
-      ? isAnswerMatch(retakeSelected, retakeCurrent.answer)
-      : retakeSelected === retakeCurrent.answer;
+    const isCorrect = isAnsweredCorrect(retakeCurrent, retakeSelected);
     if (isCorrect) {
       setRetakeCorrect((c) => c + 1);
       retakeMasteredRef.current.add(retakeCurrent.quizId);
@@ -346,9 +364,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
   // ---- Re-take: question screen ----
   if (retakeMode && retakeCurrent) {
     const opts = parseOptions(retakeCurrent.options);
-    const isCorrect = retakeSubmitted && (isFillBlank(retakeCurrent)
-      ? isAnswerMatch(retakeSelected, retakeCurrent.answer)
-      : retakeSelected === retakeCurrent.answer);
+    const isCorrect = retakeSubmitted && isAnsweredCorrect(retakeCurrent, retakeSelected);
     const progress = ((retakeIdx + (retakeSubmitted ? 1 : 0)) / retakeTotal) * 100;
 
     return (
@@ -421,14 +437,27 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                 </div>
               ) : (
                 opts.map((opt) => {
-                  const isSel = retakeSelected === opt;
-                  const showCorrect = retakeSubmitted && opt === retakeCurrent.answer;
-                  const showWrong = retakeSubmitted && isSel && opt !== retakeCurrent.answer;
+                  const selectedArr = retakeSelected ? retakeSelected.split(",").filter(Boolean) : [];
+                  const isSel = isMulti(retakeCurrent) ? selectedArr.includes(opt) : retakeSelected === opt;
+                  const correctSet = multiCorrectAnswers(retakeCurrent);
+                  const showCorrect = retakeSubmitted && (isMulti(retakeCurrent) ? correctSet.includes(opt) : opt === retakeCurrent.answer);
+                  const showWrong = retakeSubmitted && isSel && !showCorrect;
                   return (
                     <button
                       key={opt}
                       onClick={() => {
-                        if (!retakeSubmitted) setRetakeSelected(opt);
+                        if (!retakeSubmitted) {
+                          if (isMulti(retakeCurrent)) {
+                            setRetakeSelected((prev) => {
+                              const arr = prev ? prev.split(",").filter(Boolean) : [];
+                              const idx = arr.indexOf(opt);
+                              if (idx >= 0) arr.splice(idx, 1); else arr.push(opt);
+                              return arr.join(",");
+                            });
+                          } else {
+                            setRetakeSelected(opt);
+                          }
+                        }
                       }}
                       disabled={retakeSubmitted}
                       className={cn(
@@ -580,14 +609,27 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                 </div>
               ) : (
                 parseOptions(current.options).map((opt) => {
-                  const isSelected = selected === opt;
-                  const showCorrect = submitted && opt === current.answer;
-                  const showWrong = submitted && isSelected && opt !== current.answer;
+                  const selectedArr = selected ? selected.split(",").filter(Boolean) : [];
+                  const isSelected = isMulti(current) ? selectedArr.includes(opt) : selected === opt;
+                  const correctSet = multiCorrectAnswers(current);
+                  const showCorrect = submitted && (isMulti(current) ? correctSet.includes(opt) : opt === current.answer);
+                  const showWrong = submitted && isSelected && !showCorrect;
                   return (
                     <button
                       key={opt}
                       onClick={() => {
-                        if (!submitted) setSelected(opt);
+                        if (!submitted) {
+                          if (isMulti(current)) {
+                            setSelected((prev) => {
+                              const arr = prev ? prev.split(",").filter(Boolean) : [];
+                              const idx = arr.indexOf(opt);
+                              if (idx >= 0) arr.splice(idx, 1); else arr.push(opt);
+                              return arr.join(",");
+                            });
+                          } else {
+                            setSelected(opt);
+                          }
+                        }
                       }}
                       disabled={submitted}
                       className={cn(
@@ -625,9 +667,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
               </Button>
             ) : (
               <>
-                {(isFillBlank(current)
-                  ? isAnswerMatch(selected, current?.answer)
-                  : selected === current?.answer) && (
+                {isAnsweredCorrect(current, selected) && (
                   <Button
                     variant="outline"
                     size="sm"
