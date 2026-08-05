@@ -133,6 +133,7 @@ public final class DtoMapper {
         if (a == null) return null;
         return QuizAttemptResponse.builder()
                 .id(a.getId()).docId(a.getDocId()).deckId(a.getDeckId())
+                .attemptType(a.getAttemptType())
                 .totalQuestions(a.getTotalQuestions()).correctCount(a.getCorrectCount())
                 .scorePercent(a.getScorePercent()).answerDetails(a.getAnswerDetails())
                 .createdAt(a.getCreatedAt())

@@ -62,36 +62,47 @@ function clearAuthAndRedirect() {
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${url}`, {
-    headers: getAuthHeaders(),
-    ...options,
-  });
-  if (res.status === 401) {
-    const refreshed = await tryRefreshToken();
-    if (refreshed) {
-      // 用新 token 重试原请求
-      const retryRes = await fetch(`${BASE}${url}`, {
-        headers: getAuthHeaders(),
-        ...options,
-      });
-      const retryJson = await retryRes.json().catch(() => null);
-      if (!retryRes.ok) {
-        clearAuthAndRedirect();
-        throw new Error(retryJson?.message ?? `HTTP ${retryRes.status}`);
+  // 统一请求超时（生成类等长任务已传入外部 signal，不叠加超时以免误杀）
+  const hasExternalSignal = !!options?.signal;
+  const controller = new AbortController();
+  const timeoutId = hasExternalSignal ? undefined : setTimeout(() => controller.abort(), 30_000);
+  const signal = hasExternalSignal ? options!.signal : controller.signal;
+  try {
+    const res = await fetch(`${BASE}${url}`, {
+      headers: getAuthHeaders(),
+      ...options,
+      signal,
+    });
+    if (res.status === 401) {
+      const refreshed = await tryRefreshToken();
+      if (refreshed) {
+        // 用新 token 重试原请求
+        const retryRes = await fetch(`${BASE}${url}`, {
+          headers: getAuthHeaders(),
+          ...options,
+          signal,
+        });
+        const retryJson = await retryRes.json().catch(() => null);
+        if (!retryRes.ok) {
+          clearAuthAndRedirect();
+          throw new Error(retryJson?.message ?? `HTTP ${retryRes.status}`);
+        }
+        if (retryJson?.code !== 0) throw new Error(retryJson?.message ?? "请求失败");
+        return retryJson.data as T;
       }
-      if (retryJson?.code !== 0) throw new Error(retryJson?.message ?? "请求失败");
-      return retryJson.data as T;
+      clearAuthAndRedirect();
+      throw new Error("登录已过期，请重新登录");
     }
-    clearAuthAndRedirect();
-    throw new Error("登录已过期，请重新登录");
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = json?.message ?? `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    if (json?.code !== 0) throw new Error(json?.message ?? "请求失败");
+    return json.data as T;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
-  const json = await res.json().catch(() => null);
-  if (!res.ok) {
-    const msg = json?.message ?? `HTTP ${res.status}`;
-    throw new Error(msg);
-  }
-  if (json?.code !== 0) throw new Error(json?.message ?? "请求失败");
-  return json.data as T;
 }
 
 // ===== 对话会话 (Conversation) =====
@@ -855,6 +866,8 @@ export async function saveQuizAttempt(attempt: {
   correctCount: number;
   scorePercent: number;
   answerDetails: string;
+  /** QUIZ=正式测验 | REVIEW=错题回顾（统计与历史按类型区分） */
+  attemptType?: string;
 }): Promise<QuizAttemptRecord> {
   return request<QuizAttemptRecord>("/quizzes/attempts", {
     method: "POST",
@@ -1640,7 +1653,8 @@ export interface ExamQuiz {
   id: number;
   question: string;
   options: string[];
-  answer: string;
+  /** 考试阶段不下发正确答案（交卷/查看报告后才返回），故为可选 */
+  answer?: string;
   explanation?: string;
   quizType: "SINGLE" | "MULTI" | "JUDGE" | "FILL_BLANK";
   difficulty?: number;

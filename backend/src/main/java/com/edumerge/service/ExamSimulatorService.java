@@ -1,6 +1,7 @@
 package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.edumerge.dto.CreateExamSessionRequest;
 import com.edumerge.dto.ExamSessionResponse;
 import com.edumerge.dto.SubmitExamRequest;
@@ -87,13 +88,16 @@ public class ExamSimulatorService {
                 .title(title)
                 .totalQuestions(selected.size())
                 .timeLimitMinutes(minutes)
+                // 组卷快照: 交卷时校验作答集合，防止只交会做的题刷分
+                .quizIdsJson(toJson(selected.stream().map(Quiz::getId).toList()))
                 .status("IN_PROGRESS")
                 .createdAt(LocalDateTime.now())
                 .build();
         examSessionMapper.insert(session);
         log.info("模考会话已创建: id={}, userId={}, count={}", session.getId(), userId, selected.size());
 
-        return buildResponse(session, selected, null);
+        // 考试阶段不下发正确答案/解析
+        return buildResponse(session, selected, null, false);
     }
 
     // ═══════ 提交作答 ═══════
@@ -104,16 +108,35 @@ public class ExamSimulatorService {
         if (!"IN_PROGRESS".equals(session.getStatus())) {
             throw new IllegalArgumentException("模考已提交，不可重复提交");
         }
+
+        // 幂等抢占: 原子更新 IN_PROGRESS → SUBMITTED，并发/重复提交只有一个能成功
+        int claimed = examSessionMapper.update(null, new LambdaUpdateWrapper<ExamSession>()
+                .eq(ExamSession::getId, sessionId)
+                .eq(ExamSession::getStatus, "IN_PROGRESS")
+                .set(ExamSession::getStatus, "SUBMITTED"));
+        if (claimed == 0) {
+            throw new IllegalArgumentException("模考已提交，不可重复提交");
+        }
         if (req.getAnswers() == null || req.getAnswers().isEmpty()) {
             throw new IllegalArgumentException("作答列表不能为空");
         }
 
-        // 1. 批量查题
-        List<Long> quizIds = req.getAnswers().stream()
-                .map(SubmitExamRequest.ExamAnswerDto::getQuizId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
+        // 组卷快照校验: 作答必须恰好覆盖快照题目（老数据无快照时退化为宽松校验）
+        Set<Long> snapshot = parseSnapshot(session.getQuizIdsJson());
+        Map<Long, String> selectedMap = new HashMap<>();
+        for (SubmitExamRequest.ExamAnswerDto ans : req.getAnswers()) {
+            if (ans.getQuizId() != null) selectedMap.put(ans.getQuizId(), ans.getSelected());
+        }
+        if (!snapshot.isEmpty()) {
+            if (!selectedMap.keySet().equals(snapshot)) {
+                throw new IllegalArgumentException("作答不完整或包含无效题目，请检查后重试");
+            }
+        }
+
+        // 1. 批量查题（仅限快照/提交范围内）
+        List<Long> quizIds = snapshot.isEmpty()
+                ? new ArrayList<>(selectedMap.keySet())
+                : new ArrayList<>(snapshot);
         Map<Long, Quiz> quizMap = new HashMap<>();
         if (!quizIds.isEmpty()) {
             List<Quiz> quizzes = quizMapper.selectBatchIds(quizIds);
@@ -122,19 +145,19 @@ public class ExamSimulatorService {
             }
         }
 
-        // 2. 逐题判分
+        // 2. 逐题判分: 以快照为准，缺失作答按错处理
         int totalCorrect = 0;
         int total = 0;
         List<Map<String, Object>> answerResults = new ArrayList<>();
         List<Quiz> scoredQuizzes = new ArrayList<>();
         Map<Long, Boolean> correctMap = new LinkedHashMap<>();
 
-        for (SubmitExamRequest.ExamAnswerDto ans : req.getAnswers()) {
-            if (ans.getQuizId() == null) continue;
-            Quiz quiz = quizMap.get(ans.getQuizId());
+        for (Long qid : quizIds) {
+            Quiz quiz = quizMap.get(qid);
             if (quiz == null) continue; // 题已删除则跳过
+            String selected = selectedMap.getOrDefault(qid, "");
 
-            boolean correct = scoreOne(quiz, ans.getSelected());
+            boolean correct = scoreOne(quiz, selected);
             total++;
             if (correct) totalCorrect++;
             correctMap.put(quiz.getId(), correct);
@@ -142,7 +165,7 @@ public class ExamSimulatorService {
 
             Map<String, Object> ar = new LinkedHashMap<>();
             ar.put("quizId", quiz.getId());
-            ar.put("selected", ans.getSelected());
+            ar.put("selected", selected);
             ar.put("correct", correct);
             answerResults.add(ar);
         }
@@ -168,8 +191,8 @@ public class ExamSimulatorService {
         examSessionMapper.updateById(session);
         log.info("模考已提交: id={}, score={}%", sessionId, scorePercent);
 
-        // 6. 构建响应
-        ExamSessionResponse resp = buildResponse(session, null, null);
+        // 6. 构建响应（已交卷，含答案与报告）
+        ExamSessionResponse resp = buildResponse(session, null, null, true);
         resp.setAnswers(answerResults);
         resp.setScorePercent(scorePercent);
         resp.setReport(report);
@@ -199,6 +222,12 @@ public class ExamSimulatorService {
                     quizzes = quizMapper.selectBatchIds(quizIds);
                 }
             }
+        } else if ("IN_PROGRESS".equals(session.getStatus())) {
+            // 续考: 按组卷快照返回题目（不含答案），前端刷新后可继续作答
+            Set<Long> snapshot = parseSnapshot(session.getQuizIdsJson());
+            if (!snapshot.isEmpty()) {
+                quizzes = quizMapper.selectBatchIds(new ArrayList<>(snapshot));
+            }
         }
 
         Map<String, Object> report = null;
@@ -206,20 +235,40 @@ public class ExamSimulatorService {
             report = fromJson(session.getReportJson(), new TypeReference<Map<String, Object>>() {});
         }
 
-        ExamSessionResponse resp = buildResponse(session, quizzes, answers);
+        // 未交卷不下发答案/解析
+        boolean includeAnswer = "SUBMITTED".equals(session.getStatus());
+        ExamSessionResponse resp = buildResponse(session, quizzes, answers, includeAnswer);
         resp.setReport(report);
         return resp;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<ExamSessionResponse> listHistory(Long userId, int limit) {
+        // limit 上限保护，避免一次拉全量
+        int safeLimit = Math.min(Math.max(limit, 1), 50);
         List<ExamSession> sessions = examSessionMapper.selectList(
                 new LambdaQueryWrapper<ExamSession>()
                         .eq(ExamSession::getUserId, userId)
                         .orderByDesc(ExamSession::getCreatedAt)
-                        .last("LIMIT " + Math.max(1, limit)));
-        return sessions.stream()
-                .map(s -> buildResponse(s, null, null))
+                        .last("LIMIT " + safeLimit));
+
+        // 过期未交卷会话自动置为 ABANDONED（createdAt + 时长 + 30 分钟宽限），并从列表隐藏
+        LocalDateTime now = LocalDateTime.now();
+        List<ExamSession> visible = new ArrayList<>();
+        for (ExamSession s : sessions) {
+            if ("IN_PROGRESS".equals(s.getStatus()) && s.getCreatedAt() != null) {
+                int limitMin = s.getTimeLimitMinutes() != null ? s.getTimeLimitMinutes() : 30;
+                if (s.getCreatedAt().plusMinutes(limitMin + 30L).isBefore(now)) {
+                    s.setStatus("ABANDONED");
+                    examSessionMapper.updateById(s);
+                    log.info("模考会话因超时置为 ABANDONED: id={}", s.getId());
+                    continue;
+                }
+            }
+            visible.add(s);
+        }
+        return visible.stream()
+                .map(s -> buildResponse(s, null, null, false))
                 .toList();
     }
 
@@ -558,7 +607,8 @@ public class ExamSimulatorService {
     // ═══════ 内部: 响应构建 ═══════
 
     private ExamSessionResponse buildResponse(ExamSession session, List<Quiz> quizzes,
-                                              List<Map<String, Object>> answers) {
+                                              List<Map<String, Object>> answers,
+                                              boolean includeAnswer) {
         ExamSessionResponse.ExamSessionResponseBuilder builder = ExamSessionResponse.builder()
                 .id(session.getId())
                 .title(session.getTitle())
@@ -571,7 +621,7 @@ public class ExamSimulatorService {
                 .createdAt(session.getCreatedAt());
 
         if (quizzes != null) {
-            builder.quizzes(quizzes.stream().map(this::quizToMap).toList());
+            builder.quizzes(quizzes.stream().map(q -> quizToMap(q, includeAnswer)).toList());
         }
         if (answers != null) {
             builder.answers(answers);
@@ -579,8 +629,8 @@ public class ExamSimulatorService {
         return builder.build();
     }
 
-    /** Quiz → 前端响应 Map, options 解析为数组 */
-    private Map<String, Object> quizToMap(Quiz q) {
+    /** Quiz → 前端响应 Map, options 解析为数组；考试阶段 includeAnswer=false 剥离答案与解析 */
+    private Map<String, Object> quizToMap(Quiz q, boolean includeAnswer) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", q.getId());
         map.put("question", q.getQuestion());
@@ -589,11 +639,21 @@ public class ExamSimulatorService {
         } catch (Exception e) {
             map.put("options", q.getOptions());
         }
-        map.put("answer", q.getAnswer());
-        map.put("explanation", q.getExplanation());
+        if (includeAnswer) {
+            map.put("answer", q.getAnswer());
+            map.put("explanation", q.getExplanation());
+        }
         map.put("quizType", q.getQuizType());
         map.put("difficulty", q.getDifficulty());
         return map;
+    }
+
+    /** 解析组卷快照 JSON，为空/损坏时返回空集合（老数据退化） */
+    private Set<Long> parseSnapshot(String quizIdsJson) {
+        if (quizIdsJson == null || quizIdsJson.isBlank()) return Set.of();
+        List<Long> ids = fromJson(quizIdsJson, new TypeReference<List<Long>>() {});
+        if (ids == null) return Set.of();
+        return new HashSet<>(ids);
     }
 
     // ═══════ 内部: 归属校验 ═══════

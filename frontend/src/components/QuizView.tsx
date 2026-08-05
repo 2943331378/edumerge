@@ -25,6 +25,7 @@ import { EssayView } from "@/components/EssayView";
 import { ExamSimulatorView } from "@/components/ExamSimulatorView";
 import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
 import { saveProgress, loadProgress, clearProgress, quizProgressKey } from "@/lib/progressStorage";
+import { isAnswerMatch, isMultiCorrect, isAnsweredCorrect, isBlankAnswer } from "@/lib/answerJudge";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { getStoredToken } from "@/lib/auth-context";
 import { track } from "@/lib/analytics";
@@ -49,21 +50,6 @@ interface Props {
 
 function isNewDeck(createdAt: string): boolean {
   return Date.now() - new Date(createdAt).getTime() < 24 * 60 * 60 * 1000;
-}
-
-/** 填空题答案模糊匹配: trim + 忽略大小写 + 去除中英文标点 + 合并空格 */
-function isAnswerMatch(input: string, answer: string): boolean {
-  const normalize = (s: string) =>
-    s.trim().toLowerCase().replace(/[.,;:!?，。；：！？、""''「」【】（）()\[\]{}]/g, "").replace(/\s+/g, " ").trim();
-  return normalize(input) === normalize(answer);
-}
-
-/** 多选题答案匹配: 逗号分隔，忽略顺序和空格 */
-function isMultiCorrect(quiz: { answer?: string }, selected: string): boolean {
-  const correct = (quiz.answer || "").split(",").map((s: string) => s.trim()).sort();
-  const user = selected.split(",").map((s: string) => s.trim()).filter(Boolean).sort();
-  if (correct.length !== user.length) return false;
-  return correct.every((c: string, i: number) => c === user[i]);
 }
 
 /** 难度归一: 缺失/非法难度按中等(3)处理 */
@@ -159,7 +145,8 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     a.href = url;
     a.download = `测验_${currentDeck?.title ?? "导出"}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    // 延迟 revoke，避免部分浏览器（Safari/旧 Firefox）下载失败
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success("已导出 CSV");
   };
 
@@ -183,6 +170,8 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   propGeneratingRef.current = generating;
   const mountedRef = useRef(true);
   const prevCounterRef = useRef<number | undefined>(undefined);
+  // 异步请求竞态保护: 请求序号，仅最新请求的响应可写 state
+  const deckReqSeqRef = useRef(0);
 
   // Cleanup: 重置 generating 状态（不 abort 请求 — React double-mount 会误杀）
   useEffect(() => {
@@ -240,38 +229,72 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   }, [view, reviewMode, currentIdx, reviewIdx, selected, submitted, reviewSelected, reviewSubmitted, quizzes.length, wrongQuizzes.length, onContextChange]);
 
   // Persist quiz progress to localStorage (debounced — not every timer tick)
-  // 自适应模式顺序由 θ 动态决定, 不持久化进度
+  // 自适应模式也持久化（顺序 id 序列 + θ），刷新后可恢复
   useEffect(() => {
-    if (view === "quiz" && currentDeck && answers.length > 0 && !adaptive) {
+    if (view === "quiz" && currentDeck && answers.length > 0) {
       saveProgress(quizProgressKey(currentDeck.id), {
         idx: currentIdx,
         answers,
         elapsed: elapsedSeconds,
+        ...(adaptive
+          ? { adaptiveOrderIds: adaptiveOrder.map((q) => q.id), theta }
+          : {}),
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, currentDeck, currentIdx, answers]);
+  }, [view, currentDeck, currentIdx, answers, adaptive, adaptiveOrder, theta]);
 
   const reloadDecks = async () => {
     if (!docId) return;
+    const seq = ++deckReqSeqRef.current;
     try {
       const [deckList, attemptList, weaknessData] = await Promise.all([
         listDecks(docId, "QUIZ"),
         listQuizAttempts(docId),
         listWeakness(docId).catch(() => []),
       ]);
+      if (seq !== deckReqSeqRef.current) return; // 已有更新的请求
       setDecks(deckList);
       setAttempts(attemptList);
       setWeakness(weaknessData);
-    } catch { setDecks([]); setAttempts([]); }
+    } catch {
+      if (seq !== deckReqSeqRef.current) return;
+      setDecks([]); setAttempts([]);
+    }
   };
 
-  // docId 变化时自动重载 deck 列表并回到列表视图
-  useEffect(() => { reloadDecks(); setView("decks"); }, [docId]);
+  // docId 变化时自动重载 deck 列表并回到列表视图；
+  // 同时重置全部答题状态，防止切换文档后残留上一个文档的数据（导出串扰/得分残留）
+  useEffect(() => {
+    reloadDecks();
+    setView("decks");
+    setQuizzes([]);
+    setAnswers([]);
+    setScore(0);
+    setCurrentIdx(0);
+    setSelected(null);
+    setSubmitted(false);
+    setCurrentDeck(null);
+    setReviewMode(false);
+    setReviewIdx(0);
+    setReviewScore(0);
+    setReviewAnswers([]);
+    setReviewSelected(null);
+    setReviewSubmitted(false);
+    setManageMode(false);
+    setAdaptive(false);
+    setTheta(0);
+    setAdaptiveOrder([]);
+    setStartTime(null);
+    setElapsedSeconds(0);
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docId]);
 
   /** 生成后自动加载列表并进入最新 Deck */
 
   const enterDeck = async (deck: DeckRecord) => {
+    const seq = ++deckReqSeqRef.current;
     setCurrentDeck(deck);
     setLoading(true);
     // Reset timer
@@ -280,10 +303,43 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
     try {
       const loaded = await listQuizzesByDeck(deck.id);
+      if (seq !== deckReqSeqRef.current) return; // 竞态: 已有更新的请求
       setQuizzes(loaded);
+      const key = quizProgressKey(deck.id);
 
-      // 自适应模式: 从中间难度起步, 不恢复历史进度 (顺序由 θ 动态决定)
+      // 自适应模式: 优先恢复历史进度（顺序 id 序列 + θ），否则从中间难度起步
       if (adaptive) {
+        const saved = loadProgress<{ idx: number; answers: { quizId: number; selectedAnswer: string; correct: boolean }[]; elapsed: number; adaptiveOrderIds?: number[]; theta?: number }>(key);
+        if (saved?.adaptiveOrderIds?.length && saved.answers.length > 0) {
+          const loadedMap = new Map(loaded.map((q) => [q.id, q]));
+          const order = saved.adaptiveOrderIds.map((id) => loadedMap.get(id)).filter((q): q is QuizItem => !!q);
+          if (order.length > 0) {
+            const validAnswers = saved.answers.filter((a) => loadedMap.has(a.quizId));
+            setAdaptiveOrder(order);
+            setTheta(saved.theta ?? 0);
+            setCurrentIdx(Math.min(saved.idx, order.length - 1));
+            setAnswers(validAnswers);
+            setScore(validAnswers.filter((a) => a.correct).length);
+            if (validAnswers.length > saved.idx && saved.idx < order.length) {
+              setSelected(validAnswers[saved.idx].selectedAnswer);
+              setSubmitted(true);
+            } else {
+              setSelected(null);
+              setSubmitted(false);
+            }
+            if (saved.elapsed > 0) {
+              setElapsedSeconds(saved.elapsed);
+              setStartTime(new Date(Date.now() - saved.elapsed * 1000));
+              toast.info(`已恢复自适应进度（已用时 ${formatElapsed(saved.elapsed)}）`);
+            } else {
+              toast.info("已恢复上次自适应学习进度");
+            }
+            setView("quiz");
+            setLoading(false);
+            return;
+          }
+        }
+        // 无进度: 从中间难度起步
         setTheta(0);
         const first = pickNextAdaptive(loaded, 0);
         setAdaptiveOrder(first ? [first] : []);
@@ -298,15 +354,15 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
       }
 
       // Attempt to restore saved progress
-      const key = quizProgressKey(deck.id);
       const saved = loadProgress<{ idx: number; answers: { quizId: number; selectedAnswer: string; correct: boolean }[]; elapsed: number }>(key);
       let restored = false;
       if (saved && saved.idx >= 0 && saved.idx < loaded.length && saved.answers.length <= loaded.length) {
         // Verify all saved quizIds still exist in the loaded set
         const loadedIds = new Set(loaded.map((q) => q.id));
         const validAnswers = saved.answers.filter((a) => loadedIds.has(a.quizId));
-        if (validAnswers.length === saved.answers.length && saved.answers.length > 0) {
-          setCurrentIdx(saved.idx);
+        // 题库部分删除时仍恢复有效部分（修复原先整份丢弃的问题）
+        if (validAnswers.length > 0) {
+          setCurrentIdx(Math.min(saved.idx, Math.max(0, validAnswers.length)));
           setAnswers(validAnswers);
           setScore(validAnswers.filter((a) => a.correct).length);
 
@@ -429,13 +485,11 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   };
 
   const handleSubmit = () => {
-    if (!selected || submitted || !docId) return;
+    // 空答案/纯空白不可提交
+    if (isBlankAnswer(selected) || submitted || !docId) return;
     setSubmitted(true);
     const quiz = adaptive ? adaptiveOrder[currentIdx] : quizzes[currentIdx];
-    const isCorrect = quiz && (
-      quiz.quizType === "MULTI" ? isMultiCorrect(quiz, selected || "") :
-      quiz.quizType === "FILL_BLANK" ? isAnswerMatch(selected, quiz.answer) : selected === quiz.answer
-    );
+    const isCorrect = quiz ? isAnsweredCorrect(quiz.quizType, quiz.answer, selected) : false;
     if (isCorrect) setScore((s) => s + 1);
     // 自适应模式: 更新 θ 并挑选下一题 (答对 +0.3 升难度, 答错 -0.3 降难度)
     if (quiz && adaptive) {
@@ -453,9 +507,8 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
       // 最后一题提交时停止计时并保存答题记录
       if (currentIdx >= quizzes.length - 1) {
         if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-        // Clear saved progress — quiz is complete
-        if (currentDeck) clearProgress(quizProgressKey(currentDeck.id));
         const correctCount = newAnswers.filter((a) => a.correct).length;
+        // 先保存成功再清进度 — 失败时保留 localStorage 供重试，避免数据丢失
         saveQuizAttempt({
           docId: docId,
           deckId: currentDeck!.id,
@@ -463,7 +516,9 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
           correctCount,
           scorePercent: Math.round((correctCount / quizzes.length) * 100),
           answerDetails: JSON.stringify(newAnswers),
+          attemptType: "QUIZ",
         }).then(() => {
+          if (currentDeck) clearProgress(quizProgressKey(currentDeck.id));
           track({ type: "complete_quiz", docId, score: correctCount, total: quizzes.length });
           reloadDecks();
           // 自动触发 Agent 诊断
@@ -473,7 +528,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
             headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
             body: JSON.stringify({ trigger: 'quiz_completed' }),
           }).catch(() => { /* silent */ });
-        }).catch(() => { toast.error("保存答题记录失败"); });
+        }).catch(() => { toast.error("保存答题记录失败，进度已保留，返回后会自动重试"); });
       }
     }
   };
@@ -715,22 +770,33 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
 
   const handleReviewSelect = (opt: string) => {
     if (reviewSubmitted) return;
-    setReviewSelected(opt);
+    const q = wrongQuizzes[reviewIdx];
+    if (q?.quizType === "MULTI") {
+      // 多选 toggle（修复回顾模式多选题只能单选的缺陷）
+      setReviewSelected((prev) => {
+        const current = prev || "";
+        const arr = current ? current.split(",").filter(Boolean) : [];
+        const idx = arr.indexOf(opt);
+        if (idx >= 0) arr.splice(idx, 1);
+        else arr.push(opt);
+        return arr.join(",");
+      });
+    } else {
+      setReviewSelected(opt);
+    }
   };
 
   const handleReviewSubmit = () => {
-    if (!reviewSelected || reviewSubmitted) return;
+    if (isBlankAnswer(reviewSelected) || reviewSubmitted) return;
     setReviewSubmitted(true);
-    const isCorrect = quiz && (
-      quiz.quizType === "MULTI" ? isMultiCorrect(quiz, reviewSelected || "") :
-      quiz.quizType === "FILL_BLANK" ? isAnswerMatch(reviewSelected, quiz.answer) : reviewSelected === quiz.answer
-    );
+    const selectedText = reviewSelected as string; // isBlankAnswer 已排除 null/空白
+    const isCorrect = quiz ? isAnsweredCorrect(quiz.quizType, quiz.answer, selectedText) : false;
     if (isCorrect) setReviewScore((s) => s + 1);
     if (quiz) {
-      const newAnswer = { quizId: quiz.id, selectedAnswer: reviewSelected, correct: !!isCorrect };
+      const newAnswer = { quizId: quiz.id, selectedAnswer: selectedText, correct: !!isCorrect };
       const newReviewAnswers = [...reviewAnswers, newAnswer];
       setReviewAnswers(newReviewAnswers);
-      // 最后一题回顾完成时保存回顾记录
+      // 最后一题回顾完成时保存回顾记录（attemptType=REVIEW 与正式测验区分）
       if (reviewIdx >= wrongQuizzes.length - 1 && docId && currentDeck) {
         const correctCount = newReviewAnswers.filter((a) => a.correct).length;
         saveQuizAttempt({
@@ -740,6 +806,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
           correctCount,
           scorePercent: Math.round((correctCount / wrongQuizzes.length) * 100),
           answerDetails: JSON.stringify(newReviewAnswers),
+          attemptType: "REVIEW",
         }).catch(() => { toast.error("保存回顾记录失败"); });
       }
     }
@@ -914,6 +981,22 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
         </div>
       ) : (
       <div className="flex-1 overflow-y-auto">
+        {/* 空题库空状态 — 修复进入 0 题 deck 时显示 "1 / 0" 空白页 */}
+        {totalItems === 0 && !reviewMode ? (
+          <div className="flex h-full flex-col items-center justify-center gap-4 text-muted-foreground">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/60">
+              <HelpCircle className="h-7 w-7 text-muted-foreground/40" />
+            </div>
+            <div className="text-center space-y-1.5">
+              <p className="text-sm font-medium">该测验组暂无题目</p>
+              <p className="text-xs text-muted-foreground/50">题库可能已被清空，请返回列表重新生成测试题</p>
+            </div>
+            <Button variant="outline" size="sm" className="rounded-xl h-8" onClick={() => { setView("decks"); reloadDecks(); }}>
+              <ArrowLeft className="h-3.5 w-3.5 mr-1.5" />
+              返回测试题组
+            </Button>
+          </div>
+        ) : (
         <div className="max-w-2xl mx-auto px-4 py-4 sm:px-6 sm:py-8 space-y-4 sm:space-y-6">
           <div className="flex items-center justify-between text-[11px] text-muted-foreground/50">
             <div className="flex items-center gap-2">
@@ -1067,11 +1150,11 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
               {activeSubmitted && quiz && (
                 <div className={cn(
                   "flex items-center gap-2 rounded-xl px-4 py-3 text-sm",
-                  isMultiCorrect(quiz, activeSelected || "")
+                  isMultiCorrect(quiz.answer, activeSelected || "")
                     ? "bg-teal-50 dark:bg-teal-950/20 text-teal-700 dark:text-teal-300"
                     : "bg-destructive/5 text-destructive"
                 )}>
-                  {isMultiCorrect(quiz, activeSelected || "")
+                  {isMultiCorrect(quiz.answer, activeSelected || "")
                     ? <><Check className="h-4 w-4 shrink-0" /><span>正确！</span></>
                     : <><X className="h-4 w-4 shrink-0" /><span>正确答案: <strong>{(quiz.answer || "").split(",").map((s: string) => s.trim()).join("、")}</strong></span></>
                   }
@@ -1088,7 +1171,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
                 const showWrong = activeSubmitted && isSelected && opt !== quiz.answer;
                 return (
                   <button
-                    key={opt}
+                    key={idx}
                     onClick={() => handleSelectOpt(opt)}
                     disabled={activeSubmitted}
                     className={cn(
@@ -1184,6 +1267,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
             </div>
           )}
         </div>
+        )}
       </div>
       )}
       {confirmDialog}

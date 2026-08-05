@@ -2,9 +2,11 @@ package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.ai.AiQuizGenerator;
+import com.edumerge.entity.CardDeck;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.Quiz;
 import com.edumerge.entity.QuizAttempt;
+import com.edumerge.mapper.CardDeckMapper;
 import com.edumerge.mapper.QuizAttemptMapper;
 import com.edumerge.mapper.MasteredQuizMapper;
 import com.edumerge.mapper.QuizMapper;
@@ -19,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * 测试题业务服务 — CRUD + AI 生成 + 答题统计
@@ -30,6 +33,7 @@ public class QuizService {
     private final QuizMapper quizMapper;
     private final QuizAttemptMapper quizAttemptMapper;
     private final MasteredQuizMapper masteredQuizMapper;
+    private final CardDeckMapper cardDeckMapper;
     private final AiQuizGenerator aiQuizGenerator;
     private final SessionService sessionService;
     private final DocumentService documentService;
@@ -41,6 +45,7 @@ public class QuizService {
     public QuizService(QuizMapper quizMapper,
                        QuizAttemptMapper quizAttemptMapper,
                        MasteredQuizMapper masteredQuizMapper,
+                       CardDeckMapper cardDeckMapper,
                        AiQuizGenerator aiQuizGenerator,
                        SessionService sessionService,
                        DocumentService documentService,
@@ -50,6 +55,7 @@ public class QuizService {
         this.quizMapper = quizMapper;
         this.quizAttemptMapper = quizAttemptMapper;
         this.masteredQuizMapper = masteredQuizMapper;
+        this.cardDeckMapper = cardDeckMapper;
         this.aiQuizGenerator = aiQuizGenerator;
         this.sessionService = sessionService;
         this.documentService = documentService;
@@ -209,11 +215,35 @@ public class QuizService {
 
     // ═══════ 答题记录 ═══════
 
-    /** 保存答题记录 */
+    /** 保存答题记录 — 服务端按 answerDetails 重新判分，不信任客户端提交的成绩 */
     @Transactional
     @CacheEvict(cacheNames = {"dashboard", "learningStats"}, key = "T(com.edumerge.security.SecurityUtils).getCurrentUserId()")
     public QuizAttempt saveAttempt(QuizAttempt attempt) {
-        attempt.setUserId(SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        attempt.setUserId(userId);
+
+        // attemptType 默认正式测验（QUIZ），错题回顾为 REVIEW
+        if (attempt.getAttemptType() == null || attempt.getAttemptType().isBlank()) {
+            attempt.setAttemptType("QUIZ");
+        }
+
+        // deckId 归属校验: deck 必须属于该 docId，防止伪造跨文档答题记录
+        if (attempt.getDeckId() != null && attempt.getDocId() != null) {
+            CardDeck deck = cardDeckMapper.selectById(attempt.getDeckId());
+            if (deck == null || !deck.getDocId().equals(attempt.getDocId())) {
+                throw new IllegalArgumentException("卡片组与文档不匹配");
+            }
+        }
+
+        // 服务端重判分（修复成绩可伪造、统计被污染问题）
+        if (attempt.getAnswerDetails() != null && !attempt.getAnswerDetails().isBlank()) {
+            rescore(attempt);
+        } else {
+            attempt.setTotalQuestions(0);
+            attempt.setCorrectCount(0);
+            attempt.setScorePercent(0d);
+        }
+
         quizAttemptMapper.insert(attempt);
         statsService.clearRecapCache(attempt.getUserId());
         log.info("测验记录已保存: id={}, docId={}, score={}%", attempt.getId(), attempt.getDocId(), attempt.getScorePercent());
@@ -226,6 +256,90 @@ public class QuizService {
             }
         }
         return attempt;
+    }
+
+    /** 按数据库中的正确答案重新判分并覆盖客户端成绩（与模考 scoreOne 规则一致） */
+    private void rescore(QuizAttempt attempt) {
+        List<Map<String, Object>> details;
+        try {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> parsed = objectMapper.readValue(attempt.getAnswerDetails(), List.class);
+            details = parsed != null ? parsed : new ArrayList<>();
+        } catch (Exception e) {
+            log.warn("answerDetails 解析失败, 按空作答处理: {}", e.getMessage());
+            details = new ArrayList<>();
+        }
+
+        // 批量查题，避免 N+1
+        Set<Long> ids = new LinkedHashSet<>();
+        for (Map<String, Object> d : details) {
+            Long qid = parseQuizIdQuietly(d.get("quizId"));
+            if (qid != null) ids.add(qid);
+        }
+        Map<Long, Quiz> quizMap = new HashMap<>();
+        if (!ids.isEmpty()) {
+            for (Quiz q : quizMapper.selectBatchIds(new ArrayList<>(ids))) {
+                quizMap.put(q.getId(), q);
+            }
+        }
+
+        int total = 0;
+        int correct = 0;
+        for (Map<String, Object> d : details) {
+            Long qid = parseQuizIdQuietly(d.get("quizId"));
+            Object sel = d.get("selectedAnswer");
+            if (sel == null) sel = d.get("selected"); // 兼容字段名
+            String selected = sel != null ? String.valueOf(sel) : "";
+            Quiz quiz = qid != null ? quizMap.get(qid) : null;
+            boolean ok = quiz != null && scoreOne(quiz, selected);
+            d.put("correct", ok); // 覆盖客户端判分
+            total++;
+            if (ok) correct++;
+        }
+
+        attempt.setTotalQuestions(total);
+        attempt.setCorrectCount(correct);
+        attempt.setScorePercent(total > 0 ? Math.round(correct * 100.0 / total * 10.0) / 10.0 : 0d);
+        try {
+            attempt.setAnswerDetails(objectMapper.writeValueAsString(details));
+        } catch (Exception e) {
+            log.warn("answerDetails 回写失败: {}", e.getMessage());
+        }
+    }
+
+    /** 判分规则 — 与 ExamSimulatorService.scoreOne 保持一致（填空删空白+标点，多选集合相等，其余 trim+忽略大小写） */
+    private boolean scoreOne(Quiz quiz, String selected) {
+        if (selected == null) return false;
+        String quizType = quiz.getQuizType() != null ? quiz.getQuizType() : "";
+        String answer = quiz.getAnswer() != null ? quiz.getAnswer() : "";
+        return switch (quizType) {
+            case "MULTI" -> {
+                Set<String> selSet = Arrays.stream(selected.split(","))
+                        .map(String::trim).filter(s -> !s.isEmpty())
+                        .collect(Collectors.toSet());
+                Set<String> ansSet = Arrays.stream(answer.split(","))
+                        .map(String::trim).filter(s -> !s.isEmpty())
+                        .collect(Collectors.toSet());
+                yield selSet.equals(ansSet);
+            }
+            case "FILL_BLANK" -> normalizeForCompare(selected).equals(normalizeForCompare(answer));
+            default -> selected.trim().equalsIgnoreCase(answer.trim());
+        };
+    }
+
+    /** 填空判分归一化: 去空白 + 忽略大小写 + 去中英文标点 */
+    private String normalizeForCompare(String s) {
+        if (s == null) return "";
+        return s.trim().toLowerCase()
+                .replaceAll("[\\p{P}\\p{S}\\s]", "");
+    }
+
+    private Long parseQuizIdQuietly(Object obj) {
+        if (obj instanceof Number n) return n.longValue();
+        if (obj instanceof String s) {
+            try { return Long.parseLong(s.trim()); } catch (NumberFormatException e) { return null; }
+        }
+        return null;
     }
 
     /** 查询某文档的答题历史（仅当前用户） */
@@ -265,7 +379,7 @@ public class QuizService {
                 for (Map<String, Object> d : details) {
                     boolean correct = parseCorrect(d.get("correct"));
                     if (!correct) {
-                        Long quizId = parseQuizId(d.get("quizId"));
+                        Long quizId = parseQuizIdQuietly(d.get("quizId"));
                         errorMap.computeIfAbsent(quizId, k -> new int[]{0});
                         errorMap.get(quizId)[0]++;
                     }
@@ -275,10 +389,17 @@ public class QuizService {
             }
         }
 
-        // 查询错题对应的 Quiz 实体
+        // 查询错题对应的 Quiz 实体（批量查询，修复 N+1）
+        List<Long> errIds = errorMap.keySet().stream().filter(Objects::nonNull).toList();
+        Map<Long, Quiz> quizMap = new HashMap<>();
+        if (!errIds.isEmpty()) {
+            for (Quiz q : quizMapper.selectBatchIds(errIds)) {
+                quizMap.put(q.getId(), q);
+            }
+        }
         List<Map<String, Object>> result = new ArrayList<>();
         for (Map.Entry<Long, int[]> entry : errorMap.entrySet()) {
-            Quiz quiz = getById(entry.getKey());
+            Quiz quiz = quizMap.get(entry.getKey());
             if (quiz == null) continue;
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("quizId", quiz.getId());
@@ -311,7 +432,7 @@ public class QuizService {
                         .eq(QuizAttempt::getDocId, docId)
                         .eq(QuizAttempt::getUserId, userId));
 
-        // 批量收集所有涉及的 quizId，建立 id→deckId 映射
+        // 批量收集所有涉及的 quizId，建立 id→deckId 映射（批量查询，修复 N+1）
         Set<Long> allQuizIds = new LinkedHashSet<>();
         for (QuizAttempt a : attempts) {
             if (a.getAnswerDetails() == null) continue;
@@ -319,7 +440,8 @@ public class QuizService {
                 @SuppressWarnings("unchecked")
                 List<Map<String, Object>> details = objectMapper.readValue(a.getAnswerDetails(), List.class);
                 for (Map<String, Object> d : details) {
-                    allQuizIds.add(parseQuizId(d.get("quizId")));
+                    Long qid = parseQuizIdQuietly(d.get("quizId"));
+                    if (qid != null) allQuizIds.add(qid);
                 }
             } catch (Exception e) {
                 log.warn("解析 answer_details 失败: attemptId={}", a.getId(), e);
@@ -327,10 +449,11 @@ public class QuizService {
         }
 
         Map<Long, Long> quizDeckMap = new LinkedHashMap<>();
-        for (Long quizId : allQuizIds) {
-            Quiz quiz = getById(quizId);
-            if (quiz != null && quiz.getDeckId() != null) {
-                quizDeckMap.put(quizId, quiz.getDeckId());
+        if (!allQuizIds.isEmpty()) {
+            for (Quiz quiz : quizMapper.selectBatchIds(new ArrayList<>(allQuizIds))) {
+                if (quiz.getDeckId() != null) {
+                    quizDeckMap.put(quiz.getId(), quiz.getDeckId());
+                }
             }
         }
 
@@ -343,7 +466,7 @@ public class QuizService {
                 List<Map<String, Object>> details = objectMapper.readValue(a.getAnswerDetails(), List.class);
                 for (Map<String, Object> d : details) {
                     boolean correct = parseCorrect(d.get("correct"));
-                    Long quizId = parseQuizId(d.get("quizId"));
+                    Long quizId = parseQuizIdQuietly(d.get("quizId"));
                     Long deckId = quizDeckMap.get(quizId);
                     if (deckId == null) continue;
                     deckStats.computeIfAbsent(deckId, k -> new long[]{0, 0});
@@ -388,6 +511,7 @@ public class QuizService {
     }
 
     public void markMastered(Long quizId) {
+        verifyOwnership(quizId); // 修复越权: 任何登录用户可标记任意题目
         Long userId = SecurityUtils.getCurrentUserId();
         LambdaQueryWrapper<MasteredQuiz> wrapper = new LambdaQueryWrapper<MasteredQuiz>()
                 .eq(MasteredQuiz::getUserId, userId)
@@ -399,6 +523,7 @@ public class QuizService {
     }
 
     public void unmarkMastered(Long quizId) {
+        verifyOwnership(quizId); // 修复越权
         Long userId = SecurityUtils.getCurrentUserId();
         masteredQuizMapper.delete(
                 new LambdaQueryWrapper<MasteredQuiz>()
@@ -414,8 +539,5 @@ public class QuizService {
         return "true".equals(String.valueOf(correctObj));
     }
 
-    private Long parseQuizId(Object quizIdObj) {
-        if (quizIdObj instanceof Number n) return n.longValue();
-        return Long.parseLong(String.valueOf(quizIdObj));
-    }
+
 }

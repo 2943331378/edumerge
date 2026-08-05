@@ -45,22 +45,10 @@ interface Props {
   onClose: () => void;
 }
 
-// ─── 判分工具函数 (与 QuizView 一致) ───────────────────────────
-
-/** 填空题答案模糊匹配 */
-function isAnswerMatch(input: string, answer: string): boolean {
-  const normalize = (s: string) =>
-    s.trim().toLowerCase().replace(/[.,;:!?，。；：！？、""''「」【】（）()\[\]{}]/g, "").replace(/\s+/g, " ").trim();
-  return normalize(input) === normalize(answer);
-}
-
-/** 多选题答案匹配: 逗号分隔, 忽略顺序和空格 */
-function isMultiCorrect(correctAnswer: string, selected: string): boolean {
-  const correct = correctAnswer.split(",").map((s: string) => s.trim()).sort();
-  const user = selected.split(",").map((s: string) => s.trim()).filter(Boolean).sort();
-  if (correct.length !== user.length) return false;
-  return correct.every((c: string, i: number) => c === user[i]);
-}
+// ─── 判分工具函数 (与后端 ExamSimulatorService.scoreOne 一致, 由 answerJudge 提供) ──────
+// 说明: 答题阶段不显示对错, 判分在服务端完成; 本地 isAnswerMatch/isMultiCorrect 已移除(死代码)
+// 填空题答案模糊匹配 / 多选题匹配 / 空答案判定统一从共享模块导入
+import { isBlankAnswer } from "@/lib/answerJudge";
 
 // ─── 格式化 ──────────────────────────────────────────────────
 
@@ -140,6 +128,11 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
   const abortRef = useRef<AbortController | null>(null);
   const [creating, setCreating] = useState(false);
 
+  // ── 中断恢复: 本地持久化 + 续考
+  const [pendingExam, setPendingExam] = useState<{ sessionId: number; savedAt: number } | null>(null);
+  const submittedRef = useRef(false); // 交卷同步锁（防双击/自动+手动并发重复提交）
+  const deadlineRef = useRef(0);      // 倒计时目标时间戳（防后台节流导致超时不准）
+
   // ── 模考历史
   const [history, setHistory] = useState<ExamSessionResponse[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -152,6 +145,114 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
       // 不 abort — React double-mount 安全
     };
   }, []);
+
+  // ── 本地持久化 key 与工具 ──
+  const examProgressKey = (sessionId: number) => `edumerge_exam_progress_${sessionId}`;
+
+  const saveExamProgress = () => {
+    if (phase !== "exam" || !session) return;
+    try {
+      localStorage.setItem(examProgressKey(session.id), JSON.stringify({
+        sessionId: session.id,
+        answers: Array.from(answersMap.entries()),
+        marked: Array.from(marked),
+        remainingSeconds,
+        savedAt: Date.now(),
+      }));
+    } catch { /* quota/SSR — ignore */ }
+  };
+
+  // 作答/标记/剩余时间变化时轻节流保存（修复刷新/误关丢失进度）
+  useEffect(() => {
+    if (phase !== "exam" || !session) return;
+    const t = setTimeout(saveExamProgress, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, session?.id, answersMap, marked, remainingSeconds]);
+
+  // 扫描进行中的本地考试（进入 config 阶段时检测）
+  const scanPendingExam = useCallback(() => {
+    try {
+      let best: { sessionId: number; savedAt: number } | null = null;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("edumerge_exam_progress_")) {
+          const raw = localStorage.getItem(k);
+          if (!raw) continue;
+          try {
+            const data = JSON.parse(raw);
+            if (!data?.sessionId) continue;
+            if (!best || data.savedAt > best.savedAt) {
+              best = { sessionId: data.sessionId, savedAt: data.savedAt };
+            }
+          } catch { /* corrupt */ }
+        }
+      }
+      setPendingExam(best);
+    } catch { /* ignore */ }
+  }, []);
+
+  /** 继续上次未完成的模考 */
+  const resumePendingExam = async () => {
+    if (!pendingExam) return;
+    const savedRaw = localStorage.getItem(examProgressKey(pendingExam.sessionId));
+    let saved: { answers?: [number, string][]; marked?: number[]; remainingSeconds?: number } | null = null;
+    try { saved = savedRaw ? JSON.parse(savedRaw) : null; } catch { /* ignore */ }
+    try {
+      setCreating(true);
+      const detail = await getExamSession(pendingExam.sessionId);
+      if (!mountedRef.current) return;
+      if (detail.status !== "IN_PROGRESS" || !detail.quizzes?.length) {
+        // 服务端已提交/过期 — 清理本地残留
+        try { localStorage.removeItem(examProgressKey(pendingExam.sessionId)); } catch { /* ignore */ }
+        setPendingExam(null);
+        toast.info("上次模考已结束或已过期");
+        return;
+      }
+      setSession(detail);
+      setQuizzes(detail.quizzes);
+      setCurrentIdx(0);
+      setAnswersMap(saved?.answers ? new Map(saved.answers) : new Map());
+      setMarked(saved?.marked ? new Set(saved.marked) : new Set());
+      const remain = saved?.remainingSeconds ?? calcRemainingSeconds(detail);
+      setRemainingSeconds(Math.max(0, remain));
+      setPhase("exam");
+      setPendingExam(null);
+      toast.info("已恢复上次模考进度");
+    } catch {
+      toast.error("恢复模考失败");
+    } finally {
+      if (mountedRef.current) setCreating(false);
+    }
+  };
+
+  /** 放弃未完成的模考：删除本地进度 + 服务端会话 */
+  const discardPendingExam = async () => {
+    if (!pendingExam) return;
+    const ok = await confirm({
+      title: "放弃上次模考",
+      description: "将删除未完成的模考记录，确定放弃？",
+      confirmLabel: "放弃",
+      destructive: true,
+    });
+    if (!ok) return;
+    try { await deleteExamSession(pendingExam.sessionId); } catch { /* 忽略删除失败 */ }
+    try { localStorage.removeItem(examProgressKey(pendingExam.sessionId)); } catch { /* ignore */ }
+    setPendingExam(null);
+    toast.success("已放弃，记录已清理");
+  };
+
+  /** 计算会话剩余秒数（服务端 createdAt + timeLimit） */
+  const calcRemainingSeconds = (s: ExamSessionResponse): number => {
+    try {
+      const created = new Date(s.createdAt).getTime();
+      if (!Number.isFinite(created)) return s.timeLimitMinutes * 60;
+      const limitMs = (s.timeLimitMinutes || 30) * 60 * 1000;
+      return Math.max(0, Math.floor((created + limitMs - Date.now()) / 1000));
+    } catch {
+      return s.timeLimitMinutes * 60;
+    }
+  };
 
   // ── 加载模考历史 (进入 config 阶段时刷新)
   const loadHistory = useCallback(async () => {
@@ -167,16 +268,34 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
   }, []);
 
   useEffect(() => {
-    if (phase === "config") loadHistory();
-  }, [phase, loadHistory]);
+    if (phase === "config") {
+      loadHistory();
+      scanPendingExam();
+    }
+  }, [phase, loadHistory, scanPendingExam]);
 
-  /** 查看历史模考的完整报告 (只读) */
+  /** 查看历史模考记录; IN_PROGRESS 会话支持续考 */
   const viewHistory = async (id: number) => {
     if (viewingHistoryId !== null) return;
     setViewingHistoryId(id);
     try {
       const detail = await getExamSession(id);
       if (!mountedRef.current) return;
+      // 未完成的模考 → 续考
+      if (detail.status === "IN_PROGRESS" && detail.quizzes && detail.quizzes.length > 0) {
+        const savedRaw = localStorage.getItem(examProgressKey(id));
+        let saved: { answers?: [number, string][]; marked?: number[]; remainingSeconds?: number } | null = null;
+        try { saved = savedRaw ? JSON.parse(savedRaw) : null; } catch { /* ignore */ }
+        setSession(detail);
+        setQuizzes(detail.quizzes);
+        setCurrentIdx(0);
+        setAnswersMap(saved?.answers ? new Map(saved.answers) : new Map());
+        setMarked(saved?.marked ? new Set(saved.marked) : new Set());
+        setRemainingSeconds(Math.max(0, saved?.remainingSeconds ?? calcRemainingSeconds(detail)));
+        setPhase("exam");
+        setPendingExam(null);
+        return;
+      }
       setReportData(detail);
       setPhase("report");
     } catch {
@@ -243,7 +362,10 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
       setAnswersMap(new Map());
       setMarked(new Set());
       setRemainingSeconds(result.timeLimitMinutes * 60);
+      deadlineRef.current = Date.now() + result.timeLimitMinutes * 60 * 1000;
+      submittedRef.current = false;
       setPhase("exam");
+      setPendingExam(null);
     } catch (err) {
       if (!mountedRef.current || abortRef.current !== controller) return;
       if ((err as Error).name !== "AbortError") {
@@ -260,7 +382,8 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
   // ── 交卷逻辑 (稳定引用, 供计时器到期自动调用)
   const doSubmit = useCallback(async () => {
     const s = sessionRef.current;
-    if (!s || submitting) return;
+    if (!s || submittedRef.current) return;
+    submittedRef.current = true; // 同步锁：双击/自动+手动并发时只发一次
     setSubmitting(true);
     try {
       const qs = quizzesRef.current;
@@ -272,39 +395,37 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
       setReportData(result);
       setPhase("report");
       if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+      // 交卷成功后清理本地持久化
+      try { localStorage.removeItem(examProgressKey(s.id)); } catch { /* ignore */ }
     } catch {
-      toast.error("交卷失败");
+      toast.error("交卷失败，可稍后重试");
     } finally {
       setSubmitting(false);
+      submittedRef.current = false;
     }
-  }, [submitting]);
+  }, []);
 
   // 稳定 ref 供计时器使用
   const doSubmitRef = useRef(doSubmit);
   doSubmitRef.current = doSubmit;
 
-  // ── 计时器
+  // ── 计时器: 基于目标时间戳计算剩余（防后台节流导致超时不准） ──
   useEffect(() => {
-    if (phase !== "exam") return;
-    // 从 session 读取初始剩余秒数
-    if (session && remainingSeconds === 0) {
-      setRemainingSeconds(session.timeLimitMinutes * 60);
-    }
-    timerRef.current = setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          // 时间到 — 调用交卷
-          if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-          // 异步执行, 但 setState 中不能 await; 通过 setTimeout 绕过
-          setTimeout(() => {
-            toast.info("时间到，已自动交卷");
-            doSubmitRef.current();
-          }, 0);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    if (phase !== "exam" || !session) return;
+    const totalMs = (session.timeLimitMinutes || 30) * 60 * 1000;
+    const remainNow = remainingSeconds > 0 ? remainingSeconds : Math.floor(totalMs / 1000);
+    deadlineRef.current = Date.now() + remainNow * 1000;
+
+    const tick = () => {
+      const remain = Math.max(0, Math.floor((deadlineRef.current - Date.now()) / 1000));
+      setRemainingSeconds(remain);
+      if (remain <= 0 && !submittedRef.current) {
+        if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+        toast.info("时间到，已自动交卷");
+        doSubmitRef.current();
+      }
+    };
+    timerRef.current = setInterval(tick, 1000);
     return () => {
       if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
     };
@@ -370,7 +491,10 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
 
   /** 用户主动交卷 */
   const handleSubmitClick = async () => {
-    const unanswered = quizzes.filter((q) => !answersMap.has(q.id) || !answersMap.get(q.id)).length;
+    const unanswered = quizzes.filter((q) => {
+      const v = answersMap.get(q.id);
+      return v == null || isBlankAnswer(v);
+    }).length;
     const ok = await confirm({
       title: "确认交卷",
       description: unanswered > 0
@@ -383,19 +507,28 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
     doSubmit();
   };
 
-  /** 退出考试 (放弃) */
+  /** 退出考试 (放弃): 删除服务端会话 + 本地进度，避免堆积 IN_PROGRESS 垃圾 */
   const handleExitExam = async () => {
-    const answered = quizzes.filter((q) => answersMap.has(q.id) && answersMap.get(q.id)).length;
+    const answered = quizzes.filter((q) => {
+      const v = answersMap.get(q.id);
+      return v != null && !isBlankAnswer(v);
+    }).length;
     const ok = await confirm({
       title: "退出考试",
       description: answered > 0
-        ? `已作答 ${answered}/${totalQ} 题，退出后进度将丢失。确定退出？`
-        : "确定退出考试？",
+        ? `已作答 ${answered}/${totalQ} 题，退出后将删除本次模考记录，进度无法恢复。确定退出？`
+        : "确定退出考试？退出后将删除本次模考记录。",
       confirmLabel: "退出",
       destructive: true,
     });
     if (!ok) return;
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+    // 同步清理服务端会话与本地进度
+    if (session) {
+      try { await deleteExamSession(session.id); } catch { /* 忽略删除失败 */ }
+      try { localStorage.removeItem(examProgressKey(session.id)); } catch { /* ignore */ }
+    }
+    submittedRef.current = false;
     setPhase("config");
     setSession(null);
     setQuizzes([]);
@@ -403,10 +536,12 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
     setAnswersMap(new Map());
     setMarked(new Set());
     setRemainingSeconds(0);
+    scanPendingExam();
   };
 
   /** 返回 config 阶段重新配置 */
   const handleRetry = () => {
+    submittedRef.current = false;
     setPhase("config");
     setSession(null);
     setQuizzes([]);
@@ -503,6 +638,30 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
               </CardContent>
             </Card>
 
+            {/* ── 上次未完成模考 ── */}
+            {pendingExam && (
+              <Card className="rounded-2xl border-amber-200 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/20">
+                <CardContent className="p-4 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Timer className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                    <p className="text-sm font-semibold text-foreground/85">有未完成的模考</p>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    上次模考尚未交卷，你可以继续作答，或放弃并清理记录。
+                  </p>
+                  <div className="flex gap-2">
+                    <Button className="flex-1 rounded-xl h-9 gap-1.5" onClick={resumePendingExam} disabled={creating}>
+                      {creating ? <RotateCw className="h-3.5 w-3.5 animate-spin" /> : <Clock className="h-3.5 w-3.5" />}
+                      继续考试
+                    </Button>
+                    <Button variant="outline" className="flex-1 rounded-xl h-9" onClick={discardPendingExam} disabled={creating}>
+                      放弃
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
             {/* ── 最近模考 ── */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -591,13 +750,13 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
   // ═══════════════ 考试阶段 ═══════════════
   if (phase === "exam" && session) {
     const selectedValue = quiz ? (answersMap.get(quiz.id) ?? "") : "";
-    const isAnswered = quiz ? (answersMap.has(quiz.id) && (answersMap.get(quiz.id) ?? "") !== "") : false;
+    const isAnswered = quiz ? (answersMap.has(quiz.id) && !isBlankAnswer(answersMap.get(quiz.id))) : false;
 
     // 答题卡题号渲染函数
     const renderAnswerSheetNumbers = () => (
       <div className="grid grid-cols-5 gap-2">
         {quizzes.map((q, i) => {
-          const answered = answersMap.has(q.id) && (answersMap.get(q.id) ?? "") !== "";
+          const answered = answersMap.has(q.id) && !isBlankAnswer(answersMap.get(q.id));
           const isMarked = marked.has(i);
           const isCurrent = i === currentIdx;
           return (
@@ -793,7 +952,7 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
             <div className="px-4 py-3 border-b">
               <span className="text-xs font-semibold text-foreground/70">答题卡</span>
               <span className="ml-2 text-[11px] text-muted-foreground">
-                {quizzes.filter((q) => answersMap.has(q.id) && (answersMap.get(q.id) ?? "") !== "").length}/{totalQ}
+                {quizzes.filter((q) => answersMap.has(q.id) && !isBlankAnswer(answersMap.get(q.id))).length}/{totalQ}
               </span>
             </div>
             <div className="flex-1 overflow-y-auto p-4">
@@ -822,7 +981,7 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
             <span className="flex items-center gap-2">
               <span className="font-medium">答题卡</span>
               <span>
-                {quizzes.filter((q) => answersMap.has(q.id) && (answersMap.get(q.id) ?? "") !== "").length}/{totalQ} 已答
+                {quizzes.filter((q) => answersMap.has(q.id) && !isBlankAnswer(answersMap.get(q.id))).length}/{totalQ} 已答
               </span>
             </span>
             {answerSheetOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}

@@ -113,6 +113,8 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
   propGeneratingRef.current = generating;
   const mountedRef = useRef(true);
   const prevCounterRef = useRef<number | undefined>(undefined);
+  // 异步请求竞态保护: 请求序号，仅最新请求的响应可写 state
+  const deckReqSeqRef = useRef(0);
 
   // 移动端滑动手势: 左滑下一张 / 右滑上一张 (阈值 60px, 横向分量需显著大于纵向)
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -181,7 +183,8 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
     a.href = url;
     a.download = `闪卡_${currentDeck?.title ?? "导出"}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    // 延迟 revoke，避免部分浏览器（Safari/旧 Firefox）下载失败
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success("已导出 CSV");
   };
 
@@ -229,10 +232,12 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
     setExpanded(false);
   };
 
-  // SM-2 自评处理
+  // SM-2 自评处理（selfAssessedRef 同步锁，防双击并发重复提交）
+  const selfAssessedRef = useRef(false);
   const handleSelfAssess = useCallback(async (quality: number) => {
     const c = displayCards[currentIdx];
-    if (!c || selfAssessed) return;
+    if (!c || selfAssessed || selfAssessedRef.current) return;
+    selfAssessedRef.current = true;
     setSelfAssessed(true);
     try {
       await reviewFlashcard(c.id, quality);
@@ -242,14 +247,21 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
     } catch {
       toast.error("保存复习记录失败");
       setSelfAssessed(false);
+    } finally {
+      selfAssessedRef.current = false;
     }
   }, [displayCards, currentIdx, selfAssessed]);
 
-  // 切换卡片重要标记
+  // 切换卡片重要标记（洗牌模式下同步更新 shuffledRef，修复 UI 不同步）
   const handleToggleImportant = async (cardId: number) => {
     try {
       const updated = await toggleFlashcardImportant(cardId);
       setCards((prev) => prev.map((c) => c.id === cardId ? { ...c, isImportant: updated.isImportant } : c));
+      if (shuffledRef.current.length > 0) {
+        shuffledRef.current = shuffledRef.current.map((c) =>
+          c.id === cardId ? { ...c, isImportant: updated.isImportant } : c,
+        );
+      }
       toast.success(updated.isImportant ? "已标记为重要" : "已取消重要标记");
     } catch {
       toast.error("操作失败");
@@ -325,8 +337,9 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
   }, [view, currentIdx, flipped, displayCards.length, onContextChange]);
 
   // Persist flashcard position to localStorage on navigation
+  // 到期复习(id=-1)不写进度 — 避免跨文档共用 key 互相覆盖
   useEffect(() => {
-    if (view === "cards" && currentDeck) {
+    if (view === "cards" && currentDeck && currentDeck.id !== -1) {
       saveProgress(flashcardProgressKey(currentDeck.id), {
         idx: currentIdx,
         flipped,
@@ -337,17 +350,42 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
 
   const reloadDecks = async () => {
     if (!docId) return;
-    try { setDecks(await listDecks(docId, "FLASHCARD")); } catch { setDecks([]); }
+    const seq = ++deckReqSeqRef.current;
+    try {
+      const list = await listDecks(docId, "FLASHCARD");
+      if (seq !== deckReqSeqRef.current) return; // 竞态保护
+      setDecks(list);
+    } catch {
+      if (seq !== deckReqSeqRef.current) return;
+      setDecks([]);
+    }
   };
 
-  // docId 变化时自动重载 deck 列表并回到列表视图
-  useEffect(() => { reloadDecks(); setView("decks"); }, [docId]);
+  // docId 变化时自动重载 deck 列表并回到列表视图；
+  // 同时重置全部学习状态，防止切换文档后残留上一个文档的数据
+  useEffect(() => {
+    reloadDecks();
+    setView("decks");
+    setCards([]);
+    setCurrentDeck(null);
+    setCurrentIdx(0);
+    setFlipped(false);
+    setSelfAssessed(false);
+    setExpanded(false);
+    setShuffled(false);
+    shuffledRef.current = [];
+    setEditingCardId(null);
+    setShowResultCard(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docId]);
 
   const enterDeck = async (deck: DeckRecord) => {
+    const seq = ++deckReqSeqRef.current;
     setCurrentDeck(deck);
     setLoading(true);
     try {
       const loaded = await listFlashcardsByDeck(deck.id, showImportantOnly || undefined);
+      if (seq !== deckReqSeqRef.current) return; // 竞态保护
       setCards(loaded);
       setShuffled(false);
 
@@ -821,12 +859,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
           }}
           onPointerDown={handleCardPointerDown}
           onPointerUp={handleCardPointerUp}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              setFlipped((v) => !v);
-            }
-          }}
+          // 键盘翻转统一由 window 层 handleCardKeyboard 处理，避免与 onKeyDown 双触发
         >
           <div
             className="relative w-full min-h-[260px] sm:min-h-[450px] transition-transform duration-300 [transform-style:preserve-3d]"

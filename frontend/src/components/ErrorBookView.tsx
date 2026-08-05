@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import type { ErrorBookItem } from "@/lib/api";
 import { listErrorBook, listMasteredQuizzes, markQuizMastered, unmarkQuizMastered } from "@/lib/api";
 import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
+import { isAnswerMatch, isMultiCorrect, isAnsweredCorrect, isBlankAnswer } from "@/lib/answerJudge";
 import {
   BookX,
   RotateCw,
@@ -46,35 +47,12 @@ function loadMasteredLocal(docId: number): Set<number> {
   return new Set();
 }
 
-/** 填空题答案模糊匹配: trim + 忽略大小写 + 去除中英文标点 + 合并空格 */
-function isAnswerMatch(input: string | null | undefined, answer: string | null | undefined): boolean {
-  const normalize = (s: string) =>
-    s.trim().toLowerCase().replace(/[.,;:!?，。；：！？、""''「」【】（）()\[\]{}]/g, "").replace(/\s+/g, " ").trim();
-  return normalize(input ?? "") === normalize(answer ?? "");
-}
-
 const isFillBlank = (item: { quizType?: string } | undefined) => item?.quizType === "FILL_BLANK";
 const isMulti = (item: { quizType?: string } | undefined) => item?.quizType === "MULTI";
-
-/** 多选题答案匹配: 逗号分隔，忽略顺序和空格 */
-function isMultiCorrect(correctAnswer: string, selected: string): boolean {
-  const correct = correctAnswer.split(",").map((s: string) => s.trim()).sort();
-  const user = selected.split(",").map((s: string) => s.trim()).filter(Boolean).sort();
-  if (correct.length !== user.length) return false;
-  return correct.every((c: string, i: number) => c === user[i]);
-}
 
 /** 多选题正确答案集合（用于选项高亮） */
 function multiCorrectAnswers(item: { answer: string }): string[] {
   return (item.answer || "").split(",").map((s: string) => s.trim()).filter(Boolean);
-}
-
-/** 统一判分: 填空模糊匹配 / 多选集合匹配 / 其余文本相等 */
-function isAnsweredCorrect(item: { quizType?: string; answer: string } | undefined, selected: string | null | undefined): boolean {
-  if (!item || !selected) return false;
-  if (isFillBlank(item)) return isAnswerMatch(selected, item.answer);
-  if (isMulti(item)) return isMultiCorrect(item.answer, selected);
-  return selected === item.answer;
 }
 
 export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
@@ -156,9 +134,9 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
   const current = visibleItems[reviewIdx];
 
   const handleBrowseSubmit = () => {
-    if (!selected || !current) return;
+    if (isBlankAnswer(selected) || !current) return;
     setSubmitted(true);
-    const correct = isAnsweredCorrect(current, selected);
+    const correct = isAnsweredCorrect(current.quizType, current.answer, selected);
     if (correct) {
       toast.success("答对了！");
     }
@@ -219,9 +197,9 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
   const retakeCurrent = retakeQueue[retakeIdx];
 
   const handleRetakeSubmit = useCallback(() => {
-    if (!retakeSelected || !retakeCurrent) return;
+    if (isBlankAnswer(retakeSelected) || !retakeCurrent) return;
     setRetakeSubmitted(true);
-    const isCorrect = isAnsweredCorrect(retakeCurrent, retakeSelected);
+    const isCorrect = isAnsweredCorrect(retakeCurrent.quizType, retakeCurrent.answer, retakeSelected);
     if (isCorrect) {
       setRetakeCorrect((c) => c + 1);
       retakeMasteredRef.current.add(retakeCurrent.quizId);
@@ -364,7 +342,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
   // ---- Re-take: question screen ----
   if (retakeMode && retakeCurrent) {
     const opts = parseOptions(retakeCurrent.options);
-    const isCorrect = retakeSubmitted && isAnsweredCorrect(retakeCurrent, retakeSelected);
+    const isCorrect = retakeSubmitted && isAnsweredCorrect(retakeCurrent.quizType, retakeCurrent.answer, retakeSelected);
     const progress = ((retakeIdx + (retakeSubmitted ? 1 : 0)) / retakeTotal) * 100;
 
     return (
@@ -487,7 +465,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
               {!retakeSubmitted ? (
                 <Button
                   className="rounded-xl h-11 px-6 text-sm"
-                  disabled={!retakeSelected}
+                  disabled={isBlankAnswer(retakeSelected)}
                   onClick={handleRetakeSubmit}
                 >
                   提交答案
@@ -660,14 +638,14 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
             {!submitted ? (
               <Button
                 className="rounded-xl h-11 px-6 text-sm"
-                disabled={!selected}
+                disabled={isBlankAnswer(selected)}
                 onClick={handleBrowseSubmit}
               >
                 提交答案
               </Button>
             ) : (
               <>
-                {isAnsweredCorrect(current, selected) && (
+                {isAnsweredCorrect(current.quizType, current.answer, selected) && (
                   <Button
                     variant="outline"
                     size="sm"

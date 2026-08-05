@@ -28,6 +28,9 @@ public class ExamSession {
     private Integer totalQuestions;
     private Integer timeLimitMinutes;
 
+    /** JSON: 组卷题目ID快照 [quizId,...]，交卷时校验作答集合 */
+    private String quizIdsJson;
+
     /** JSON: [{quizId, selected, correct}] */
     private String answersJson;
 

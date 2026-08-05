@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import type { SessionRecord, MindMapRecord, StudyNoteRecord } from "@/lib/api";
 import { listSessions, deleteDocument, retryDocument, renameDocument } from "@/lib/api";
@@ -23,6 +23,12 @@ export function useSessionState(onSessionChange?: () => void) {
   const [sessionCache, setSessionCache] = useState<Map<number, SessionCacheEntry>>(new Map());
   const [sessionsLoading, setSessionsLoading] = useState(true);
 
+  // 用 ref 跟踪 activeSession，供 updateSessionCache 读取，避免在 setState updater 中嵌套 setState
+  const activeSessionRef = useRef<SessionRecord | null>(null);
+  useEffect(() => {
+    activeSessionRef.current = activeSession;
+  }, [activeSession]);
+
   const loadSessions = useCallback(async () => {
     try {
       setSessionsLoading(true);
@@ -41,16 +47,14 @@ export function useSessionState(onSessionChange?: () => void) {
   }, []);
 
   const updateSessionCache = useCallback((updates: Partial<SessionCacheEntry> | ((prev: SessionCacheEntry) => Partial<SessionCacheEntry>)) => {
-    setActiveSession((curSession) => {
-      if (!curSession) return curSession;
-      setSessionCache((prev) => {
-        const next = new Map(prev);
-        const existing = next.get(curSession.id) ?? {};
-        const resolved = typeof updates === "function" ? updates(existing) : updates;
-        next.set(curSession.id, { ...existing, ...resolved });
-        return next;
-      });
-      return curSession; // don't change activeSession
+    const curSession = activeSessionRef.current;
+    if (!curSession) return;
+    setSessionCache((prev) => {
+      const next = new Map(prev);
+      const existing = next.get(curSession.id) ?? {};
+      const resolved = typeof updates === "function" ? updates(existing) : updates;
+      next.set(curSession.id, { ...existing, ...resolved });
+      return next;
     });
   }, []);
 
@@ -68,17 +72,14 @@ export function useSessionState(onSessionChange?: () => void) {
     try {
       await deleteDocument(session.docId);
       toast.success("文档已删除");
-      setActiveSession((cur) => {
-        if (cur?.id === sessionId) {
-          setSessionCache((prev) => {
-            const next = new Map(prev);
-            next.delete(sessionId);
-            return next;
-          });
-          return null;
-        }
-        return cur;
-      });
+      if (activeSessionRef.current?.id === sessionId) {
+        setActiveSession(null);
+        setSessionCache((prev) => {
+          const next = new Map(prev);
+          next.delete(sessionId);
+          return next;
+        });
+      }
       await loadSessions();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "删除失败");
