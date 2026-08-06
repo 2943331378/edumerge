@@ -41,6 +41,23 @@ backend/API_GUIDE.md
 feedback_from_hardcore_student.md
 docs/product-feedback-cuflow-user.md
 docs/Agent_Architecture_Proposal.md
+docs/DEEPTUTOR-CUFLOW-REVIEW.md
+docs/EDUMERGE-OPTIMIZATION-DIRECTION.md
+docs/EDUMERGE-TECH-IMPLEMENTATION-PLAN.md
+# 内部规划/定价/审查/设计文档（2026-08-06 移出跟踪，勿再次提交）
+docs/COMMERCIAL-PRICING-PLAN.md
+docs/CHAT-TUTOR-OPTIMIZATION-PLAN.md
+docs/EXAM-MODE-OPTIMIZATION-PLAN.md
+docs/PREMIUM-SIMPLICITY-ROADMAP.md
+docs/TUTOR-PRODUCT-SPEC.md
+docs/agent-development-roadmap.md
+docs/ai-prompts.md
+docs/QUIZ-ANSWER-AUDIT-REPORT.md
+docs/QUIZ-ANSWER-AUDIT-REPORT-2.md
+docs/essay-grading-design.md
+docs/exam-simulator-design.md
+docs/study-planner-design.md
+docs/server-migration-2026-07-31.sql
 note*.json
 *.docx
 DEPLOY-UPDATE.md
