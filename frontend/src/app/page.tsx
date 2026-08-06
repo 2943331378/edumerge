@@ -240,6 +240,7 @@ export default function HomePage() {
   const [showKnowledgeGraph, setShowKnowledgeGraph] = useState(false);
   const [slidePanelOpen, setSlidePanelOpen] = useState(false);
   const [slideViewId, setSlideViewId] = useState<number | null>(null);
+  const [slideFeatureOn, setSlideFeatureOn] = useState(false);
   const [docSearch, setDocSearch] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -577,6 +578,18 @@ export default function HomePage() {
     const t = setTimeout(loadSessions, 0);
     return () => clearTimeout(t);
   }, [loadSessions]);
+
+  // 演示文稿功能开关(后端 app.slides.enabled)
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/slides/feature")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => {
+        if (!cancelled && body?.code === 0) setSlideFeatureOn(!!body.data?.enabled);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   // Auth guard: redirect to landing page if not authenticated
   useEffect(() => {
@@ -1164,15 +1177,17 @@ export default function HomePage() {
                   生成笔记
                   <ChevronRight className="h-3 w-3 opacity-60" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSlidePanelOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-foreground/70 hover:bg-foreground/5 transition-colors shrink-0 border border-border/50"
-                  title="把本讲义做成可播放、带动画的讲解演示文稿"
-                >
-                  <Presentation className="h-3.5 w-3.5 opacity-70" />
-                  生成讲解文稿
-                </button>
+                {slideFeatureOn && (
+                  <button
+                    type="button"
+                    onClick={() => setSlidePanelOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-foreground/70 hover:bg-foreground/5 transition-colors shrink-0 border border-border/50"
+                    title="把本讲义做成可播放、带动画的讲解演示文稿"
+                  >
+                    <Presentation className="h-3.5 w-3.5 opacity-70" />
+                    生成讲解文稿
+                  </button>
+                )}
               </div>
             </div>
           )}

@@ -10,6 +10,7 @@ import com.edumerge.service.SlideService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -26,6 +27,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.springframework.http.HttpStatus;
+
 /**
  * 演示文稿接口 — Phase A: CRUD 骨架; Phase D: SSE 流式生成 + 失败页重试
  */
@@ -38,6 +41,10 @@ public class SlideController {
     private final DocumentService documentService;
     private final ExecutorService asyncExecutor;
 
+    /** 演示文稿功能开关(app.slides.enabled, 默认 false; dev 覆盖 true) */
+    @Value("${app.slides.enabled:false}")
+    private boolean slidesEnabled;
+
     @Autowired
     public SlideController(SlideService slideService,
                            DocumentService documentService,
@@ -45,6 +52,12 @@ public class SlideController {
         this.slideService = slideService;
         this.documentService = documentService;
         this.asyncExecutor = asyncExecutor;
+    }
+
+    /** 功能开关查询(前端据此显隐入口) */
+    @GetMapping("/feature")
+    public Result<Map<String, Object>> feature() {
+        return Result.success(Map.of("enabled", slidesEnabled));
     }
 
     /** 文档下文稿列表(元数据) */
@@ -97,6 +110,10 @@ public class SlideController {
                              @RequestParam(required = false) String examTrack,
                              HttpServletResponse response) {
         documentService.verifyOwnership(docId);
+        if (!slidesEnabled) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "演示文稿功能暂未开放");
+        }
         final Long userId = SecurityUtils.getCurrentUserId();
 
         SseEmitter emitter = new SseEmitter(300_000L);
