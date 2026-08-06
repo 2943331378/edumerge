@@ -748,13 +748,31 @@ export default function HomePage() {
         // 已选中文档且处理完成 → 显示大纲视图
         if (activeSession && activeSession.docStatus === "COMPLETED") {
           return (
-            <DocumentOutlineView
-              docId={docId}
-              docStatus={docStatus}
-              embedded
-              onContextChange={setChatContext}
-              onGenerate={handleOutlineGenerate}
-            />
+            <div className="flex h-full flex-col">
+              <div className="flex items-center justify-between px-1 pb-2 pt-0.5">
+                <span className="text-xs text-muted-foreground">大纲就绪</span>
+                {slideFeatureOn && (
+                  <button
+                    type="button"
+                    onClick={() => setSlidePanelOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-xs font-medium text-foreground/75 hover:bg-foreground/5 transition-colors shrink-0"
+                    title="把本讲义做成可播放、带动画的讲解演示文稿"
+                  >
+                    <Presentation className="h-3.5 w-3.5 opacity-70" />
+                    生成讲解文稿
+                  </button>
+                )}
+              </div>
+              <div className="min-h-0 flex-1">
+                <DocumentOutlineView
+                  docId={docId}
+                  docStatus={docStatus}
+                  embedded
+                  onContextChange={setChatContext}
+                  onGenerate={handleOutlineGenerate}
+                />
+              </div>
+            </div>
           );
         }
         // 已选中文档但处理中 → 显示处理进度卡片
@@ -1174,17 +1192,6 @@ export default function HomePage() {
                   生成笔记
                   <ChevronRight className="h-3 w-3 opacity-60" />
                 </button>
-                {slideFeatureOn && (
-                  <button
-                    type="button"
-                    onClick={() => setSlidePanelOpen(true)}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-foreground/70 hover:bg-foreground/5 transition-colors shrink-0 border border-border/50"
-                    title="把本讲义做成可播放、带动画的讲解演示文稿"
-                  >
-                    <Presentation className="h-3.5 w-3.5 opacity-70" />
-                    生成讲解文稿
-                  </button>
-                )}
               </div>
             </div>
           )}
