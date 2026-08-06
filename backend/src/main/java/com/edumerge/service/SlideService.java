@@ -100,6 +100,23 @@ public class SlideService {
         slideMapper.updateById(slide);
     }
 
+    /** 已生成页数(用于生成中预览判断) */
+    @Transactional(readOnly = true)
+    public long countGeneratedPages(Long slideId) {
+        return slidePageMapper.selectCount(
+                new LambdaQueryWrapper<SlidePage>().eq(SlidePage::getSlideId, slideId));
+    }
+
+    /** 生成中断/异常时收尾: 有已生成页则 PARTIAL, 否则 FAILED(避免状态停留 GENERATING) */
+    @Transactional
+    public void finalizeInterrupted(Long slideId) {
+        Slide slide = getSlideById(slideId);
+        if (slide == null || !STATUS_GENERATING.equals(slide.getStatus())) return;
+        long ok = countGeneratedPages(slideId);
+        updateStatus(slideId, ok > 0 ? STATUS_PARTIAL : STATUS_FAILED);
+        log.warn("演示文稿生成中断收尾: slideId={}, 已生成页={}", slideId, ok);
+    }
+
     @Transactional(readOnly = true)
     public Slide getSlideById(Long slideId) {
         return slideMapper.selectById(slideId);
@@ -364,6 +381,7 @@ public class SlideService {
         data.put("title", slide.getTitle());
         data.put("status", slide.getStatus());
         data.put("totalPages", slide.getTotalPages());
+        data.put("generatedCount", pageList.size());
         data.put("studyMode", slide.getStudyMode());
         data.put("examTrack", slide.getExamTrack());
         data.put("createdAt", slide.getCreatedAt() != null ? slide.getCreatedAt().toString() : null);

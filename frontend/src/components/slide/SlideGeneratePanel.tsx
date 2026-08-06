@@ -29,6 +29,8 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [previewSlideId, setPreviewSlideId] = useState<number | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const lastPageAtRef = useRef(Date.now());
   const abortRef = useRef<AbortController | null>(null);
   const genParamsRef = useRef<Partial<SlideGenerateParams>>({ ...params });
 
@@ -43,6 +45,7 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
       });
     };
     const onPage = (evt: { no: number; status: "OK" | "FAILED" }) => {
+      lastPageAtRef.current = Date.now();
       setPageState((prev) => ({ ...prev, [evt.no]: evt.status }));
     };
     const onDone = (result: { slideId: number; failedPages: number[] }) => {
@@ -61,6 +64,22 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
     abortRef.current = abort;
     return () => abort.abort();
   }, [docId, title]);
+
+  // 生成心跳: 每秒更新已等待秒数; 超过 90s 无新页事件提示"生成较慢"
+  useEffect(() => {
+    if (phase !== "generating") return;
+    const timer = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - (lastPageAtRef.current || Date.now())) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [phase]);
+
+  const idleSeconds = phase === "generating" ? Math.floor((Date.now() - lastPageAtRef.current) / 1000) : 0;
+  const slowGenerating =
+    phase === "generating" &&
+    idleSeconds > 90 &&
+    Object.values(pageState).filter((s) => s === "OK").length === 0 &&
+    outline.length > 0;
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();
@@ -108,7 +127,13 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               <span>{total > 0 ? `正在生成第 ${okCount + failCount + 1} / ${total} 页…` : "正在规划文稿结构…"}</span>
+              {idleSeconds > 0 && <span className="tabular-nums">已等 {idleSeconds}s</span>}
             </div>
+          )}
+          {slowGenerating && (
+            <p className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+              生成似乎较慢（已等 {idleSeconds}s 无新页），可继续等待或取消后重试
+            </p>
           )}
           {phase === "done" && (
             <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400">

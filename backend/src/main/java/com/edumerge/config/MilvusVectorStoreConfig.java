@@ -150,17 +150,18 @@ public class MilvusVectorStoreConfig {
     }
 
     /**
-     * 演示文稿页生成专用快速模型 (deepseek-v4-flash, temp 0.3)
-     * P2 提速: 页生成从 deepseek-chat 换 flash, 单页耗时约减半; 质量经线上对比后再定最终取舍
+     * 演示文稿页生成专用快速模型 (deepseek-v4-flash, temp 0.3, maxTokens 2048)
+     * maxTokens 限制: 单页 HTML 约 1000 token, 无上限时 flash 输出超长导致单页 131s(审查结论)
      */
     @Bean("slideChatModel")
     public ChatModel slideChatModel() {
-        log.info("初始化演示文稿页生成模型: deepseek-v4-flash (baseUrl={})", baseUrl);
+        log.info("初始化演示文稿页生成模型: deepseek-v4-flash (baseUrl={}, maxTokens=2048)", baseUrl);
         return OpenAiChatModel.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
                 .modelName("deepseek-v4-flash")
                 .temperature(0.3)
+                .maxTokens(2048)
                 .timeout(Duration.ofSeconds(120))
                 .build();
     }

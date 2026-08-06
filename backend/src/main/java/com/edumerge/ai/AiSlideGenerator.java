@@ -227,7 +227,7 @@ public class AiSlideGenerator extends AiGeneratorBase {
                        - 需要强调的数值/词用 <mark class="hl">…</mark>。
                     3. 布局：16:9 单页；可用 <div class="row"> 两栏、<table>、<ul>、<ol>；正文不小于 14px。
                     4. 允许内联 <svg>（流程/数学图形，可用 <animate> 子元素做动画）；Mermaid 图用 <pre class="mermaid">…图定义…</pre> 包裹（图定义中禁止使用分号；sequenceDiagram 消息文本如有分号请用全角；）。
-                    5. 内容 400~700 字；讲清机制/流程/因果，优先分步与图示，不要堆砌文字。
+                    5. 内容 300~500 字（整页 HTML 总长度不超过 3KB）；讲清机制/流程/因果，优先分步与图示，不要堆砌文字。
                     6. 第一行必须是 <h2>本页标题</h2>。
 
                     【动画要求(必须遵守)】
@@ -251,12 +251,25 @@ public class AiSlideGenerator extends AiGeneratorBase {
             messages.add(new UserMessage(
                     "# 文档上下文\n" + context +
                     "\n\n# 本页任务\n- 演示文稿共 " + totalPages + " 页，本页为第 " + pageNo + " 页，主题：" + pageTitle));
+            long start = System.currentTimeMillis();
             ChatResponse resp = chatContent(model, messages);
-            return resp.aiMessage().text();
+            long cost = System.currentTimeMillis() - start;
+            String text = resp.aiMessage().text();
+            log.info("单页 LLM 调用: page={}, title={}, 模型={}, 耗时={}ms, 输出={}字符",
+                    pageNo, pageTitle, modelNameOf(model), cost,
+                    text != null ? text.length() : 0);
+            return text;
         } catch (Exception e) {
             log.error("单页 LLM 调用失败: page={}, error={}", pageNo, e.getMessage());
             return null;
         }
+    }
+
+    /** 诊断: 模型 bean 名(仅用于日志) */
+    private String modelNameOf(ChatModel model) {
+        if (model == contentModel) return "slideChatModel(flash)";
+        if (model == outlineModel) return "outlineChatModel(flash,降级)";
+        return model.getClass().getSimpleName();
     }
 
     /** 原始输出 → 围栏提取 → 清洗 → 校验; 任一环节失败返回 null */

@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.http.HttpStatus;
 
@@ -80,6 +81,17 @@ public class SlideController {
         slideService.verifyOwnership(slideId);
         SlidePage page = slideService.getPageHtml(slideId, pageIndex);
         if (page == null) {
+            // 页未生成: 生成中(或部分完成)返回 GENERATING 标记, 前端据此显示"该页正在生成中"而非报错
+            Slide slide = slideService.getSlideById(slideId);
+            String slideStatus = slide != null ? slide.getStatus() : null;
+            if ("GENERATING".equals(slideStatus) || "PARTIAL".equals(slideStatus)) {
+                return Result.success(Map.of(
+                        "pageIndex", pageIndex,
+                        "pageTitle", "",
+                        "htmlContent", "",
+                        "status", "GENERATING",
+                        "message", "该页正在生成中"));
+            }
             throw new IllegalArgumentException("页码不存在: slideId=" + slideId + ", page=" + pageIndex);
         }
         return Result.success(Map.of(
@@ -119,6 +131,7 @@ public class SlideController {
         SseEmitter emitter = new SseEmitter(600_000L);
         AtomicBoolean cancelled = new AtomicBoolean(false);
         AtomicBoolean completed = new AtomicBoolean(false);
+        AtomicLong currentSlideId = new AtomicLong(0);
         emitter.onTimeout(() -> cancelled.set(true));
         emitter.onError(t -> cancelled.set(true));
         emitter.onCompletion(() -> cancelled.set(true));
@@ -134,6 +147,7 @@ public class SlideController {
                         // outline 事件(含 slideId, 供生成中预览)
                         outlineEvt -> {
                             if (cancelled.get()) return;
+                            currentSlideId.set(outlineEvt.slideId());
                             List<Map<String, Object>> pages = new ArrayList<>();
                             for (AiSlideGenerator.OutlineItem item : outlineEvt.pages()) {
                                 pages.add(Map.of("no", item.no(), "title", item.title()));
@@ -172,6 +186,10 @@ public class SlideController {
                 sendDoneAndComplete(emitter, response, completed);
             } catch (Exception e) {
                 log.error("流式演示文稿生成异常: {}", e.getMessage(), e);
+                // 中断/异常收尾: 已生成页则 PARTIAL, 否则 FAILED(状态不停留 GENERATING)
+                if (currentSlideId.get() > 0) {
+                    try { slideService.finalizeInterrupted(currentSlideId.get()); } catch (Exception ignored) {}
+                }
                 if (!cancelled.get()) emit(emitter, cancelled, Map.of("type", "error", "message", "生成失败: " + e.getMessage()));
                 sendDoneAndComplete(emitter, response, completed);
             }
