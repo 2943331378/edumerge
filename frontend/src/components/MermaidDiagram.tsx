@@ -12,7 +12,7 @@ const CLOSE: Record<string, string> = { '[': ']', '{': '}', '(': ')' };
 const ID_CHAR = /[\w一-鿿぀-ゟ゠-ヿ가-힯]/;
 
 /** 修复 LLM 生成的 mermaid 中常见的语法错误 */
-function sanitizeMermaid(raw: string): string {
+export function sanitizeMermaid(raw: string): string {
   // ── 0. 全角括号 → 半角 ──
   let code = raw.replace(/（/g, '(').replace(/）/g, ')');
 

@@ -1,0 +1,107 @@
+"use client";
+
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { useTheme } from "next-themes";
+
+interface SlidePageFrameProps {
+  html: string;
+  /** 递增信号: 每次变化触发 iframe 内 step */
+  stepSignal: number;
+  onStateChange?: (state: { revealCount: number; stepIndex: number }) => void;
+}
+
+const LIGHT_BODY_STYLE = `
+  body { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+         margin: 0; padding: 32px 44px; line-height: 1.75; color: #1f2328; }
+  h1,h2,h3,h4 { line-height: 1.35; }
+  h2 { margin-top: 0; font-size: 1.6em; }
+  a { color: #b3401f; }
+  table { border-collapse: collapse; width: 100%; }
+  td,th { border: 1px solid #d0d7de; padding: 6px 10px; font-size: 14px; }
+  pre { background: #f6f8fa; padding: 10px 14px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
+  code { background: #f6f8fa; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+  mark.hl { background: #ffe08a; padding: 0 3px; border-radius: 3px; }
+  .slide-hidden { opacity: 0 !important; }
+  .anim { transition: opacity .4s ease; }
+  .anim-enter-fade { animation: slideFade .55s ease; }
+  .anim-enter-up { animation: slideUp .55s ease; }
+  @keyframes slideFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  .mermaid-rendered { display: flex; justify-content: center; overflow-x: auto; margin: 12px 0; }
+  .mermaid-rendered svg { max-width: 100%; height: auto; }
+  .mermaid-error { color: #b45309; font-size: 13px; border: 1px dashed #f59e0b; border-radius: 6px; padding: 8px 12px; }
+  .row { display: flex; gap: 20px; }
+  .row > div { flex: 1; }
+`;
+
+const DARK_BODY_STYLE = LIGHT_BODY_STYLE.replace(
+  "color: #1f2328;",
+  "color: #e6e6e6; background: #111113;"
+)
+  .replace("border: 1px solid #d0d7de;", "border: 1px solid #3f3f46;")
+  .replace("background: #f6f8fa;", "background: #27272a;")
+  .replace("background: #ffe08a;", "background: #92600a; color: #fde68a;")
+  .replace("color: #b3401f;", "color: #f09068;");
+
+function buildSrcdoc(html: string, isDark: boolean): string {
+  // CSP 兜底: 禁网络/禁表单/禁弹窗; script 仅同源(slide-player.js); 无 allow-same-origin 时 opaque origin 双重隔离
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; form-action 'none'">
+<style>${isDark ? DARK_BODY_STYLE : LIGHT_BODY_STYLE}</style>
+<script src="/slide-player.js"></script>
+</head>
+<body>
+${html}
+</body>
+</html>`;
+}
+
+/**
+ * 单页渲染 — sandbox iframe(allow-scripts, 无 allow-same-origin)。
+ * 即使 LLM 输出绕过清洗，恶意代码也运行在 opaque origin：无 cookie、无主站 DOM、无网络(connect-src 'none')。
+ */
+function SlidePageFrameBase({ html, stepSignal, onStateChange }: SlidePageFrameProps) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+  const onStateRef = useRef(onStateChange);
+  onStateRef.current = onStateChange;
+
+  const srcdoc = useMemo(() => buildSrcdoc(html, isDark), [html, isDark]);
+
+  // 监听 iframe 内上报的动画状态
+  useEffect(() => {
+    const handler = (e: MessageEvent) => {
+      const d = e.data as { type?: string; revealCount?: number; stepIndex?: number };
+      if (d?.type === "slide:state") {
+        onStateRef.current?.({ revealCount: d.revealCount ?? 0, stepIndex: d.stepIndex ?? 0 });
+      }
+    };
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  // step 信号 → 转发给 iframe
+  const prevSignal = useRef(stepSignal);
+  useEffect(() => {
+    if (stepSignal === prevSignal.current) return;
+    prevSignal.current = stepSignal;
+    iframeRef.current?.contentWindow?.postMessage({ type: "slide:step" }, "*");
+  }, [stepSignal]);
+
+  return (
+    <iframe
+      ref={iframeRef}
+      title="演示文稿页面"
+      sandbox="allow-scripts"
+      srcDoc={srcdoc}
+      className="h-full w-full border-0 bg-white dark:bg-[#111113]"
+    />
+  );
+}
+
+export const SlidePageFrame = memo(SlidePageFrameBase);

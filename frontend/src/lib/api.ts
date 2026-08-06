@@ -6,7 +6,7 @@ import { getStoredToken } from "./auth-context";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 
-function getAuthHeaders(): Record<string, string> {
+export function getAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (typeof window !== "undefined") {
     const token = getStoredToken();
@@ -61,7 +61,7 @@ function clearAuthAndRedirect() {
   window.location.href = "/login";
 }
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
+export async function request<T>(url: string, options?: RequestInit): Promise<T> {
   // 统一请求超时（生成类等长任务已传入外部 signal，不叠加超时以免误杀）
   const hasExternalSignal = !!options?.signal;
   const controller = new AbortController();
