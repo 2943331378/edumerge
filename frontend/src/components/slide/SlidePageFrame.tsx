@@ -44,11 +44,13 @@ const DARK_BODY_STYLE = LIGHT_BODY_STYLE.replace(
   .replace("color: #b3401f;", "color: #f09068;");
 
 function buildSrcdoc(html: string, isDark: boolean): string {
+  // CSP 兜底: 禁网络/禁表单/禁弹窗; script 仅同源(slide-player.js); 无 allow-same-origin 时 opaque origin 双重隔离
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; form-action 'none'">
 <style>${isDark ? DARK_BODY_STYLE : LIGHT_BODY_STYLE}</style>
 <script src="/slide-player.js"></script>
 </head>
