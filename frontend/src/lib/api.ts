@@ -6,7 +6,7 @@ import { getStoredToken } from "./auth-context";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 
-function getAuthHeaders(): Record<string, string> {
+export function getAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (typeof window !== "undefined") {
     const token = getStoredToken();

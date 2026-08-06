@@ -37,8 +37,9 @@ import {
   Upload, NotebookText, GitFork, Layers, HelpCircle,
   MessageSquare, ChevronLeft, ChevronRight,
   FileText, Loader2, X, Menu, Search, LogOut, User, BookOpen,
-  CheckCircle2, Folder, PanelLeftClose, Sparkles,
+  CheckCircle2, Folder, PanelLeftClose, Sparkles, Presentation,
 } from "lucide-react";
+import { SlideGeneratePanel, SlideViewModal } from "@/components/slide/SlideGeneratePanel";
 
 const STEPS: StepDef[] = [
   { id: 1, label: "文档大纲", icon: Upload },
@@ -237,6 +238,8 @@ export default function HomePage() {
   const isDockEligible = useMediaQuery("(min-width: 1280px)");
   const tutorMode = tutorPinned && isDockEligible ? "docked" : "overlay";
   const [showKnowledgeGraph, setShowKnowledgeGraph] = useState(false);
+  const [slidePanelOpen, setSlidePanelOpen] = useState(false);
+  const [slideViewId, setSlideViewId] = useState<number | null>(null);
   const [docSearch, setDocSearch] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -1161,6 +1164,15 @@ export default function HomePage() {
                   生成笔记
                   <ChevronRight className="h-3 w-3 opacity-60" />
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setSlidePanelOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-foreground/70 hover:bg-foreground/5 transition-colors shrink-0 border border-border/50"
+                  title="把本讲义做成可播放、带动画的讲解演示文稿"
+                >
+                  <Presentation className="h-3.5 w-3.5 opacity-70" />
+                  生成讲解文稿
+                </button>
               </div>
             </div>
           )}
@@ -1177,6 +1189,26 @@ export default function HomePage() {
               }}
             />
           ) : renderStep()}
+
+          {/* 演示文稿: 生成面板 + 播放器模态 */}
+          {slidePanelOpen && activeSession && (
+            <SlideGeneratePanel
+              docId={activeSession.docId}
+              title={activeSession.fileName ?? activeSession.title}
+              onClose={() => setSlidePanelOpen(false)}
+              onComplete={(slideId) => {
+                setSlidePanelOpen(false);
+                setSlideViewId(slideId);
+              }}
+            />
+          )}
+          {slideViewId && (
+            <SlideViewModal
+              slideId={slideViewId}
+              title="讲解演示文稿"
+              onClose={() => setSlideViewId(null)}
+            />
+          )}
           </ErrorBoundary>
           {/* Floating Ask AI button — visible in steps 2-6 */}
           {!showKnowledgeGraph && currentStep >= 2 && (

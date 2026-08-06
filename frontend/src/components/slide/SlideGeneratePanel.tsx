@@ -1,0 +1,201 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Loader2, X, Sparkles, CheckCircle2, XCircle, Play, RotateCcw, Presentation } from "lucide-react";
+import { generateSlideStream, retrySlideFailedPages, type SlideGenerateParams, type OutlinePageItem } from "@/lib/slideGenerate";
+import { SlideView } from "./SlideView";
+
+interface SlideGeneratePanelProps {
+  docId: number;
+  title?: string;
+  params?: Partial<SlideGenerateParams>;
+  onClose: () => void;
+  onComplete: (slideId: number) => void;
+}
+
+type PageState = Record<number, "RUNNING" | "OK" | "FAILED">;
+
+/**
+ * 演示文稿生成面板 — SSE 进度(大纲 → 逐页点亮) + 失败页重试 + 完成打开播放器。
+ * 前端 30s 冷却由调用方按钮控制; 本组件负责取消(AbortController)。
+ */
+export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }: SlideGeneratePanelProps) {
+  const [outline, setOutline] = useState<OutlinePageItem[]>([]);
+  const [pageState, setPageState] = useState<PageState>({});
+  const [phase, setPhase] = useState<"generating" | "done" | "error">("generating");
+  const [slideId, setSlideId] = useState<number | null>(null);
+  const [failedPages, setFailedPages] = useState<number[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const genParamsRef = useRef<Partial<SlideGenerateParams>>({ ...params });
+
+  useEffect(() => {
+    const onOutline = (pages: OutlinePageItem[]) => {
+      setOutline(pages);
+      setPageState((prev) => {
+        const next: PageState = {};
+        for (const p of pages) next[p.no] = "RUNNING";
+        return next;
+      });
+    };
+    const onPage = (evt: { no: number; status: "OK" | "FAILED" }) => {
+      setPageState((prev) => ({ ...prev, [evt.no]: evt.status }));
+    };
+    const onDone = (result: { slideId: number; failedPages: number[] }) => {
+      setSlideId(result.slideId);
+      setFailedPages(result.failedPages ?? []);
+      setPhase("done");
+    };
+    const onError = (msg: string) => {
+      setErrorMsg(msg);
+      setPhase("error");
+    };
+    const abort = generateSlideStream(
+      { docId, title, ...genParamsRef.current },
+      { onOutline, onPage, onDone, onError },
+    );
+    abortRef.current = abort;
+    return () => abort.abort();
+  }, [docId, title]);
+
+  const cancel = useCallback(() => {
+    abortRef.current?.abort();
+    onClose();
+  }, [onClose]);
+
+  const retry = useCallback(async () => {
+    if (!slideId) return;
+    setRetrying(true);
+    try {
+      const result = await retrySlideFailedPages(slideId, genParamsRef.current);
+      setFailedPages(result.failedPages ?? []);
+      if ((result.failedPages ?? []).length === 0) {
+        setPhase("done");
+      }
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "重试失败");
+    } finally {
+      setRetrying(false);
+    }
+  }, [slideId]);
+
+  const okCount = Object.values(pageState).filter((s) => s === "OK").length;
+  const failCount = Object.values(pageState).filter((s) => s === "FAILED").length;
+  const total = outline.length;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
+      <div className="w-full max-w-lg rounded-2xl border border-border/40 bg-background p-5 shadow-xl">
+        {/* 标题栏 */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-primary" />
+            <h3 className="text-sm font-semibold">生成讲解演示文稿</h3>
+          </div>
+          <Button variant="ghost" size="sm" onClick={cancel} aria-label="关闭">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+        {title && <p className="mt-0.5 truncate text-xs text-muted-foreground">{title}</p>}
+
+        {/* 状态区 */}
+        <div className="mt-4">
+          {phase === "generating" && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>{total > 0 ? `正在生成第 ${okCount + failCount + 1} / ${total} 页…` : "正在规划文稿结构…"}</span>
+            </div>
+          )}
+          {phase === "done" && (
+            <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>
+                生成完成：{total} 页{okCount > 0 ? `（成功 ${okCount}）` : ""}
+                {failCount > 0 ? `（失败 ${failCount}）` : ""}
+              </span>
+            </div>
+          )}
+          {phase === "error" && (
+            <div className="flex items-center gap-2 text-xs text-destructive">
+              <XCircle className="h-3.5 w-3.5" />
+              <span>{errorMsg ?? "生成失败"}</span>
+            </div>
+          )}
+
+          {/* 页列表 */}
+          {outline.length > 0 && (
+            <div className="mt-3 grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-1">
+              {outline.map((p) => {
+                const st = pageState[p.no];
+                return (
+                  <div key={p.no} className="flex items-center gap-2 rounded-lg border border-border/40 px-2.5 py-1.5 text-xs">
+                    <span className="w-5 shrink-0 text-center tabular-nums text-muted-foreground">{p.no}</span>
+                    <span className="min-w-0 flex-1 truncate">{p.title}</span>
+                    {st === "RUNNING" && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-primary" />}
+                    {st === "OK" && <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-500" />}
+                    {st === "FAILED" && <XCircle className="h-3 w-3 shrink-0 text-destructive" />}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* 操作区 */}
+        <div className="mt-4 flex items-center justify-end gap-2">
+          {phase === "done" && slideId && (
+            <>
+              {failedPages.length > 0 && (
+                <Button variant="outline" size="sm" onClick={retry} disabled={retrying}>
+                  <RotateCcw className={`mr-1 h-3.5 w-3.5 ${retrying ? "animate-spin" : ""}`} />
+                  重试失败页
+                </Button>
+              )}
+              <Button size="sm" onClick={() => onComplete(slideId)}>
+                <Play className="mr-1 h-3.5 w-3.5" /> 打开播放器
+              </Button>
+            </>
+          )}
+          {phase === "error" && (
+            <Button variant="outline" size="sm" onClick={cancel}>
+              关闭
+            </Button>
+          )}
+          {phase === "generating" && (
+            <Button variant="outline" size="sm" onClick={cancel}>
+              取消
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 演示文稿播放器模态容器 */
+export function SlideViewModal({ slideId, title, onClose }: { slideId: number; title?: string; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 md:p-6" role="dialog" aria-modal="true">
+      <div className="relative flex h-full max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border/40 bg-background shadow-xl">
+        <button
+          className="absolute right-2 top-2 z-10 rounded-full bg-background/80 p-1.5 text-muted-foreground hover:text-foreground"
+          onClick={onClose}
+          aria-label="关闭播放器"
+        >
+          <X className="h-4 w-4" />
+        </button>
+        <SlideViewInner slideId={slideId} title={title} />
+      </div>
+    </div>
+  );
+}
+
+function SlideViewInner(props: { slideId: number; title?: string }) {
+  return (
+    <div className="h-full min-h-[60vh]">
+      <SlideView {...props} />
+    </div>
+  );
+}

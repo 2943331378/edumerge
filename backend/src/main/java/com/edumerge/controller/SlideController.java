@@ -1,21 +1,33 @@
 package com.edumerge.controller;
 
+import com.edumerge.ai.AiSlideGenerator;
 import com.edumerge.common.result.Result;
 import com.edumerge.entity.Slide;
 import com.edumerge.entity.SlidePage;
+import com.edumerge.security.SecurityUtils;
 import com.edumerge.service.DocumentService;
 import com.edumerge.service.SlideService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 演示文稿接口 — Phase A: 数据层 CRUD 骨架
- *
- * 生成 /slides/generate、流式 /slides/stream、重试 /slides/{id}/retry 在后续阶段接入。
+ * 演示文稿接口 — Phase A: CRUD 骨架; Phase D: SSE 流式生成 + 失败页重试
  */
 @Slf4j
 @RestController
@@ -24,11 +36,15 @@ public class SlideController {
 
     private final SlideService slideService;
     private final DocumentService documentService;
+    private final ExecutorService asyncExecutor;
 
     @Autowired
-    public SlideController(SlideService slideService, DocumentService documentService) {
+    public SlideController(SlideService slideService,
+                           DocumentService documentService,
+                           @Qualifier("asyncExecutor") ExecutorService asyncExecutor) {
         this.slideService = slideService;
         this.documentService = documentService;
+        this.asyncExecutor = asyncExecutor;
     }
 
     /** 文档下文稿列表(元数据) */
@@ -65,5 +81,137 @@ public class SlideController {
     public Result<Void> deleteSlide(@PathVariable Long slideId) {
         slideService.deleteSlide(slideId);
         return Result.success(null);
+    }
+
+    /**
+     * 流式生成演示文稿 — SSE 推送: outline → page 逐页 → done
+     */
+    @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream(@RequestParam Long docId,
+                             @RequestParam(required = false) Long sectionId,
+                             @RequestParam(required = false) String title,
+                             @RequestParam(required = false) String sectionContext,
+                             @RequestParam(required = false) Integer startChunk,
+                             @RequestParam(required = false) Integer endChunk,
+                             @RequestParam(required = false) String studyMode,
+                             @RequestParam(required = false) String examTrack,
+                             HttpServletResponse response) {
+        documentService.verifyOwnership(docId);
+        final Long userId = SecurityUtils.getCurrentUserId();
+
+        SseEmitter emitter = new SseEmitter(300_000L);
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+        AtomicBoolean completed = new AtomicBoolean(false);
+        emitter.onTimeout(() -> cancelled.set(true));
+        emitter.onError(t -> cancelled.set(true));
+        emitter.onCompletion(() -> cancelled.set(true));
+
+        SecurityContext securityContext = SecurityContextHolder.getContext();
+
+        CompletableFuture.runAsync(() -> {
+            SecurityContextHolder.setContext(securityContext);
+            try {
+                Slide slide = slideService.generateStreaming(
+                        docId, userId, sectionId, title, sectionContext, startChunk, endChunk,
+                        studyMode, examTrack,
+                        // outline 事件
+                        outline -> {
+                            if (cancelled.get()) return;
+                            List<Map<String, Object>> pages = new ArrayList<>();
+                            for (AiSlideGenerator.OutlineItem item : outline) {
+                                pages.add(Map.of("no", item.no(), "title", item.title()));
+                            }
+                            emit(emitter, cancelled, Map.of("type", "outline", "pages", pages));
+                        },
+                        // 单页事件
+                        evt -> {
+                            if (cancelled.get()) return;
+                            emit(emitter, cancelled, Map.of(
+                                    "type", "page",
+                                    "no", evt.pageIndex(),
+                                    "title", evt.title() != null ? evt.title() : "",
+                                    "status", evt.ok() ? "OK" : "FAILED",
+                                    "error", evt.error() != null ? evt.error() : ""));
+                        });
+
+                if (!cancelled.get()) {
+                    List<Integer> failedPages = new ArrayList<>();
+                    for (SlidePage p : slideService.listFailedPages(slide.getId())) {
+                        failedPages.add(p.getPageIndex());
+                    }
+                    emit(emitter, cancelled, Map.of(
+                            "type", "done",
+                            "slideId", slide.getId(),
+                            "status", slide.getStatus(),
+                            "totalPages", slide.getTotalPages(),
+                            "failedPages", failedPages));
+                }
+                sendDoneAndComplete(emitter, response, completed);
+            } catch (Exception e) {
+                log.error("流式演示文稿生成异常: {}", e.getMessage(), e);
+                if (!cancelled.get()) emit(emitter, cancelled, Map.of("type", "error", "message", "生成失败: " + e.getMessage()));
+                sendDoneAndComplete(emitter, response, completed);
+            }
+        }, asyncExecutor).whenComplete((v, ex) -> {
+            if (ex != null) log.error("演示文稿异步任务异常", ex);
+            sendDoneAndComplete(emitter, response, completed);
+        });
+
+        return emitter;
+    }
+
+    /** 重试失败页(可指定页, 空=全部失败页) */
+    @PostMapping("/{slideId}/retry")
+    public Result<Map<String, Object>> retry(@PathVariable Long slideId,
+                                             @RequestBody(required = false) Map<String, Object> body) {
+        List<Integer> pageIndexes = null;
+        String sectionContext = null;
+        Integer startChunk = null;
+        Integer endChunk = null;
+        String studyMode = null;
+        String examTrack = null;
+        if (body != null) {
+            @SuppressWarnings("unchecked")
+            List<Object> idxList = (List<Object>) body.get("pageIndexes");
+            if (idxList != null && !idxList.isEmpty()) {
+                pageIndexes = new ArrayList<>();
+                for (Object o : idxList) {
+                    if (o instanceof Number n) pageIndexes.add(n.intValue());
+                }
+            }
+            Object sc = body.get("sectionContext");
+            if (sc instanceof String s) sectionContext = s;
+            Object sc2 = body.get("startChunk");
+            if (sc2 instanceof Number n) startChunk = n.intValue();
+            Object ec = body.get("endChunk");
+            if (ec instanceof Number n) endChunk = n.intValue();
+            Object sm = body.get("studyMode");
+            if (sm instanceof String s) studyMode = s;
+            Object et = body.get("examTrack");
+            if (et instanceof String s) examTrack = s;
+        }
+        return Result.success(slideService.retryFailedPages(
+                slideId, SecurityUtils.getCurrentUserId(), sectionContext, startChunk, endChunk,
+                studyMode, examTrack, pageIndexes));
+    }
+
+    private void emit(SseEmitter emitter, AtomicBoolean cancelled, Object data) {
+        try {
+            emitter.send(SseEmitter.event().data(data));
+        } catch (IOException e) {
+            cancelled.set(true);
+        }
+    }
+
+    private void sendDoneAndComplete(SseEmitter emitter, HttpServletResponse response, AtomicBoolean doneGuard) {
+        if (!doneGuard.compareAndSet(false, true)) return;
+        try {
+            emitter.send(SseEmitter.event().data("[DONE]"));
+            if (response != null) response.flushBuffer();
+        } catch (Exception ignored) {}
+        try { Thread.sleep(200); } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        try { emitter.complete(); } catch (Exception ignored) {}
     }
 }
