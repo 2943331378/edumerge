@@ -83,7 +83,8 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
         next.set(pageIndex, rendered);
         return next;
       });
-      setStepSignal((s) => s + 1); // 新页重置动画
+      // 注意: 翻页后 iframe 重新加载(slide-player 自动重置动画), 这里不递增 stepSignal,
+      // 否则 SlidePageFrame 会把信号误当"步进"转发, 导致新页第一项动画被自动揭示
     } catch (e) {
       setPageError(e instanceof Error ? e.message : "页面加载失败");
     } finally {
