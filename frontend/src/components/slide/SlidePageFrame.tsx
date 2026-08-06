@@ -43,16 +43,58 @@ const DARK_BODY_STYLE = LIGHT_BODY_STYLE.replace(
   .replace("background: #ffe08a;", "background: #92600a; color: #fde68a;")
   .replace("color: #b3401f;", "color: #f09068;");
 
+/**
+ * 动画执行器(内联) — 原 public/slide-player.js。
+ * 内联原因: 生产环境 Next standalone 的 public 静态服务对 .js/.png 等扩展名失效
+ * (返回 SPA fallback HTML, 2026-08-06 线上验证 logo.png 亦受影响), 内联进 srcdoc 不依赖静态服务。
+ * 安全: 本脚本是播放器框架提供的唯一 JS; LLM 生成的 HTML 经双层 sanitize 剥除所有 script 标签。
+ */
+const SLIDE_PLAYER_JS = `(function () {
+  "use strict";
+  var revealItems = Array.prototype.slice.call(document.querySelectorAll(".anim"));
+  var stepIndex = 0;
+  revealItems.forEach(function (el) { el.classList.add("slide-hidden"); });
+  document.querySelectorAll("[data-anim]").forEach(function (sec) {
+    var anim = sec.getAttribute("data-anim");
+    if (anim === "fade-in") sec.classList.add("anim-enter-fade");
+    else if (anim === "slide-up") sec.classList.add("anim-enter-up");
+  });
+  function postState() {
+    try {
+      parent.postMessage({ type: "slide:state", revealCount: revealItems.length, stepIndex: stepIndex }, "*");
+    } catch (e) {}
+  }
+  function stepForward() {
+    if (stepIndex < revealItems.length) {
+      revealItems[stepIndex].classList.remove("slide-hidden");
+      stepIndex++;
+    }
+    postState();
+  }
+  function reset() {
+    stepIndex = 0;
+    revealItems.forEach(function (el) { el.classList.add("slide-hidden"); });
+    postState();
+  }
+  window.addEventListener("message", function (e) {
+    var d = e.data;
+    if (!d || typeof d !== "object") return;
+    if (d.type === "slide:step") stepForward();
+    else if (d.type === "slide:reset") reset();
+  });
+  postState();
+})();`;
+
 function buildSrcdoc(html: string, isDark: boolean): string {
-  // CSP 兜底: 禁网络/禁表单/禁弹窗; script 仅同源(slide-player.js); 无 allow-same-origin 时 opaque origin 双重隔离
+  // CSP 兜底: 禁网络/禁表单/禁弹窗; 内联脚本为播放器框架自身(sanitize 已剥除 LLM 输出中的 script)
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; form-action 'none'">
 <style>${isDark ? DARK_BODY_STYLE : LIGHT_BODY_STYLE}</style>
-<script src="/slide-player.js"></script>
+<script>${SLIDE_PLAYER_JS}</script>
 </head>
 <body>
 ${html}
