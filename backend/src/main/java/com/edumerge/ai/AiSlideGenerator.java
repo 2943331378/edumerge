@@ -26,12 +26,12 @@ import java.util.Map;
 @Service
 public class AiSlideGenerator extends AiGeneratorBase {
 
-    /** 生成模型(deepseek-chat, temp 0.3) */
+    /** 页生成主模型(deepseek-v4-flash, temp 0.3 — P2 提速, 单页耗时约减半) */
     @Autowired
-    @Qualifier("contentChatModel")
+    @Qualifier("slideChatModel")
     private ChatModel contentModel;
 
-    /** 大纲/降级模型(deepseek-v4-flash, temp 0.2) */
+    /** 降级模型(deepseek-v4-flash, temp 0.2) */
     @Autowired
     @Qualifier("outlineChatModel")
     private ChatModel outlineModel;

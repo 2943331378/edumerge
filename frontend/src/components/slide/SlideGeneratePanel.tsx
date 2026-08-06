@@ -28,11 +28,13 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
   const [failedPages, setFailedPages] = useState<number[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [previewSlideId, setPreviewSlideId] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const genParamsRef = useRef<Partial<SlideGenerateParams>>({ ...params });
 
   useEffect(() => {
-    const onOutline = (pages: OutlinePageItem[]) => {
+    const onOutline = (slideId: number, pages: OutlinePageItem[]) => {
+      if (slideId > 0) setSlideId(slideId);
       setOutline(pages);
       setPageState((prev) => {
         const next: PageState = {};
@@ -164,12 +166,28 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
             </Button>
           )}
           {phase === "generating" && (
-            <Button variant="outline" size="sm" onClick={cancel}>
-              取消
-            </Button>
+            <>
+              <Button variant="outline" size="sm" onClick={cancel}>
+                取消
+              </Button>
+              {/* P2: 首屏预览 — 已有成功页即可预览, 不用等全部生成完 */}
+              {okCount > 0 && slideId && (
+                <Button variant="secondary" size="sm" onClick={() => setPreviewSlideId(slideId)}>
+                  <Play className="mr-1 h-3.5 w-3.5" /> 预览已生成页({okCount})
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>
+      {/* 预览播放器(生成中也可打开, 浏览已生成页) */}
+      {previewSlideId && (
+        <SlideViewModal
+          slideId={previewSlideId}
+          title="预览演示文稿"
+          onClose={() => setPreviewSlideId(null)}
+        />
+      )}
     </div>
   );
 }

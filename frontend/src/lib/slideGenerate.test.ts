@@ -30,7 +30,7 @@ describe("generateSlideStream", () => {
   it("fires outline/page/done callbacks in order", async () => {
     mockFetchWithEvents(
       [
-        { type: "outline", pages: [{ no: 1, title: "概念引入" }, { no: 2, title: "核心定义" }] },
+        { type: "outline", slideId: 7, pages: [{ no: 1, title: "概念引入" }, { no: 2, title: "核心定义" }] },
         { type: "page", no: 1, title: "概念引入", status: "OK" },
         { type: "page", no: 2, title: "核心定义", status: "FAILED", error: "模型输出不合规" },
       ],
@@ -43,7 +43,7 @@ describe("generateSlideStream", () => {
     const controller = generateSlideStream(
       { docId: 1 },
       {
-        onOutline: (p) => outlineSeen.push(p),
+        onOutline: (slideId, p) => outlineSeen.push({ slideId, p }),
         onPage: (p) => pagesSeen.push(p),
         onDone: (d) => doneSeen.push(d),
       },
@@ -53,7 +53,8 @@ describe("generateSlideStream", () => {
     controller.abort();
 
     expect(outlineSeen).toHaveLength(1);
-    expect((outlineSeen[0] as { length: number }).length).toBe(2);
+    expect(outlineSeen[0]).toMatchObject({ slideId: 7 });
+    expect((outlineSeen[0] as { p: { length: number } }).p.length).toBe(2);
     expect(pagesSeen).toHaveLength(2);
     expect(pagesSeen[0]).toMatchObject({ no: 1, status: "OK" });
     expect(pagesSeen[1]).toMatchObject({ no: 2, status: "FAILED" });

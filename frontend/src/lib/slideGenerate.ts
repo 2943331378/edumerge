@@ -36,7 +36,7 @@ export interface SlideDoneData {
 }
 
 export interface SlideGenerateCallbacks {
-  onOutline?: (pages: OutlinePageItem[]) => void;
+  onOutline?: (slideId: number, pages: OutlinePageItem[]) => void;
   onPage?: (evt: SlidePageEventData) => void;
   onDone?: (result: SlideDoneData) => void;
   onError?: (message: string) => void;
@@ -74,7 +74,10 @@ export function generateSlideStream(
       for await (const { data } of parseSSEStream(reader, controller.signal)) {
         const type = data.type as string;
         if (type === "outline") {
-          callbacks.onOutline?.((data.pages as OutlinePageItem[]) ?? []);
+          callbacks.onOutline?.(
+            typeof data.slideId === "number" ? data.slideId : 0,
+            (data.pages as OutlinePageItem[]) ?? [],
+          );
         } else if (type === "page") {
           callbacks.onPage?.(data as unknown as SlidePageEventData);
         } else if (type === "done") {

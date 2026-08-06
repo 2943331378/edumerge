@@ -116,7 +116,7 @@ public class SlideController {
         }
         final Long userId = SecurityUtils.getCurrentUserId();
 
-        SseEmitter emitter = new SseEmitter(300_000L);
+        SseEmitter emitter = new SseEmitter(600_000L);
         AtomicBoolean cancelled = new AtomicBoolean(false);
         AtomicBoolean completed = new AtomicBoolean(false);
         emitter.onTimeout(() -> cancelled.set(true));
@@ -131,14 +131,17 @@ public class SlideController {
                 Slide slide = slideService.generateStreaming(
                         docId, userId, sectionId, title, sectionContext, startChunk, endChunk,
                         studyMode, examTrack,
-                        // outline 事件
-                        outline -> {
+                        // outline 事件(含 slideId, 供生成中预览)
+                        outlineEvt -> {
                             if (cancelled.get()) return;
                             List<Map<String, Object>> pages = new ArrayList<>();
-                            for (AiSlideGenerator.OutlineItem item : outline) {
+                            for (AiSlideGenerator.OutlineItem item : outlineEvt.pages()) {
                                 pages.add(Map.of("no", item.no(), "title", item.title()));
                             }
-                            emit(emitter, cancelled, Map.of("type", "outline", "pages", pages));
+                            emit(emitter, cancelled, Map.of(
+                                    "type", "outline",
+                                    "slideId", outlineEvt.slideId(),
+                                    "pages", pages));
                         },
                         // 单页事件
                         evt -> {

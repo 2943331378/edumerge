@@ -59,6 +59,9 @@ public class SlideService {
     /** 单页生成事件(供 SSE 推送) */
     public record SlidePageEvent(int pageIndex, String title, boolean ok, String error) {}
 
+    /** 大纲事件(含 slideId, 供生成中预览) */
+    public record SlideOutlineEvent(long slideId, List<AiSlideGenerator.OutlineItem> pages) {}
+
     // ═══════ 文稿 CRUD ═══════
 
     /** 创建文稿记录(初始 GENERATING 状态), 返回带 id 的实体 */
@@ -185,7 +188,7 @@ public class SlideService {
     public Slide generateStreaming(Long docId, Long userId, Long sectionId, String title,
                                    String sectionContext, Integer startChunk, Integer endChunk,
                                    String studyMode, String examTrack,
-                                   Consumer<List<AiSlideGenerator.OutlineItem>> onOutline,
+                                   Consumer<SlideOutlineEvent> onOutline,
                                    Consumer<SlidePageEvent> onPage) {
         Document doc = documentService.getById(docId);
         if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {
@@ -202,7 +205,10 @@ public class SlideService {
         String context = slideGenerator.buildContextOnce(docId, docUuid, sectionContext, startChunk, endChunk);
 
         List<AiSlideGenerator.OutlineItem> outline = slideGenerator.generateOutlineWithContext(context, studyMode, examTrack);
-        if (onOutline != null) onOutline.accept(outline);
+        if (onOutline != null) onOutline.accept(new SlideOutlineEvent(slide.getId(), outline));
+
+        // 大纲确定后立即更新 totalPages, 使生成中前端可预览已生成页(progress 正确)
+        updateTotalPages(slide.getId(), outline.size(), 0);
 
         // 批量生成: 每批 2 页并行(复用 AiGeneratorBase 2 线程池), 总时长约减半
         List<AiSlideGenerator.PageResult> pages = slideGenerator.generatePages(

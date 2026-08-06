@@ -40,6 +40,7 @@ import {
   CheckCircle2, Folder, PanelLeftClose, Sparkles, Presentation,
 } from "lucide-react";
 import { SlideGeneratePanel, SlideViewModal } from "@/components/slide/SlideGeneratePanel";
+import { SlideListModal } from "@/components/slide/SlideListModal";
 
 const STEPS: StepDef[] = [
   { id: 1, label: "文档大纲", icon: Upload },
@@ -240,6 +241,7 @@ export default function HomePage() {
   const [showKnowledgeGraph, setShowKnowledgeGraph] = useState(false);
   const [slidePanelOpen, setSlidePanelOpen] = useState(false);
   const [slideViewId, setSlideViewId] = useState<number | null>(null);
+  const [slideListOpen, setSlideListOpen] = useState(false);
   const [slideFeatureOn, setSlideFeatureOn] = useState(false);
   const [docSearch, setDocSearch] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -751,17 +753,30 @@ export default function HomePage() {
             <div className="flex h-full flex-col">
               <div className="flex items-center justify-between px-1 pb-2 pt-0.5">
                 <span className="text-xs text-muted-foreground">大纲就绪</span>
-                {slideFeatureOn && (
-                  <button
-                    type="button"
-                    onClick={() => setSlidePanelOpen(true)}
-                    className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-xs font-medium text-foreground/75 hover:bg-foreground/5 transition-colors shrink-0"
-                    title="把本讲义做成可播放、带动画的讲解演示文稿"
-                  >
-                    <Presentation className="h-3.5 w-3.5 opacity-70" />
-                    生成讲解文稿
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {slideFeatureOn && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setSlideListOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-xs font-medium text-foreground/60 hover:bg-foreground/5 transition-colors shrink-0"
+                        title="查看本讲义已生成的演示文稿"
+                      >
+                        <FileText className="h-3.5 w-3.5 opacity-60" />
+                        我的文稿
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSlidePanelOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors shrink-0"
+                        title="把本讲义做成可播放、带动画的讲解演示文稿"
+                      >
+                        <Presentation className="h-3.5 w-3.5 opacity-80" />
+                        生成讲解文稿
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="min-h-0 flex-1">
                 <DocumentOutlineView
@@ -1226,6 +1241,16 @@ export default function HomePage() {
               slideId={slideViewId}
               title="讲解演示文稿"
               onClose={() => setSlideViewId(null)}
+            />
+          )}
+          {slideListOpen && activeSession && (
+            <SlideListModal
+              docId={activeSession.docId}
+              onClose={() => setSlideListOpen(false)}
+              onOpen={(slideId) => {
+                setSlideListOpen(false);
+                setSlideViewId(slideId);
+              }}
             />
           )}
           </ErrorBoundary>

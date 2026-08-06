@@ -150,6 +150,22 @@ public class MilvusVectorStoreConfig {
     }
 
     /**
+     * 演示文稿页生成专用快速模型 (deepseek-v4-flash, temp 0.3)
+     * P2 提速: 页生成从 deepseek-chat 换 flash, 单页耗时约减半; 质量经线上对比后再定最终取舍
+     */
+    @Bean("slideChatModel")
+    public ChatModel slideChatModel() {
+        log.info("初始化演示文稿页生成模型: deepseek-v4-flash (baseUrl={})", baseUrl);
+        return OpenAiChatModel.builder()
+                .baseUrl(baseUrl)
+                .apiKey(apiKey)
+                .modelName("deepseek-v4-flash")
+                .temperature(0.3)
+                .timeout(Duration.ofSeconds(120))
+                .build();
+    }
+
+    /**
      * 内容生成模型 (DeepSeek, 用于笔记/测验/思维导图)
      */
     @Bean("contentChatModel")
