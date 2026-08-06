@@ -11,20 +11,32 @@ interface SlidePageFrameProps {
 }
 
 const LIGHT_BODY_STYLE = `
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-         margin: 0; padding: 32px 44px; line-height: 1.75; color: #1f2328; }
+         margin: 0; padding: 28px 40px; line-height: 1.7; color: #1f2328;
+         overflow-y: auto; -webkit-font-smoothing: antialiased; }
   h1,h2,h3,h4 { line-height: 1.35; }
-  h2 { margin-top: 0; font-size: 1.6em; }
+  h2 { margin-top: 0; font-size: 1.55em; }
+  p, ul, ol, table, pre, .mermaid-rendered { margin: 10px 0; }
   a { color: #b3401f; }
   table { border-collapse: collapse; width: 100%; }
   td,th { border: 1px solid #d0d7de; padding: 6px 10px; font-size: 14px; }
   pre { background: #f6f8fa; padding: 10px 14px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
   code { background: #f6f8fa; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
   mark.hl { background: #ffe08a; padding: 0 3px; border-radius: 3px; }
+  /* 旁白(讲解稿)不参与页面展示 */
+  .narration { display: none !important; }
+  /* 动画: 逐步揭示 */
   .slide-hidden { opacity: 0 !important; }
-  .anim { transition: opacity .4s ease; }
+  .anim { transition: opacity .45s ease; }
+  /* 动画: 页面级进入(播放器自动附加, 不依赖 LLM) */
+  body.page-enter { animation: pageFade .5s ease; }
+  body.page-enter h2 { animation: titleUp .55s ease; }
   .anim-enter-fade { animation: slideFade .55s ease; }
   .anim-enter-up { animation: slideUp .55s ease; }
+  @keyframes pageFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes titleUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
   @keyframes slideFade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
   .mermaid-rendered { display: flex; justify-content: center; overflow-x: auto; margin: 12px 0; }
@@ -51,14 +63,22 @@ const DARK_BODY_STYLE = LIGHT_BODY_STYLE.replace(
  */
 const SLIDE_PLAYER_JS = `(function () {
   "use strict";
-  var revealItems = Array.prototype.slice.call(document.querySelectorAll(".anim"));
-  var stepIndex = 0;
-  revealItems.forEach(function (el) { el.classList.add("slide-hidden"); });
+  // 页面级进入动画(确定性, 不依赖 LLM 是否给 data-anim)
+  document.body.classList.add("page-enter");
   document.querySelectorAll("[data-anim]").forEach(function (sec) {
     var anim = sec.getAttribute("data-anim");
     if (anim === "fade-in") sec.classList.add("anim-enter-fade");
     else if (anim === "slide-up") sec.classList.add("anim-enter-up");
   });
+  // 逐步揭示元素: LLM 给了 .anim 则用, 否则对主要内容块(p/li/表格行/图)做兜底分批
+  var revealItems = Array.prototype.slice.call(document.querySelectorAll(".anim"));
+  if (revealItems.length === 0) {
+    revealItems = Array.prototype.slice.call(document.querySelectorAll("p, ul > li, table tbody > tr, .mermaid-rendered"))
+      .filter(function (el) { return !el.closest(".narration"); });
+    if (revealItems.length > 6) revealItems = revealItems.slice(0, 6);
+  }
+  var stepIndex = 0;
+  revealItems.forEach(function (el) { el.classList.add("slide-hidden"); });
   function postState() {
     try {
       parent.postMessage({ type: "slide:state", revealCount: revealItems.length, stepIndex: stepIndex }, "*");

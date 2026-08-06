@@ -230,6 +230,18 @@ public class AiSlideGenerator extends AiGeneratorBase {
                     5. 内容 400~700 字；讲清机制/流程/因果，优先分步与图示，不要堆砌文字。
                     6. 第一行必须是 <h2>本页标题</h2>。
 
+                    【动画要求(必须遵守)】
+                    - 本页必须包含 2~4 个需要逐步揭示的元素(class="anim")：如分步流程的每一步、表格的每一行、对比要点、推导步骤——播放器按空格逐个揭示；
+                    - 本页必须包含 1 个页面级进入动画：<section data-anim="fade-in"> 或 <section data-anim="slide-up"> 包裹主要内容；
+                    - 关键结论/公式用 <mark class="hl"> 强调。
+
+                    【旁白要求(必须遵守)】
+                    - 在本页 HTML 末尾添加 <div class="narration" hidden>旁白文本</div>：
+                      一段 100~200 字的口语化讲解，用"首先/接着/最后"引导，讲"怎么理解"而非复述文字
+                      （例如："首先我们看TCP三次握手的第一步，客户端发送SYN报文…"）。
+
+                    【可视化要求(至少满足一项)】
+                    - 每页至少一个可视化：内联 <svg>(流程/图形/数学)、<table>(对比/数据)、或 <pre class="mermaid">(图/时序)。
                     {MODE_HINT}
                     【输出格式】仅输出一个 ```html 代码块，代码块内是该页完整 HTML。不要输出代码块以外的任何文字。
                     """.replace("{MODE_HINT}", modeHint);

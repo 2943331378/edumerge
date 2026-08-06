@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { X, FileText, Loader2, Play, AlertTriangle } from "lucide-react";
+import { X, FileText, Loader2, Play, AlertTriangle, Pencil, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { request } from "@/lib/api";
 
 interface SlideListItem {
@@ -33,6 +34,31 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
   }, [docId]);
 
   useEffect(load, [load]);
+
+  const renameItem = useCallback((item: SlideListItem) => {
+    const title = window.prompt("文稿标题：", item.title);
+    if (!title || title.trim() === item.title) return;
+    request<void>(`/slides/${item.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: title.trim() }),
+    })
+      .then(() => {
+        setItems((list) => list?.map((x) => (x.id === item.id ? { ...x, title: title.trim() } : x)) ?? null);
+        toast.success("已重命名");
+      })
+      .catch((e) => toast.error(e instanceof Error ? e.message : "重命名失败"));
+  }, []);
+
+  const deleteItem = useCallback((item: SlideListItem) => {
+    if (!window.confirm(`删除演示文稿「${item.title}」？此操作不可恢复。`)) return;
+    request<void>(`/slides/${item.id}`, { method: "DELETE" })
+      .then(() => {
+        setItems((list) => list?.filter((x) => x.id !== item.id) ?? null);
+        toast.success("已删除");
+      })
+      .catch((e) => toast.error(e instanceof Error ? e.message : "删除失败"));
+  }, []);
 
   const statusLabel = (s: string) =>
     s === "COMPLETE" ? "已完成" : s === "PARTIAL" ? "部分失败" : s === "FAILED" ? "失败" : "生成中";
@@ -82,9 +108,17 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
                   {item.status === "PARTIAL" && <AlertTriangle className="h-3 w-3 text-amber-500" />}
                 </p>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => onOpen(item.id)} aria-label="打开">
-                <Play className="h-4 w-4" />
-              </Button>
+              <div className="flex items-center gap-0.5">
+                <Button variant="ghost" size="sm" onClick={() => renameItem(item)} aria-label="重命名">
+                  <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => deleteItem(item)} aria-label="删除" className="text-destructive hover:text-destructive">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => onOpen(item.id)} aria-label="打开">
+                  <Play className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
           ))}
         </div>

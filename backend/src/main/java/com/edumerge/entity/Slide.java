@@ -36,6 +36,11 @@ public class Slide {
     private String studyMode;
     private String examTrack;
 
+    /** 生成参数(支持重新生成/重试, 无需前端回传) */
+    private String sectionContext;
+    private Integer startChunk;
+    private Integer endChunk;
+
     /** 消耗配额次数(页数) */
     private Integer quotaCost;
 

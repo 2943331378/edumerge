@@ -183,16 +183,23 @@ public class SlideController {
         return emitter;
     }
 
-    /** 重试失败页(可指定页, 空=全部失败页) */
+    /** 重命名文稿 */
+    @PatchMapping("/{slideId}")
+    public Result<Void> rename(@PathVariable Long slideId,
+                               @RequestBody Map<String, Object> body) {
+        String title = body.get("title") instanceof String s ? s : null;
+        slideService.renameSlide(slideId, title);
+        return Result.success(null);
+    }
+
+    /**
+     * 重新生成页: 传 pageIndexes = 重做指定任意页(播放器"重做本页"); 不传 = 仅重试失败页。
+     * 生成参数从 slides 表读取(生成时已存储), 前端无需回传。
+     */
     @PostMapping("/{slideId}/retry")
     public Result<Map<String, Object>> retry(@PathVariable Long slideId,
                                              @RequestBody(required = false) Map<String, Object> body) {
         List<Integer> pageIndexes = null;
-        String sectionContext = null;
-        Integer startChunk = null;
-        Integer endChunk = null;
-        String studyMode = null;
-        String examTrack = null;
         if (body != null) {
             @SuppressWarnings("unchecked")
             List<Object> idxList = (List<Object>) body.get("pageIndexes");
@@ -202,20 +209,9 @@ public class SlideController {
                     if (o instanceof Number n) pageIndexes.add(n.intValue());
                 }
             }
-            Object sc = body.get("sectionContext");
-            if (sc instanceof String s) sectionContext = s;
-            Object sc2 = body.get("startChunk");
-            if (sc2 instanceof Number n) startChunk = n.intValue();
-            Object ec = body.get("endChunk");
-            if (ec instanceof Number n) endChunk = n.intValue();
-            Object sm = body.get("studyMode");
-            if (sm instanceof String s) studyMode = s;
-            Object et = body.get("examTrack");
-            if (et instanceof String s) examTrack = s;
         }
-        return Result.success(slideService.retryFailedPages(
-                slideId, SecurityUtils.getCurrentUserId(), sectionContext, startChunk, endChunk,
-                studyMode, examTrack, pageIndexes));
+        return Result.success(slideService.regeneratePages(
+                slideId, SecurityUtils.getCurrentUserId(), pageIndexes));
     }
 
     private void emit(SseEmitter emitter, AtomicBoolean cancelled, Object data) {

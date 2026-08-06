@@ -57,3 +57,15 @@ export function extractSlideText(html: string, maxLen = 600): string {
   if (text.length > maxLen) text = text.slice(0, maxLen) + "…";
   return text;
 }
+
+/**
+ * 提取旁白讲解稿(div.narration 内文本)。
+ * 生成器(Prompt)会为每页写口语化讲解; 播放器朗读优先用它, 而非干读正文。
+ */
+export function extractNarration(html: string): string {
+  if (typeof document === "undefined") return "";
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const node = doc.querySelector(".narration");
+  if (!node) return "";
+  return (node.textContent ?? "").replace(/\s+/g, " ").trim();
+}

@@ -64,10 +64,11 @@ public class SlideService {
 
     // ═══════ 文稿 CRUD ═══════
 
-    /** 创建文稿记录(初始 GENERATING 状态), 返回带 id 的实体 */
+    /** 创建文稿记录(初始 GENERATING 状态), 返回带 id 的实体; 存储生成参数供重生成/重试 */
     @Transactional
     public Slide create(Long docId, Long userId, Long sectionId, String title, Long deckId,
-                        String studyMode, String examTrack) {
+                        String studyMode, String examTrack,
+                        String sectionContext, Integer startChunk, Integer endChunk) {
         Slide slide = Slide.builder()
                 .docId(docId)
                 .userId(userId)
@@ -78,11 +79,25 @@ public class SlideService {
                 .totalPages(0)
                 .studyMode(studyMode)
                 .examTrack(examTrack)
+                .sectionContext(sectionContext)
+                .startChunk(startChunk)
+                .endChunk(endChunk)
                 .quotaCost(0)
                 .build();
         slideMapper.insert(slide);
         log.info("演示文稿记录已创建: id={}, docId={}, title={}", slide.getId(), docId, title);
         return slide;
+    }
+
+    /** 重命名文稿 */
+    @Transactional
+    public void renameSlide(Long slideId, String title) {
+        verifyOwnership(slideId);
+        if (title == null || title.isBlank()) throw new IllegalArgumentException("标题不能为空");
+        Slide slide = new Slide();
+        slide.setId(slideId);
+        slide.setTitle(title.trim());
+        slideMapper.updateById(slide);
     }
 
     @Transactional(readOnly = true)
@@ -198,7 +213,7 @@ public class SlideService {
 
         Slide slide = create(docId, userId, sectionId,
                 title != null && !title.isBlank() ? title.trim() : "讲解演示文稿",
-                null, studyMode, examTrack);
+                null, studyMode, examTrack, sectionContext, startChunk, endChunk);
         log.info("开始流式生成演示文稿: slideId={}, docId={}", slide.getId(), docId);
 
         // 上下文只构建一次, 大纲与所有页共享(避免每页重复检索, 提速 10-25s)
@@ -242,10 +257,12 @@ public class SlideService {
      * 需要调用方回传原始生成参数(slides 表不存上下文)。
      * 不包长事务, 理由同上。
      */
-    public Map<String, Object> retryFailedPages(Long slideId, Long userId,
-                                                String sectionContext, Integer startChunk, Integer endChunk,
-                                                String studyMode, String examTrack,
-                                                List<Integer> pageIndexes) {
+    /**
+     * 重新生成页(重试失败页 / 重做任意页)。
+     * 生成参数优先从 slides 表读取(生成时已存储), 调用方回传参数仅作为覆盖项。
+     */
+    public Map<String, Object> regeneratePages(Long slideId, Long userId,
+                                               List<Integer> pageIndexes) {
         verifyOwnership(slideId);
         Slide slide = getSlideById(slideId);
         Document doc = documentService.getById(slide.getDocId());
@@ -253,21 +270,29 @@ public class SlideService {
             throw new IllegalArgumentException("文档不存在或未完成向量化");
         }
 
-        List<SlidePage> failed;
+        // 从存储的生成参数取(前端无需回传)
+        String sectionContext = slide.getSectionContext();
+        Integer startChunk = slide.getStartChunk();
+        Integer endChunk = slide.getEndChunk();
+        String studyMode = slide.getStudyMode();
+        String examTrack = slide.getExamTrack();
+
+        List<SlidePage> targets;
         if (pageIndexes != null && !pageIndexes.isEmpty()) {
-            failed = slidePageMapper.selectList(new LambdaQueryWrapper<SlidePage>()
+            // 重做指定页(无论当前状态)
+            targets = slidePageMapper.selectList(new LambdaQueryWrapper<SlidePage>()
                     .eq(SlidePage::getSlideId, slideId)
-                    .in(SlidePage::getPageIndex, pageIndexes)
-                    .eq(SlidePage::getStatus, PAGE_STATUS_FAILED));
+                    .in(SlidePage::getPageIndex, pageIndexes));
         } else {
-            failed = listFailedPages(slideId);
+            // 默认: 仅重试失败页
+            targets = listFailedPages(slideId);
         }
-        if (failed.isEmpty()) {
+        if (targets.isEmpty()) {
             return getDetail(slideId);
         }
 
         int okCount = 0;
-        for (SlidePage p : failed) {
+        for (SlidePage p : targets) {
             AiSlideGenerator.PageResult r = slideGenerator.generatePage(
                     slide.getDocId(), doc.getDocumentId(), sectionContext, startChunk, endChunk,
                     studyMode, examTrack, p.getPageIndex(),
@@ -281,7 +306,7 @@ public class SlideService {
                 okCount++;
             }
         }
-        log.info("演示文稿重试: slideId={}, 重试={}, 成功={}", slideId, failed.size(), okCount);
+        log.info("演示文稿重新生成: slideId={}, 目标页={}, 成功={}", slideId, targets.size(), okCount);
 
         List<SlidePage> remainFailed = listFailedPages(slideId);
         int remain = remainFailed.size();

@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   ChevronLeft, ChevronRight, Maximize2, Minimize2, Volume2, VolumeX, X, RotateCcw, Loader2,
+  Pencil, Trash2, RefreshCw,
 } from "lucide-react";
+import { toast } from "sonner";
 import { request } from "@/lib/api";
-import { sanitizeSlideHtml, extractSlideText } from "@/lib/sanitizeHtml";
+import { sanitizeSlideHtml, extractSlideText, extractNarration } from "@/lib/sanitizeHtml";
 import { renderSlideMermaid } from "@/lib/slideRender";
 import { SlidePageFrame } from "./SlidePageFrame";
 
@@ -154,7 +156,7 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
     setCurrentIndex((i) => Math.max(i - 1, 1));
   }, []);
 
-  // ── 旁白 (Web Speech API, 零服务器成本) ──
+  // ── 旁白 (Web Speech API, 零服务器成本; 优先朗读 LLM 生成的讲解稿 narration) ──
   const toggleSpeak = useCallback(() => {
     if (speaking) {
       window.speechSynthesis?.cancel();
@@ -163,12 +165,15 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
     }
     const html = htmlCache.get(currentIndex);
     if (!html || typeof window === "undefined" || !window.speechSynthesis) return;
-    const text = extractSlideText(html);
+    // 讲解稿优先, 无则回退正文
+    const narration = extractNarration(html);
+    const text = narration || extractSlideText(html);
     if (!text) return;
     const utter = new SpeechSynthesisUtterance(text);
     const zhVoice = window.speechSynthesis.getVoices().find((v) => v.lang.startsWith("zh"));
     if (zhVoice) utter.voice = zhVoice;
     utter.lang = "zh-CN";
+    utter.rate = 0.98; // 讲解略慢于默认
     utter.onend = () => setSpeaking(false);
     utter.onerror = () => setSpeaking(false);
     speechRef.current = utter;
@@ -176,6 +181,56 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
     window.speechSynthesis.speak(utter);
     setSpeaking(true);
   }, [speaking, htmlCache, currentIndex]);
+
+  // ── 重做本页(调用后端重生成单页, 参数从 slides 表读取) ──
+  const [regenerating, setRegenerating] = useState(false);
+  const redoPage = useCallback(async () => {
+    if (!detail || regenerating) return;
+    setRegenerating(true);
+    try {
+      await request(`/slides/${slideId}/retry`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pageIndexes: [currentIndex] }),
+      });
+      toast.success(`第 ${currentIndex} 页已重新生成`);
+      setStepSignal((s) => s + 1);
+      await loadPage(currentIndex, true);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "重新生成失败");
+    } finally {
+      setRegenerating(false);
+    }
+  }, [detail, regenerating, slideId, currentIndex, loadPage]);
+
+  // ── 重命名 ──
+  const renameSlide = useCallback(() => {
+    if (!detail) return;
+    const title = window.prompt("文稿标题：", detail.title);
+    if (!title || title.trim() === detail.title) return;
+    request<void>(`/slides/${slideId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: title.trim() }),
+    })
+      .then(() => {
+        setDetail((d) => (d ? { ...d, title: title.trim() } : d));
+        toast.success("已重命名");
+      })
+      .catch((e) => toast.error(e instanceof Error ? e.message : "重命名失败"));
+  }, [detail, slideId]);
+
+  // ── 删除 ──
+  const deleteSlide = useCallback(() => {
+    if (!detail) return;
+    if (!window.confirm(`删除演示文稿「${detail.title}」？此操作不可恢复。`)) return;
+    request<void>(`/slides/${slideId}`, { method: "DELETE" })
+      .then(() => {
+        toast.success("已删除");
+        onClose?.();
+      })
+      .catch((e) => toast.error(e instanceof Error ? e.message : "删除失败"));
+  }, [detail, slideId, onClose]);
 
   // ── 视图 ──
   const pageHtml = htmlCache.get(currentIndex);
@@ -203,12 +258,25 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
           </span>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={toggleSpeak} aria-label="朗读本页" title="朗读本页 (Ctrl+Space)">
+          <Button variant="ghost" size="sm" onClick={redoPage} disabled={regenerating || !detail} aria-label="重做本页" title="重新生成当前页">
+            <RefreshCw className={`h-4 w-4 ${regenerating ? "animate-spin" : ""}`} />
+          </Button>
+          <Button variant="ghost" size="sm" onClick={toggleSpeak} aria-label="讲解朗读" title="讲解朗读 (Ctrl+Space)">
             {speaking ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </Button>
           <Button variant="ghost" size="sm" onClick={toggleFullscreen} aria-label="全屏">
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
+          {detail && (
+            <>
+              <Button variant="ghost" size="sm" onClick={renameSlide} aria-label="重命名" title="重命名文稿">
+                <Pencil className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" size="sm" onClick={deleteSlide} aria-label="删除" title="删除文稿" className="text-destructive hover:text-destructive">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </>
+          )}
           {onClose && (
             <Button variant="ghost" size="sm" onClick={onClose} aria-label="关闭">
               <X className="h-4 w-4" />
@@ -217,30 +285,34 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
         </div>
       </div>
 
-      {/* 内容区 */}
-      <div className="relative min-h-[420px] flex-1 bg-white dark:bg-[#111113]">
-        {loading && !pageHtml ? (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      {/* 内容区: 固定 16:9 舞台, 内容超高时 iframe 内滚动(不再被遮挡) */}
+      <div className="relative mx-auto w-full max-w-5xl flex-1 overflow-hidden bg-white dark:bg-[#111113]">
+        <div className="absolute inset-0 flex flex-col">
+          <div className="relative aspect-video w-full min-h-0 flex-1">
+            {loading && !pageHtml ? (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : pageError && !pageHtml ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6">
+                <p className="text-sm text-destructive">{pageError}</p>
+                <Button variant="outline" size="sm" onClick={() => loadPage(currentIndex, true)}>
+                  <RotateCcw className="mr-1 h-3.5 w-3.5" /> 重试
+                </Button>
+              </div>
+            ) : pageHtml ? (
+              <SlidePageFrame
+                html={pageHtml}
+                stepSignal={stepSignal}
+                onStateChange={setAnimState}
+              />
+            ) : (
+              <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
+                该页内容不可用
+              </div>
+            )}
           </div>
-        ) : pageError && !pageHtml ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6">
-            <p className="text-sm text-destructive">{pageError}</p>
-            <Button variant="outline" size="sm" onClick={() => loadPage(currentIndex, true)}>
-              <RotateCcw className="mr-1 h-3.5 w-3.5" /> 重试
-            </Button>
-          </div>
-        ) : pageHtml ? (
-          <SlidePageFrame
-            html={pageHtml}
-            stepSignal={stepSignal}
-            onStateChange={setAnimState}
-          />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-            该页内容不可用
-          </div>
-        )}
+        </div>
       </div>
     </div>
   );
