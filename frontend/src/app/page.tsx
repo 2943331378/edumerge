@@ -10,7 +10,7 @@ import { TutorWorkspace } from "@/components/chat/TutorWorkspace";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { ExamModeToggle, getTrackLabel } from "@/components/ExamModeToggle";
 import { AppSidebar, type UploadedDoc, type FolderInfo } from "@/components/app-sidebar";
-import { listFolders, createFolder, deleteFolder, updateFolder, moveDocumentToFolder, updateStudyProfile, getStudyProfile } from "@/lib/api";
+import { listFolders, createFolder, deleteFolder, updateFolder, moveDocumentToFolder, updateStudyProfile, getStudyProfile, request } from "@/lib/api";
 import { LearningPath, type StepDef } from "@/components/learning-path";
 import { StudyNoteView } from "@/components/StudyNoteView";
 import { MindMapView } from "@/components/MindMapView";
@@ -582,11 +582,8 @@ export default function HomePage() {
   // 演示文稿功能开关(后端 app.slides.enabled)
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/slides/feature")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((body) => {
-        if (!cancelled && body?.code === 0) setSlideFeatureOn(!!body.data?.enabled);
-      })
+    request<{ enabled: boolean }>("/slides/feature")
+      .then((d) => { if (!cancelled) setSlideFeatureOn(!!d?.enabled); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
