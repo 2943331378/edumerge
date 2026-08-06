@@ -47,14 +47,21 @@ public class AiSlideGenerator extends AiGeneratorBase {
     // ═══════════ 大纲生成 ═══════════
 
     /**
-     * 预生成演示文稿页标题大纲(8-12 页)。
+     * 预生成演示文稿页标题大纲(8-12 页, 自动构建上下文)。
      * LLM 失败时降级为默认大纲标题(FALLBACK_OUTLINE), 保证生成流程可继续。
      */
     public List<OutlineItem> generateOutline(Long docId, String docUuid, String sectionContext,
                                              Integer startChunk, Integer endChunk,
                                              String studyMode, String examTrack) {
+        String context = buildContextInternal(docId, docUuid, sectionContext, startChunk, endChunk);
+        return generateOutlineWithContext(context, studyMode, examTrack);
+    }
+
+    /**
+     * 大纲生成(使用预构建上下文, 与页生成共享同一份检索结果)。
+     */
+    public List<OutlineItem> generateOutlineWithContext(String context, String studyMode, String examTrack) {
         try {
-            String context = buildContextInternal(docId, docUuid, sectionContext, startChunk, endChunk);
             String modeHint = buildModeHint(studyMode, examTrack);
 
             String system = """
@@ -91,7 +98,7 @@ public class AiSlideGenerator extends AiGeneratorBase {
                     items.add(new OutlineItem(i + 1, HtmlSlideParser.FALLBACK_OUTLINE[i]));
                 }
             }
-            log.info("演示文稿大纲生成完成: docId={}, 页数={}", docId, items.size());
+            log.info("演示文稿大纲生成完成: 页数={}", items.size());
             return items;
         } catch (Exception e) {
             log.warn("大纲生成失败, 降级默认标题: {}", e.getMessage());
@@ -106,7 +113,15 @@ public class AiSlideGenerator extends AiGeneratorBase {
     // ═══════════ 单页生成 ═══════════
 
     /**
-     * 生成单页 HTML 幻灯片。
+     * 构建一次文档上下文(所有页共享, 避免每页重复检索)。
+     */
+    public String buildContextOnce(Long docId, String docUuid, String sectionContext,
+                                   Integer startChunk, Integer endChunk) {
+        return buildContextInternal(docId, docUuid, sectionContext, startChunk, endChunk);
+    }
+
+    /**
+     * 生成单页 HTML 幻灯片(自动构建上下文, 兼容单页调用)。
      * 重试策略: 主模型(contentModel) → 解析/校验失败且输出无危险内容 → 降级模型(outlineModel, temp0.2) 重试 1 次。
      * 危险内容(script/iframe/事件属性)直接判失败, 不重试(避免浪费调用)。
      */
@@ -115,7 +130,15 @@ public class AiSlideGenerator extends AiGeneratorBase {
                                    String studyMode, String examTrack,
                                    int pageNo, int totalPages, String pageTitle) {
         String context = buildContextInternal(docId, docUuid, sectionContext, startChunk, endChunk);
+        return generatePageWithContext(context, docId, docUuid, studyMode, examTrack, pageNo, totalPages, pageTitle);
+    }
 
+    /**
+     * 生成单页(使用预构建上下文, 供批量并行调用)。
+     */
+    public PageResult generatePageWithContext(String context, Long docId, String docUuid,
+                                              String studyMode, String examTrack,
+                                              int pageNo, int totalPages, String pageTitle) {
         // 尝试 1: 主模型
         String raw = callPageLlm(contentModel, context, studyMode, examTrack, pageNo, totalPages, pageTitle);
         String html = processRaw(raw);
@@ -134,6 +157,39 @@ public class AiSlideGenerator extends AiGeneratorBase {
         }
         String animMarkers = HtmlSlideParser.extractAnimMarkers(html);
         return new PageResult(pageNo, pageTitle, html, animMarkers, null);
+    }
+
+    /**
+     * 批量生成所有页 — 共享上下文 + 每批 2 页并行(复用 AiGeneratorBase 的 2 线程池)。
+     * 返回按 pageIndex 有序的结果列表; 单页失败不影响其他页。
+     */
+    public List<PageResult> generatePages(String context, Long docId, String docUuid,
+                                          String studyMode, String examTrack,
+                                          List<OutlineItem> outline) {
+        List<PageResult> results = new ArrayList<>();
+        for (int i = 0; i < outline.size(); i += 2) {
+            final int a = i;
+            final int b = Math.min(i + 1, outline.size() - 1);
+            if (b == a) {
+                // 奇数页: 单页直接生成, 不进入并行批次
+                results.add(generatePageWithContext(context, docId, docUuid, studyMode, examTrack,
+                        outline.get(a).no(), outline.size(), outline.get(a).title()));
+                continue;
+            }
+            List<PageResult> batch = parallelGenerate(
+                    () -> List.of(generatePageWithContext(context, docId, docUuid, studyMode, examTrack,
+                            outline.get(a).no(), outline.size(), outline.get(a).title())),
+                    () -> List.of(generatePageWithContext(context, docId, docUuid, studyMode, examTrack,
+                            outline.get(b).no(), outline.size(), outline.get(b).title())),
+                    (r1, r2) -> {
+                        List<PageResult> merged = new ArrayList<>(r1);
+                        merged.addAll(r2);
+                        return merged;
+                    }
+            );
+            results.addAll(batch);
+        }
+        return results;
     }
 
     // ═══════════ 内部方法 ═══════════
@@ -163,7 +219,8 @@ public class AiSlideGenerator extends AiGeneratorBase {
                     你是一名教学演示文稿设计师。为以下学习材料生成【一页】HTML 幻灯片。
 
                     【硬性约束】
-                    1. 禁止输出 <script>、<style>、<iframe>、<link> 标签；禁止事件属性(on*)；禁止 http/https 外部图片或链接。
+                    1. 禁止输出 <script>、<style>、<iframe>、<link> 标签及其内容；禁止事件属性(on*)；禁止 http/https 外部图片或链接。
+                       代码示例必须用 <pre class="code">…</pre>（不要用 <script> 包裹，不要写 <style>）；强调样式一律用 class 标记或 <mark class="hl">。
                     2. 动画使用约定标记，由播放器执行：
                        - 需要逐步揭示的元素加 class="anim"，播放器按文档顺序分步显示；
                        - 页面级进入动画用 <section data-anim="fade-in"> 或 <section data-anim="slide-up">（二选一）；

@@ -186,4 +186,49 @@ class AiSlideGeneratorTest {
         assertFalse(result.ok());
         assertNull(result.html());
     }
+
+    // ═══════════ 批量并行生成 ═══════════
+
+    @Test
+    void generatePages_parallelReturnsOrderedResults() {
+        ChatResponse resp = mock(ChatResponse.class);
+        when(resp.aiMessage()).thenReturn(AiMessage.from(GOOD_PAGE));
+        when(contentModel.chat(anyList())).thenReturn(resp);
+
+        List<AiSlideGenerator.OutlineItem> outline = List.of(
+                new AiSlideGenerator.OutlineItem(1, "页一"),
+                new AiSlideGenerator.OutlineItem(2, "页二"),
+                new AiSlideGenerator.OutlineItem(3, "页三"));
+
+        List<AiSlideGenerator.PageResult> results = generator.generatePages(
+                "共享上下文", 1L, "test-uuid", null, null, outline);
+
+        assertEquals(3, results.size());
+        // 顺序保持: 1,2,3 (并行完成顺序不保证, 但返回必须有序)
+        assertEquals(1, results.get(0).pageIndex());
+        assertEquals(2, results.get(1).pageIndex());
+        assertEquals(3, results.get(2).pageIndex());
+        assertTrue(results.stream().allMatch(AiSlideGenerator.PageResult::ok));
+        // 上下文共享: 批量调用不复用上下文构建(单测环境无 Milvus, 由 SlideService 层保证)
+    }
+
+    @Test
+    void generatePages_allGoodReturnsAllResults() {
+        ChatResponse resp = mock(ChatResponse.class);
+        when(resp.aiMessage()).thenReturn(AiMessage.from(GOOD_PAGE));
+        when(contentModel.chat(anyList())).thenReturn(resp);
+
+        List<AiSlideGenerator.OutlineItem> outline = List.of(
+                new AiSlideGenerator.OutlineItem(1, "页一"),
+                new AiSlideGenerator.OutlineItem(2, "页二"));
+
+        List<AiSlideGenerator.PageResult> results = generator.generatePages(
+                "共享上下文", 1L, "test-uuid", null, null, outline);
+
+        assertEquals(2, results.size());
+        assertEquals(1, results.get(0).pageIndex());
+        assertEquals(2, results.get(1).pageIndex());
+        assertTrue(results.get(0).ok());
+        assertTrue(results.get(1).ok());
+    }
 }

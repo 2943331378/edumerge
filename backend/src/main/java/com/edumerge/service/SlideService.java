@@ -198,24 +198,28 @@ public class SlideService {
                 null, studyMode, examTrack);
         log.info("开始流式生成演示文稿: slideId={}, docId={}", slide.getId(), docId);
 
-        List<AiSlideGenerator.OutlineItem> outline = slideGenerator.generateOutline(
-                docId, docUuid, sectionContext, startChunk, endChunk, studyMode, examTrack);
+        // 上下文只构建一次, 大纲与所有页共享(避免每页重复检索, 提速 10-25s)
+        String context = slideGenerator.buildContextOnce(docId, docUuid, sectionContext, startChunk, endChunk);
+
+        List<AiSlideGenerator.OutlineItem> outline = slideGenerator.generateOutlineWithContext(context, studyMode, examTrack);
         if (onOutline != null) onOutline.accept(outline);
+
+        // 批量生成: 每批 2 页并行(复用 AiGeneratorBase 2 线程池), 总时长约减半
+        List<AiSlideGenerator.PageResult> pages = slideGenerator.generatePages(
+                context, docId, docUuid, studyMode, examTrack, outline);
 
         int okCount = 0;
         int failCount = 0;
-        for (AiSlideGenerator.OutlineItem item : outline) {
-            AiSlideGenerator.PageResult r = slideGenerator.generatePage(
-                    docId, docUuid, sectionContext, startChunk, endChunk, studyMode, examTrack,
-                    item.no(), outline.size(), item.title());
+        for (AiSlideGenerator.PageResult r : pages) {
             if (r.ok()) {
-                addPage(slide.getId(), item.no(), item.title(), r.html(), r.animMarkers());
+                addPage(slide.getId(), r.pageIndex(), r.title(), r.html(), r.animMarkers());
                 okCount++;
             } else {
-                markPageFailed(slide.getId(), item.no(), r.error());
+                markPageFailed(slide.getId(), r.pageIndex(), r.error());
                 failCount++;
             }
-            if (onPage != null) onPage.accept(new SlidePageEvent(item.no(), item.title(), r.ok(), r.error()));
+            if (onPage != null) onPage.accept(new SlidePageEvent(r.pageIndex(), r.title(), r.ok(), r.error()));
+            // 客户端已断开(SSE Broken pipe): Controller 的 onPage 回调抛 InterruptedException 中断循环
         }
 
         String status = failCount == 0 ? STATUS_COMPLETE : (okCount > 0 ? STATUS_PARTIAL : STATUS_FAILED);

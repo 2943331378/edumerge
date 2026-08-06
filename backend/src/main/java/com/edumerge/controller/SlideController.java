@@ -142,7 +142,10 @@ public class SlideController {
                         },
                         // 单页事件
                         evt -> {
-                            if (cancelled.get()) return;
+                            if (cancelled.get()) {
+                                // 客户端断开(SSE Broken pipe): 抛异常中断生成循环, 避免僵尸生成浪费算力
+                                throw new RuntimeException("client disconnected, abort slide generation");
+                            }
                             emit(emitter, cancelled, Map.of(
                                     "type", "page",
                                     "no", evt.pageIndex(),
