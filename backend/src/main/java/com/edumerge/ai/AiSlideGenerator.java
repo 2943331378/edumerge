@@ -270,6 +270,12 @@ public class AiSlideGenerator extends AiGeneratorBase {
             log.info("单页 LLM 调用: page={}, title={}, 模型={}, 耗时={}ms, 输出={}字符",
                     pageNo, pageTitle, modelNameOf(model), cost,
                     text != null ? text.length() : 0);
+            if (text == null || text.isBlank()) {
+                // 空输出多为模型开启 thinking 且 maxTokens 被思维链耗尽, content 无余量
+                // (deepseek-v4-flash 默认推理, 见 MilvusVectorStoreConfig slideChatModel 注释)
+                log.warn("单页 LLM 返回空 content: page={}, title={}, 模型={}, 耗时={}ms — " +
+                        "检查模型是否开启 thinking 或 maxTokens 是否被推理消耗", pageNo, pageTitle, modelNameOf(model), cost);
+            }
             return text;
         } catch (Exception e) {
             log.error("单页 LLM 调用失败: page={}, error={}", pageNo, e.getMessage());

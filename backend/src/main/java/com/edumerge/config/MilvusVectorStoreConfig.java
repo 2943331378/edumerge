@@ -21,6 +21,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -136,26 +137,31 @@ public class MilvusVectorStoreConfig {
 
     /**
      * 大纲生成专用快速模型 (deepseek-v4-flash, 用于大纲/学科分类等轻量任务)
+     * thinking disabled: v4-flash 默认开启推理, 输出全进 reasoning_content;
+     * 不关闭则 content 为空(受 maxTokens 限制时尤为致命, 见 slideChatModel 注释)
      */
     @Bean("outlineChatModel")
     public ChatModel outlineChatModel() {
-        log.info("初始化大纲生成专用模型: deepseek-v4-flash (baseUrl={})", baseUrl);
+        log.info("初始化大纲生成专用模型: deepseek-v4-flash (baseUrl={}, thinking=disabled)", baseUrl);
         return OpenAiChatModel.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
                 .modelName("deepseek-v4-flash")
                 .temperature(0.2)
                 .timeout(Duration.ofSeconds(120))
+                .customParameters(Map.of("thinking", Map.of("type", "disabled")))
                 .build();
     }
 
     /**
      * 演示文稿页生成专用快速模型 (deepseek-v4-flash, temp 0.3, maxTokens 2048)
      * maxTokens 限制: 单页 HTML 约 1000 token, 无上限时 flash 输出超长导致单页 131s(审查结论)
+     * thinking disabled(必须): v4-flash 默认推理, 2048 token 会被思维链耗尽,
+     * content 返回空字符串 → 每页 0 字符 → 全部页 FAILED(2026-08-07 线上事故根因)
      */
     @Bean("slideChatModel")
     public ChatModel slideChatModel() {
-        log.info("初始化演示文稿页生成模型: deepseek-v4-flash (baseUrl={}, maxTokens=2048)", baseUrl);
+        log.info("初始化演示文稿页生成模型: deepseek-v4-flash (baseUrl={}, maxTokens=2048, thinking=disabled)", baseUrl);
         return OpenAiChatModel.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
@@ -163,6 +169,7 @@ public class MilvusVectorStoreConfig {
                 .temperature(0.3)
                 .maxTokens(2048)
                 .timeout(Duration.ofSeconds(120))
+                .customParameters(Map.of("thinking", Map.of("type", "disabled")))
                 .build();
     }
 
