@@ -170,6 +170,14 @@ controller/          → REST 端点（Result<T> 统一响应）— 15 个控制
 | POST | /knowledge-graph/generate | AI 生成知识图谱 |
 | GET | /knowledge-graph/concepts/{id} | 概念详情 |
 | GET | /knowledge-graph/concepts/{id}/documents | 概念在各文档的来源片段 |
+| GET | /slides/feature | 演示文稿功能开关查询 |
+| POST | /slides/stream | 流式生成演示文稿 (SSE: outline → page×N → done, 见下方事件契约) |
+| GET | /slides/list?docId= | 文档下文稿列表（元数据） |
+| GET | /slides/{slideId} | 文稿详情（含页列表，不含 html 全文） |
+| GET | /slides/{slideId}/page/{pageIndex} | 单页内容（懒渲染；生成中/部分完成返回 status=GENERATING） |
+| PATCH | /slides/{slideId} | 重命名文稿（body: {title}） |
+| DELETE | /slides/{slideId} | 删除文稿（级联删页） |
+| POST | /slides/{slideId}/retry | 双语义：无 body = 仅重试失败页；body: {pageIndexes:[N]} = 重做指定任意页。生成参数从 slides 表读取，无需回传 |
 | GET | /health/ping | 健康检查 |
 | **管理端** | | |
 | GET | /admin/users | 全量用户列表（文档数 + 14 天活动 + 活跃度分档） |
@@ -191,6 +199,19 @@ controller/          → REST 端点（Result<T> 统一响应）— 15 个控制
          → ChatModel.chat()（DeepSeek deepseek-chat，OpenAI 兼容 API）
          → 返回答案 + 来源引用
 ```
+
+### 演示文稿 SSE 事件契约 (POST /slides/stream)
+
+SSE 推送顺序：`outline` → `page`×N（每批 2 页并行生成完即推，非全量完成后突发）→ `done`，流末以 `data: [DONE]` 哨兵结束。异常时推送 `error` 后同样以 `[DONE]` 收尾。前端消费见 `lib/slideGenerate.ts`（含 11 分钟总超时与流意外结束兜底）。
+
+| 事件 | 字段 | 说明 |
+|------|------|------|
+| outline | slideId: number, pages: [{no, title}] | 大纲确定后首个事件；slideId 供"生成中预览"使用 |
+| page | no: number, title: string, status: "OK"/"FAILED", error: string | 每页生成完成即时推送（逐批流水） |
+| done | slideId, status: "COMPLETE"/"PARTIAL"/"FAILED", totalPages, failedPages: [no] | 全部页处理完毕 |
+| error | message: string | 生成中断/异常（通用文案，内部细节仅日志） |
+
+重试语义：文稿状态 PARTIAL 时可 `POST /slides/{slideId}/retry`（无 body）重试失败页；`pageIndexes` 参数可重做任意页（含已成功页），生成参数自动从 slides 表读取。
 
 ### 异步文档向量化 (RabbitMQ)
 

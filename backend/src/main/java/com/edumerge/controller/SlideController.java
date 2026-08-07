@@ -93,7 +93,9 @@ public class SlideController {
                         "status", "GENERATING",
                         "message", "该页正在生成中"));
             }
-            throw new IllegalArgumentException("页码不存在: slideId=" + slideId + ", page=" + pageIndex);
+            // 页码不存在且文稿非生成中: 404 + 明确 message(供前端直接展示)
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                    "页码不存在: slideId=" + slideId + ", page=" + pageIndex);
         }
         return Result.success(Map.of(
                 "pageIndex", page.getPageIndex(),
@@ -191,7 +193,8 @@ public class SlideController {
                 }
             } catch (Exception e) {
                 log.error("流式演示文稿生成异常: {}", e.getMessage(), e);
-                if (!cancelled.get()) emit(emitter, cancelled, Map.of("type", "error", "message", "生成失败: " + e.getMessage()));
+                // 不向客户端透传内部异常细节(可能泄露实现信息), 详细原因仅日志
+                if (!cancelled.get()) emit(emitter, cancelled, Map.of("type", "error", "message", "生成失败，请稍后重试"));
             } finally {
                 // 中断/异常收尾: 有已生成页则 PARTIAL, 否则 FAILED(状态不停留 GENERATING);
                 // 正常完成路径因状态已终态而 no-op

@@ -140,8 +140,11 @@ export async function retrySlideFailedPages(
     }),
   });
   if (res.status === 401) throw new Error("登录已过期，请重新登录");
-  if (!res.ok) throw new Error(`重试请求失败(${res.status})`);
-  const body = (await res.json()) as { code: number; data?: unknown };
-  if (body.code !== 0) throw new Error("重试失败");
+  const body = (await res.json().catch(() => null)) as { code: number; message?: string; data?: unknown } | null;
+  if (!res.ok) {
+    // 展示后端 message(如 404 页码不存在/409 生成中), 无则回退状态码
+    throw new Error(body?.message ?? `重试请求失败(${res.status})`);
+  }
+  if (body?.code !== 0) throw new Error(body?.message ?? "重试失败");
   return body.data as { slideId: number; status: string; failedPages: number[] };
 }
