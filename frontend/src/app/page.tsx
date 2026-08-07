@@ -243,6 +243,7 @@ export default function HomePage() {
   const [slideViewId, setSlideViewId] = useState<number | null>(null);
   const [slideListOpen, setSlideListOpen] = useState(false);
   const [slideFeatureOn, setSlideFeatureOn] = useState(false);
+  const lastSlideGenerateAtRef = useRef(0); // 生成冷却(30s), 与其他 AI 生成视图一致, 防反复点击消耗配额
   const [docSearch, setDocSearch] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -767,7 +768,15 @@ export default function HomePage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setSlidePanelOpen(true)}
+                        onClick={() => {
+                          const now = Date.now();
+                          if (now - lastSlideGenerateAtRef.current < 30_000) {
+                            toast.info("生成过于频繁，请稍后再试");
+                            return;
+                          }
+                          lastSlideGenerateAtRef.current = now;
+                          setSlidePanelOpen(true);
+                        }}
                         className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors shrink-0"
                         title="把本讲义做成可播放、带动画的讲解演示文稿"
                       >

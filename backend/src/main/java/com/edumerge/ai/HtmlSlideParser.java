@@ -1,10 +1,14 @@
 package com.edumerge.ai;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.safety.Safelist;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.regex.Pattern;
 
 /**
@@ -30,6 +34,9 @@ public final class HtmlSlideParser {
             "概念引入", "核心定义", "机制原理", "关键流程",
             "典型示例", "易错辨析", "应用场景", "总结回顾"
     };
+
+    /** 动画标记 JSON 序列化(ObjectMapper 线程安全, 规避手工拼接遇控制字符生成非法 JSON) */
+    private static final ObjectMapper ANIM_MAPPER = new ObjectMapper();
 
     private static final Pattern FENCE = Pattern.compile("```(?:html)?\\s*\\r?\\n(.*?)\\r?\\n?```", Pattern.DOTALL);
 
@@ -145,32 +152,25 @@ public final class HtmlSlideParser {
     /**
      * 提取页内动画标记, 返回 JSON 字符串（播放器据此预登记步数，避免运行时扫描）。
      * 形如: {"revealCount":3,"pageAnims":["fade-in","slide-up"]}
+     * 用 Jackson 序列化: LLM 输出的 data-anim 值可能含换行/引号/控制字符,
+     * 手工拼接会生成非法 JSON 导致 MySQL JSON 列插入失败、整篇生成中断。
      */
     public static String extractAnimMarkers(String sanitizedHtml) {
         try {
             Document doc = Jsoup.parse(sanitizedHtml);
             int revealCount = doc.select(".anim").size();
-            java.util.LinkedHashSet<String> pageAnims = new java.util.LinkedHashSet<>();
+            LinkedHashSet<String> pageAnims = new LinkedHashSet<>();
             for (Element e : doc.select("[data-anim]")) {
                 String v = e.attr("data-anim");
                 if (!v.isBlank()) pageAnims.add(v.trim());
             }
             if (revealCount == 0 && pageAnims.isEmpty()) return null;
-            StringBuilder sb = new StringBuilder("{\"revealCount\":").append(revealCount)
-                    .append(",\"pageAnims\":[");
-            boolean first = true;
-            for (String a : pageAnims) {
-                if (!first) sb.append(',');
-                sb.append('"').append(escapeJson(a)).append('"');
-                first = false;
-            }
-            return sb.append("]}").toString();
+            LinkedHashMap<String, Object> marker = new LinkedHashMap<>();
+            marker.put("revealCount", revealCount);
+            marker.put("pageAnims", new ArrayList<>(pageAnims));
+            return ANIM_MAPPER.writeValueAsString(marker);
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private static String escapeJson(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 }

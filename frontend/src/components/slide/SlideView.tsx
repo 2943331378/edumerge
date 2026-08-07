@@ -44,12 +44,27 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
   const [htmlCache, setHtmlCache] = useState<Map<number, string>>(new Map());
   const [loading, setLoading] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
+  /** 单页接口返回的生成中标记(后端对未生成页返回 status=GENERATING, 前端据此显示"该页正在生成中") */
+  const [pageStatus, setPageStatus] = useState<string | null>(null);
   const [stepSignal, setStepSignal] = useState(0);
+  /** 重做本页后递增, 通知 iframe 重置动画(与 stepSignal 分离: 重做不揭示新页第一项动画) */
+  const [resetSignal, setResetSignal] = useState(0);
   const [animState, setAnimState] = useState<{ revealCount: number; stepIndex: number }>({ revealCount: 0, stepIndex: 0 });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const speechRef = useRef<SpeechSynthesisUtterance | null>(null);
+  /** React 18 double-mount 安全(CLAUDE.md 三重防护): cleanup 不 abort, 只置标志 */
+  const mountedRef = useRef(true);
+  /** 当前 slideId 快照: loadPage 的异步响应据此判定是否仍属于当前文稿(防跨文稿写缓存) */
+  const slideIdRef = useRef(slideId);
+  slideIdRef.current = slideId;
+
+  // mount 生命周期: 第二次 mount 时恢复 mounted 标志(useRef(true) 只初始化一次)
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const currentPage = detail?.pages.find((p) => p.pageIndex === currentIndex);
 
@@ -60,13 +75,14 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
     setHtmlCache(new Map());
     setCurrentIndex(1);
     setPageError(null);
+    setPageStatus(null);
     request<SlideDetail>(`/slides/${slideId}`)
       .then((d) => {
-        if (cancelled) return;
+        if (cancelled || !mountedRef.current) return;
         setDetail(d);
       })
       .catch((e) => {
-        if (!cancelled) setPageError(e instanceof Error ? e.message : "加载文稿失败");
+        if (!cancelled && mountedRef.current) setPageError(e instanceof Error ? e.message : "加载文稿失败");
       });
     return () => { cancelled = true; };
   }, [slideId]);
@@ -76,10 +92,20 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
     if (!force && htmlCache.has(pageIndex)) return;
     setLoading(true);
     setPageError(null);
+    setPageStatus(null);
     try {
-      const data = await request<{ htmlContent: string }>(`/slides/${slideId}/page/${pageIndex}`);
-      const sanitized = sanitizeSlideHtml(data.htmlContent ?? "");
+      const data = await request<{ htmlContent: string; status?: string; message?: string }>(
+        `/slides/${slideId}/page/${pageIndex}`,
+      );
+      // 跨文稿守卫: 快速切换 slideId 时, 旧文稿的在途响应不得写入新缓存
+      if (!mountedRef.current || slideIdRef.current !== slideId) return;
+      setPageStatus(data.status ?? null);
+      if (data.status === "GENERATING" || !data.htmlContent) {
+        return; // 页未生成(生成中/部分完成): 渲染层显示"该页正在生成中", 不写入缓存
+      }
+      const sanitized = sanitizeSlideHtml(data.htmlContent);
       const rendered = await renderSlideMermaid(sanitized);
+      if (!mountedRef.current || slideIdRef.current !== slideId) return;
       setHtmlCache((prev) => {
         const next = new Map(prev);
         next.set(pageIndex, rendered);
@@ -88,9 +114,10 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
       // 注意: 翻页后 iframe 重新加载(slide-player 自动重置动画), 这里不递增 stepSignal,
       // 否则 SlidePageFrame 会把信号误当"步进"转发, 导致新页第一项动画被自动揭示
     } catch (e) {
+      if (!mountedRef.current || slideIdRef.current !== slideId) return;
       setPageError(e instanceof Error ? e.message : "页面加载失败");
     } finally {
-      setLoading(false);
+      if (mountedRef.current && slideIdRef.current === slideId) setLoading(false);
     }
   }, [slideId, htmlCache]);
 
@@ -122,31 +149,37 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
   const keyStateRef = useRef({ animState, detail, isFullscreen });
   keyStateRef.current = { animState, detail, isFullscreen };
 
+  /** 统一按键处理: window 键盘与 iframe 内键盘转发(SlidePageFrame.onFrameKeyDown)都走这里 */
+  const handleKey = useCallback((key: string) => {
+    const { animState: anim, detail: d, isFullscreen: fs } = keyStateRef.current;
+    const total = d?.totalPages ?? 1;
+    if (key === "ArrowRight" || key === "PageDown" || key === " ") {
+      if (key === " " && anim.revealCount > 0 && anim.stepIndex < anim.revealCount) {
+        setStepSignal((s) => s + 1); // 空格优先步进动画
+      } else {
+        setCurrentIndex((i) => Math.min(i + 1, total));
+      }
+    } else if (key === "ArrowLeft" || key === "PageUp") {
+      setCurrentIndex((i) => Math.max(i - 1, 1));
+    } else if (key === "f" || key === "F") {
+      toggleFullscreen();
+    } else if (key === "Escape" && fs) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, [toggleFullscreen]);
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      const { animState: anim, detail: d, isFullscreen: fs } = keyStateRef.current;
-      const total = d?.totalPages ?? 1;
-      if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") {
-        e.preventDefault();
-        if (e.key === " " && anim.revealCount > 0 && anim.stepIndex < anim.revealCount) {
-          setStepSignal((s) => s + 1); // 空格优先步进动画
-        } else {
-          setCurrentIndex((i) => Math.min(i + 1, total));
-        }
-      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
-        e.preventDefault();
-        setCurrentIndex((i) => Math.max(i - 1, 1));
-      } else if (e.key === "f" || e.key === "F") {
-        toggleFullscreen();
-      } else if (e.key === "Escape" && fs) {
-        document.exitFullscreen?.().catch(() => {});
+      if (["ArrowRight", "ArrowLeft", "PageDown", "PageUp", " ", "f", "F", "Escape"].includes(e.key)) {
+        e.preventDefault(); // 阻止页面默认滚动等
+        handleKey(e.key);
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [toggleFullscreen]);
+  }, [handleKey]);
 
   const nextPage = useCallback(() => {
     setCurrentIndex((i) => Math.min(i + 1, detail?.totalPages ?? 1));
@@ -174,13 +207,18 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
     if (zhVoice) utter.voice = zhVoice;
     utter.lang = "zh-CN";
     utter.rate = 0.98; // 讲解略慢于默认
-    utter.onend = () => setSpeaking(false);
-    utter.onerror = () => setSpeaking(false);
+    utter.onend = () => { if (mountedRef.current) setSpeaking(false); };
+    utter.onerror = () => { if (mountedRef.current) setSpeaking(false); };
     speechRef.current = utter;
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utter);
     setSpeaking(true);
   }, [speaking, htmlCache, currentIndex]);
+
+  // 卸载时停止旁白(否则语音继续朗读, onend 对已卸载组件 setState)
+  useEffect(() => () => {
+    window.speechSynthesis?.cancel();
+  }, []);
 
   // ── 重做本页(调用后端重生成单页, 参数从 slides 表读取) ──
   const [regenerating, setRegenerating] = useState(false);
@@ -194,7 +232,8 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
         body: JSON.stringify({ pageIndexes: [currentIndex] }),
       });
       toast.success(`第 ${currentIndex} 页已重新生成`);
-      setStepSignal((s) => s + 1);
+      // 重做走 reset 信号: 不递增 stepSignal, 避免新页第一项动画被自动揭示
+      setResetSignal((s) => s + 1);
       await loadPage(currentIndex, true);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "重新生成失败");
@@ -304,8 +343,15 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
               <SlidePageFrame
                 html={pageHtml}
                 stepSignal={stepSignal}
+                resetSignal={resetSignal}
+                onFrameKeyDown={handleKey}
                 onStateChange={setAnimState}
               />
+            ) : pageStatus === "GENERATING" ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-5 w-5 animate-spin" />
+                该页正在生成中
+              </div>
             ) : (
               <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
                 该页内容不可用

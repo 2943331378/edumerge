@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -123,8 +124,10 @@ public class SlideController {
                              HttpServletResponse response) {
         documentService.verifyOwnership(docId);
         if (!slidesEnabled) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    HttpStatus.FORBIDDEN, "演示文稿功能暂未开放");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "演示文稿功能暂未开放");
+        }
+        if (!slideService.tryBeginGeneration(docId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该文档已有演示文稿正在生成，请稍后再试");
         }
         final Long userId = SecurityUtils.getCurrentUserId();
 
@@ -145,9 +148,12 @@ public class SlideController {
                         docId, userId, sectionId, title, sectionContext, startChunk, endChunk,
                         studyMode, examTrack,
                         // outline 事件(含 slideId, 供生成中预览)
+                        // 先登记 slideId 再判取消: 保证 outline 前断开也有收尾目标(否则 slide 永久卡 GENERATING)
                         outlineEvt -> {
-                            if (cancelled.get()) return;
                             currentSlideId.set(outlineEvt.slideId());
+                            if (cancelled.get()) {
+                                throw new RuntimeException("client disconnected, abort slide generation");
+                            }
                             List<Map<String, Object>> pages = new ArrayList<>();
                             for (AiSlideGenerator.OutlineItem item : outlineEvt.pages()) {
                                 pages.add(Map.of("no", item.no(), "title", item.title()));
@@ -183,18 +189,20 @@ public class SlideController {
                             "totalPages", slide.getTotalPages(),
                             "failedPages", failedPages));
                 }
-                sendDoneAndComplete(emitter, response, completed);
             } catch (Exception e) {
                 log.error("流式演示文稿生成异常: {}", e.getMessage(), e);
-                // 中断/异常收尾: 已生成页则 PARTIAL, 否则 FAILED(状态不停留 GENERATING)
+                if (!cancelled.get()) emit(emitter, cancelled, Map.of("type", "error", "message", "生成失败: " + e.getMessage()));
+            } finally {
+                // 中断/异常收尾: 有已生成页则 PARTIAL, 否则 FAILED(状态不停留 GENERATING);
+                // 正常完成路径因状态已终态而 no-op
                 if (currentSlideId.get() > 0) {
                     try { slideService.finalizeInterrupted(currentSlideId.get()); } catch (Exception ignored) {}
                 }
-                if (!cancelled.get()) emit(emitter, cancelled, Map.of("type", "error", "message", "生成失败: " + e.getMessage()));
                 sendDoneAndComplete(emitter, response, completed);
             }
         }, asyncExecutor).whenComplete((v, ex) -> {
             if (ex != null) log.error("演示文稿异步任务异常", ex);
+            slideService.endGeneration(docId);
             sendDoneAndComplete(emitter, response, completed);
         });
 

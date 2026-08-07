@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * AI 演示文稿生成器 — 分页生成(每页一次 LLM 调用) + 大纲预生成 + 单页重试降级。
@@ -35,6 +36,14 @@ public class AiSlideGenerator extends AiGeneratorBase {
     @Autowired
     @Qualifier("outlineChatModel")
     private ChatModel outlineModel;
+
+    @Override
+    protected CircuitBreaker breaker() {
+        return SLIDE_CIRCUIT_BREAKER;
+    }
+
+    /** 幻灯片专用熔断器: 连续 5 次失败开启, 30s 冷却 — 与全局熔断器隔离, 幻灯片失败不影响笔记/测验/闪卡 */
+    private static final CircuitBreaker SLIDE_CIRCUIT_BREAKER = new CircuitBreaker("AI-Slide", 5, 30_000);
 
     /** 大纲页 */
     public record OutlineItem(int no, String title) {}
@@ -160,19 +169,21 @@ public class AiSlideGenerator extends AiGeneratorBase {
     }
 
     /**
-     * 批量生成所有页 — 共享上下文 + 每批 2 页并行(复用 AiGeneratorBase 的 2 线程池)。
-     * 返回按 pageIndex 有序的结果列表; 单页失败不影响其他页。
+     * 批量生成所有页(逐批回调式) — 共享上下文 + 每批 2 页并行(复用 AiGeneratorBase 的 2 线程池)。
+     * 每批生成完成后立即回调 onBatchPage(按页序), 由调用方落库+SSE 推送, 实现真流式:
+     * 中断检查通过回调抛异常穿透本循环, LLM 中断粒度从"全部页(2-4 分钟)"降为"单批(20-40s)"。
+     * 单页失败不影响其他页(结果带 error, 回调照常触发)。
      */
-    public List<PageResult> generatePages(String context, Long docId, String docUuid,
-                                          String studyMode, String examTrack,
-                                          List<OutlineItem> outline) {
-        List<PageResult> results = new ArrayList<>();
+    public void generatePagesStreaming(String context, Long docId, String docUuid,
+                                       String studyMode, String examTrack,
+                                       List<OutlineItem> outline,
+                                       Consumer<PageResult> onBatchPage) {
         for (int i = 0; i < outline.size(); i += 2) {
             final int a = i;
             final int b = Math.min(i + 1, outline.size() - 1);
             if (b == a) {
                 // 奇数页: 单页直接生成, 不进入并行批次
-                results.add(generatePageWithContext(context, docId, docUuid, studyMode, examTrack,
+                onBatchPage.accept(generatePageWithContext(context, docId, docUuid, studyMode, examTrack,
                         outline.get(a).no(), outline.size(), outline.get(a).title()));
                 continue;
             }
@@ -187,9 +198,10 @@ public class AiSlideGenerator extends AiGeneratorBase {
                         return merged;
                     }
             );
-            results.addAll(batch);
+            for (PageResult r : batch) {
+                onBatchPage.accept(r);
+            }
         }
-        return results;
     }
 
     // ═══════════ 内部方法 ═══════════

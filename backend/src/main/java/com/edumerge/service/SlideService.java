@@ -12,14 +12,18 @@ import com.edumerge.security.SecurityUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -100,11 +104,13 @@ public class SlideService {
         slideMapper.updateById(slide);
     }
 
-    /** 已生成页数(用于生成中预览判断) */
+    /** 已生成页数(用于生成中预览判断) — 仅统计 COMPLETE 页, 全 FAILED 时收尾应判 FAILED 而非 PARTIAL */
     @Transactional(readOnly = true)
     public long countGeneratedPages(Long slideId) {
         return slidePageMapper.selectCount(
-                new LambdaQueryWrapper<SlidePage>().eq(SlidePage::getSlideId, slideId));
+                new LambdaQueryWrapper<SlidePage>()
+                        .eq(SlidePage::getSlideId, slideId)
+                        .eq(SlidePage::getStatus, PAGE_STATUS_COMPLETE));
     }
 
     /** 生成中断/异常时收尾: 有已生成页则 PARTIAL, 否则 FAILED(避免状态停留 GENERATING) */
@@ -162,7 +168,7 @@ public class SlideService {
 
     // ═══════ 页管理 ═══════
 
-    /** 新增一页(Phase B 生成器逐页落库) */
+    /** 新增一页(Phase B 生成器逐页落库) — 幂等 upsert, 并发重写最后者胜 */
     @Transactional
     public SlidePage addPage(Long slideId, int pageIndex, String pageTitle,
                              String htmlContent, String animMarkers) {
@@ -174,7 +180,7 @@ public class SlideService {
                 .animMarkers(animMarkers)
                 .status(PAGE_STATUS_COMPLETE)
                 .build();
-        slidePageMapper.insert(page);
+        slidePageMapper.upsertPage(page);
         return page;
     }
 
@@ -242,30 +248,28 @@ public class SlideService {
         // 大纲确定后立即更新 totalPages, 使生成中前端可预览已生成页(progress 正确)
         updateTotalPages(slide.getId(), outline.size(), 0);
 
-        // 批量生成: 每批 2 页并行(复用 AiGeneratorBase 2 线程池), 总时长约减半
-        List<AiSlideGenerator.PageResult> pages = slideGenerator.generatePages(
-                context, docId, docUuid, studyMode, examTrack, outline);
+        // 批量生成(逐批回调式): 每批 2 页并行生成完立即落库+onPage → SSE 真流式
+        int[] okCount = {0};
+        int[] failCount = {0};
+        slideGenerator.generatePagesStreaming(context, docId, docUuid, studyMode, examTrack, outline,
+                r -> {
+                    if (r.ok()) {
+                        addPage(slide.getId(), r.pageIndex(), r.title(), r.html(), r.animMarkers());
+                        okCount[0]++;
+                    } else {
+                        markPageFailed(slide.getId(), r.pageIndex(), r.error());
+                        failCount[0]++;
+                    }
+                    if (onPage != null) onPage.accept(new SlidePageEvent(r.pageIndex(), r.title(), r.ok(), r.error()));
+                    // 客户端已断开(SSE Broken pipe): Controller 的 onPage 回调抛 RuntimeException 中断生成循环
+                });
 
-        int okCount = 0;
-        int failCount = 0;
-        for (AiSlideGenerator.PageResult r : pages) {
-            if (r.ok()) {
-                addPage(slide.getId(), r.pageIndex(), r.title(), r.html(), r.animMarkers());
-                okCount++;
-            } else {
-                markPageFailed(slide.getId(), r.pageIndex(), r.error());
-                failCount++;
-            }
-            if (onPage != null) onPage.accept(new SlidePageEvent(r.pageIndex(), r.title(), r.ok(), r.error()));
-            // 客户端已断开(SSE Broken pipe): Controller 的 onPage 回调抛 InterruptedException 中断循环
-        }
-
-        String status = failCount == 0 ? STATUS_COMPLETE : (okCount > 0 ? STATUS_PARTIAL : STATUS_FAILED);
+        String status = failCount[0] == 0 ? STATUS_COMPLETE : (okCount[0] > 0 ? STATUS_PARTIAL : STATUS_FAILED);
         updateStatus(slide.getId(), status);
-        updateTotalPages(slide.getId(), outline.size(), okCount);
+        updateTotalPages(slide.getId(), outline.size(), okCount[0]);
         slide.setStatus(status);
         slide.setTotalPages(outline.size());
-        log.info("演示文稿生成结束: slideId={}, status={}, 成功={}, 失败={}", slide.getId(), status, okCount, failCount);
+        log.info("演示文稿生成结束: slideId={}, status={}, 成功={}, 失败={}", slide.getId(), status, okCount[0], failCount[0]);
         return slide;
     }
 
@@ -282,6 +286,9 @@ public class SlideService {
                                                List<Integer> pageIndexes) {
         verifyOwnership(slideId);
         Slide slide = getSlideById(slideId);
+        if (STATUS_GENERATING.equals(slide.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "文稿正在生成中，请稍后再试");
+        }
         Document doc = documentService.getById(slide.getDocId());
         if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {
             throw new IllegalArgumentException("文档不存在或未完成向量化");
@@ -315,21 +322,65 @@ public class SlideService {
                     studyMode, examTrack, p.getPageIndex(),
                     Math.max(slide.getTotalPages(), p.getPageIndex()), p.getPageTitle());
             if (r.ok()) {
-                // 覆盖式重写: 逻辑删除旧页后插入新页
-                slidePageMapper.delete(new LambdaQueryWrapper<SlidePage>()
-                        .eq(SlidePage::getSlideId, slideId)
-                        .eq(SlidePage::getPageIndex, p.getPageIndex()));
+                // 覆盖式重写: upsert 单条原子语句(替代旧"逻辑删除+插入"两段, 崩溃窗口与残行堆积消除)
                 addPage(slideId, p.getPageIndex(), p.getPageTitle(), r.html(), r.animMarkers());
                 okCount++;
             }
         }
         log.info("演示文稿重新生成: slideId={}, 目标页={}, 成功={}", slideId, targets.size(), okCount);
 
+        // 重做页号可能超过原 total_pages(重做未落库的页), 同步刷新元数据
+        int maxIndex = targets.stream().mapToInt(SlidePage::getPageIndex).max().orElse(0);
+        int newTotal = Math.max(slide.getTotalPages(), maxIndex);
+        updateTotalPages(slideId, newTotal, slide.getQuotaCost() + okCount);
+
         List<SlidePage> remainFailed = listFailedPages(slideId);
         int remain = remainFailed.size();
         String status = remain == 0 ? STATUS_COMPLETE : STATUS_PARTIAL;
         updateStatus(slideId, status);
         return getDetail(slideId);
+    }
+
+    // ═══════ 并发生成防护 ═══════
+
+    /**
+     * per-doc 生成锁: 防止同一文档并发多次 /slides/stream。
+     * 内存锁仅单实例部署有效(本项目 docker-compose 单机); 多实例部署需升级为
+     * Redis setIfAbsent("slide:gen:"+docId, ttl=20min) — RedisConfig 已有 RedisTemplate。
+     */
+    private final ConcurrentHashMap<Long, AtomicBoolean> generationLocks = new ConcurrentHashMap<>();
+
+    /** 尝试获取文档的生成锁, 成功返回 true(仅一个生成任务可持有) */
+    public boolean tryBeginGeneration(Long docId) {
+        return generationLocks.computeIfAbsent(docId, k -> new AtomicBoolean(false))
+                .compareAndSet(false, true);
+    }
+
+    /** 释放生成锁(幂等, 成功/异常/中断路径均须调用) */
+    public void endGeneration(Long docId) {
+        AtomicBoolean lock = generationLocks.get(docId);
+        if (lock != null) lock.set(false);
+    }
+
+    /**
+     * 兜底清扫: 每 5 分钟将 20 分钟以上仍 GENERATING 的文稿收尾(有 COMPLETE 页则 PARTIAL, 否则 FAILED)。
+     * 正常生成全程 ≤10 分钟 + emitter 超时 600s, 20 分钟以上必为异常中断遗留(如 P0-1 的历史伤害)。
+     */
+    @Scheduled(fixedDelay = 300_000)
+    public void sweepStaleGenerating() {
+        List<Slide> stale = slideMapper.selectList(
+                new LambdaQueryWrapper<Slide>()
+                        .eq(Slide::getStatus, STATUS_GENERATING)
+                        .lt(Slide::getUpdatedAt, LocalDateTime.now().minusMinutes(20)));
+        for (Slide s : stale) {
+            try {
+                long ok = countGeneratedPages(s.getId());
+                updateStatus(s.getId(), ok > 0 ? STATUS_PARTIAL : STATUS_FAILED);
+                log.warn("定时清扫卡死文稿: slideId={}, 状态→{}", s.getId(), ok > 0 ? STATUS_PARTIAL : STATUS_FAILED);
+            } catch (Exception e) {
+                log.error("定时清扫失败: slideId={}", s.getId(), e);
+            }
+        }
     }
 
     // ═══════ 归属校验 ═══════

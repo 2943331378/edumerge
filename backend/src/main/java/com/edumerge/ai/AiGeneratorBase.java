@@ -330,6 +330,14 @@ public abstract class AiGeneratorBase {
     /** AI 模型调用熔断器：连续 5 次失败后开启，30 秒冷却。所有 AI 调用共享此实例。 */
     public static final CircuitBreaker AI_CIRCUIT_BREAKER = new CircuitBreaker("AI-Model", 5, 30_000);
 
+    /**
+     * 子类可覆写为专用熔断器(如幻灯片生成独立熔断), 避免单一功能连续失败熔断全部 AI 功能。
+     * 默认返回全局共享实例。
+     */
+    protected CircuitBreaker breaker() {
+        return AI_CIRCUIT_BREAKER;
+    }
+
     /** 内容生成并行线程池 (2 线程, 仅用于分批并行 LLM 调用) */
     private static final ExecutorService PARALLEL_EXECUTOR;
     static {
@@ -339,9 +347,9 @@ public abstract class AiGeneratorBase {
         }));
     }
 
-    /** 调用内容生成模型 (带熔断保护) */
+    /** 调用内容生成模型 (带熔断保护, 走 breaker() 钩子) */
     protected ChatResponse chatContent(ChatModel model, List<ChatMessage> messages) {
-        return AI_CIRCUIT_BREAKER.execute(() -> model.chat(messages));
+        return breaker().execute(() -> model.chat(messages));
     }
 
     /**

@@ -16,6 +16,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -187,10 +188,10 @@ class AiSlideGeneratorTest {
         assertNull(result.html());
     }
 
-    // ═══════════ 批量并行生成 ═══════════
+    // ═══════════ 批量流式生成 ═══════════
 
     @Test
-    void generatePages_parallelReturnsOrderedResults() {
+    void generatePagesStreaming_sinkReceivesOrderedResults() {
         ChatResponse resp = mock(ChatResponse.class);
         when(resp.aiMessage()).thenReturn(AiMessage.from(GOOD_PAGE));
         when(contentModel.chat(anyList())).thenReturn(resp);
@@ -200,11 +201,12 @@ class AiSlideGeneratorTest {
                 new AiSlideGenerator.OutlineItem(2, "页二"),
                 new AiSlideGenerator.OutlineItem(3, "页三"));
 
-        List<AiSlideGenerator.PageResult> results = generator.generatePages(
-                "共享上下文", 1L, "test-uuid", null, null, outline);
+        List<AiSlideGenerator.PageResult> results = new ArrayList<>();
+        generator.generatePagesStreaming("共享上下文", 1L, "test-uuid", null, null, outline,
+                results::add);
 
         assertEquals(3, results.size());
-        // 顺序保持: 1,2,3 (并行完成顺序不保证, 但返回必须有序)
+        // 顺序保持: 1,2,3 (并行完成顺序不保证, 但回调必须有序)
         assertEquals(1, results.get(0).pageIndex());
         assertEquals(2, results.get(1).pageIndex());
         assertEquals(3, results.get(2).pageIndex());
@@ -213,22 +215,24 @@ class AiSlideGeneratorTest {
     }
 
     @Test
-    void generatePages_allGoodReturnsAllResults() {
+    void generatePagesStreaming_sinkThrows_interruptsRemainingBatches() {
         ChatResponse resp = mock(ChatResponse.class);
         when(resp.aiMessage()).thenReturn(AiMessage.from(GOOD_PAGE));
         when(contentModel.chat(anyList())).thenReturn(resp);
 
         List<AiSlideGenerator.OutlineItem> outline = List.of(
                 new AiSlideGenerator.OutlineItem(1, "页一"),
-                new AiSlideGenerator.OutlineItem(2, "页二"));
+                new AiSlideGenerator.OutlineItem(2, "页二"),
+                new AiSlideGenerator.OutlineItem(3, "页三"),
+                new AiSlideGenerator.OutlineItem(4, "页四"));
 
-        List<AiSlideGenerator.PageResult> results = generator.generatePages(
-                "共享上下文", 1L, "test-uuid", null, null, outline);
-
-        assertEquals(2, results.size());
-        assertEquals(1, results.get(0).pageIndex());
-        assertEquals(2, results.get(1).pageIndex());
-        assertTrue(results.get(0).ok());
-        assertTrue(results.get(1).ok());
+        // 收到第 2 页后抛异常(模拟客户端断开): 第 3/4 页不再生成
+        assertThrows(RuntimeException.class, () -> generator.generatePagesStreaming(
+                "共享上下文", 1L, "test-uuid", null, null, outline,
+                r -> {
+                    if (r.pageIndex() == 2) throw new RuntimeException("client disconnected");
+                }));
+        // 4 页 = 2 批: 第一批(1,2)完成, 第二批(3,4)不启动 → contentModel.chat 仅被调用 2 次
+        verify(contentModel, times(2)).chat(anyList());
     }
 }

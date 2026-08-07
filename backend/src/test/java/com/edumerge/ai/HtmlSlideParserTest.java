@@ -1,5 +1,6 @@
 package com.edumerge.ai;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -160,5 +161,17 @@ class HtmlSlideParserTest {
     @Test
     void extractAnimMarkers_noAnim_returnsNull() {
         assertNull(HtmlSlideParser.extractAnimMarkers("<h2>t</h2><p>无动画</p>"));
+    }
+
+    @Test
+    void extractAnimMarkers_dataAnimWithControlChars_returnsValidJson() {
+        // LLM 输出的 data-anim 值含换行/引号/反斜杠/中文 — 手工拼接会生成非法 JSON, MySQL JSON 列拒绝
+        String html = "<h2>t</h2><section data-anim=\"fade\\nin\n\"><p class=\"anim\">a</p>"
+                + "<section data-anim=\"slide\\\"up\">b</section><p data-anim=\"中文值\">c</p>";
+        String json = HtmlSlideParser.extractAnimMarkers(html);
+        assertNotNull(json);
+        // 必须可被 Jackson 反序列化为合法 JSON(与 MySQL JSON 列同一套校验)
+        assertDoesNotThrow(() -> new ObjectMapper().readTree(json));
+        assertTrue(json.contains("\"revealCount\":1"));
     }
 }

@@ -18,7 +18,7 @@ type PageState = Record<number, "RUNNING" | "OK" | "FAILED">;
 
 /**
  * 演示文稿生成面板 — SSE 进度(大纲 → 逐页点亮) + 失败页重试 + 完成打开播放器。
- * 前端 30s 冷却由调用方按钮控制; 本组件负责取消(AbortController)。
+ * 30s 冷却在调用方按钮(page.tsx)控制; 本组件负责取消(AbortController)。
  */
 export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }: SlideGeneratePanelProps) {
   const [outline, setOutline] = useState<OutlinePageItem[]>([]);
@@ -33,9 +33,16 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
   const lastPageAtRef = useRef(Date.now());
   const abortRef = useRef<AbortController | null>(null);
   const genParamsRef = useRef<Partial<SlideGenerateParams>>({ ...params });
+  // 标题走 ref: 生成期间父组件刷新会话元数据导致 title 变化时, 不重启生成(重启会无声中断当前流)
+  const titleRef = useRef(title);
+  titleRef.current = title;
 
   useEffect(() => {
+    // React 18 double-mount 安全: cleanup 不 abort(否则 Strict Mode 首挂载请求被误杀),
+    // 改用 cancelled 标志跳过过期回调; 用户"取消/关闭"按钮仍显式 abort(真实意图取消)
+    let cancelled = false;
     const onOutline = (slideId: number, pages: OutlinePageItem[]) => {
+      if (cancelled) return;
       if (slideId > 0) setSlideId(slideId);
       setOutline(pages);
       setPageState((prev) => {
@@ -45,25 +52,28 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
       });
     };
     const onPage = (evt: { no: number; status: "OK" | "FAILED" }) => {
+      if (cancelled) return;
       lastPageAtRef.current = Date.now();
       setPageState((prev) => ({ ...prev, [evt.no]: evt.status }));
     };
     const onDone = (result: { slideId: number; failedPages: number[] }) => {
+      if (cancelled) return;
       setSlideId(result.slideId);
       setFailedPages(result.failedPages ?? []);
       setPhase("done");
     };
     const onError = (msg: string) => {
+      if (cancelled) return;
       setErrorMsg(msg);
       setPhase("error");
     };
     const abort = generateSlideStream(
-      { docId, title, ...genParamsRef.current },
+      { docId, title: titleRef.current, ...genParamsRef.current },
       { onOutline, onPage, onDone, onError },
     );
     abortRef.current = abort;
-    return () => abort.abort();
-  }, [docId, title]);
+    return () => { cancelled = true; };
+  }, [docId]);
 
   // 生成心跳: 每秒更新已等待秒数; 超过 90s 无新页事件提示"生成较慢"
   useEffect(() => {

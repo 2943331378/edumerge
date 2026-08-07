@@ -105,6 +105,21 @@ export async function request<T>(url: string, options?: RequestInit): Promise<T>
   }
 }
 
+/**
+ * 带 token 刷新的裸 fetch — 用于 SSE 流/长任务(不能走 request() 的 30s 超时)。
+ * 401 → 刷新 → 用新 token 重放一次; 刷新失败返回原 401 Response 由调用方处理。
+ */
+export async function fetchWithTokenRefresh(url: string, init?: RequestInit): Promise<Response> {
+  let res = await fetch(url, init);
+  if (res.status === 401) {
+    const refreshed = await tryRefreshToken();
+    if (refreshed) {
+      res = await fetch(url, { ...init, headers: getAuthHeaders() });
+    }
+  }
+  return res;
+}
+
 // ===== 对话会话 (Conversation) =====
 
 export interface ConversationRecord {

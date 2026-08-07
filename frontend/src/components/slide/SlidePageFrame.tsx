@@ -7,6 +7,10 @@ interface SlidePageFrameProps {
   html: string;
   /** 递增信号: 每次变化触发 iframe 内 step */
   stepSignal: number;
+  /** 递增信号: 每次变化触发 iframe 内动画重置(重做本页用, 与 step 分离) */
+  resetSignal?: number;
+  /** iframe 内键盘按键转发(iframe 聚焦时按键事件不进父 window) */
+  onFrameKeyDown?: (key: string) => void;
   onStateChange?: (state: { revealCount: number; stepIndex: number }) => void;
 }
 
@@ -97,10 +101,19 @@ const SLIDE_PLAYER_JS = `(function () {
     postState();
   }
   window.addEventListener("message", function (e) {
+    if (e.source !== parent) return; // 只接受父窗口消息(其他同源窗口无法冒充 parent)
     var d = e.data;
     if (!d || typeof d !== "object") return;
     if (d.type === "slide:step") stepForward();
     else if (d.type === "slide:reset") reset();
+  });
+  // 键盘转发: iframe 聚焦时按键不进父 window, 转发给父窗口统一处理(翻页/步进/全屏)
+  document.addEventListener("keydown", function (e) {
+    var k = e.key;
+    if (["ArrowRight", "ArrowLeft", "PageDown", "PageUp", " ", "Spacebar", "f", "F", "Escape"].indexOf(k) >= 0) {
+      e.preventDefault(); // 阻止 iframe 内默认滚动/焦点移动
+      try { parent.postMessage({ type: "slide:keydown", key: k === "Spacebar" ? " " : k }, "*"); } catch (err) {}
+    }
   });
   postState();
 })();`;
@@ -126,21 +139,26 @@ ${html}
  * 单页渲染 — sandbox iframe(allow-scripts, 无 allow-same-origin)。
  * 即使 LLM 输出绕过清洗，恶意代码也运行在 opaque origin：无 cookie、无主站 DOM、无网络(connect-src 'none')。
  */
-function SlidePageFrameBase({ html, stepSignal, onStateChange }: SlidePageFrameProps) {
+function SlidePageFrameBase({ html, stepSignal, resetSignal = 0, onFrameKeyDown, onStateChange }: SlidePageFrameProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const onStateRef = useRef(onStateChange);
   onStateRef.current = onStateChange;
+  const onKeyRef = useRef(onFrameKeyDown);
+  onKeyRef.current = onFrameKeyDown;
 
   const srcdoc = useMemo(() => buildSrcdoc(html, isDark), [html, isDark]);
 
-  // 监听 iframe 内上报的动画状态
+  // 监听 iframe 内上报的动画状态/键盘转发 — 校验来源: sandbox opaque origin 恒为 "null", source 必须是本 iframe
   useEffect(() => {
     const handler = (e: MessageEvent) => {
-      const d = e.data as { type?: string; revealCount?: number; stepIndex?: number };
+      if (e.source !== iframeRef.current?.contentWindow || e.origin !== "null") return;
+      const d = e.data as { type?: string; revealCount?: number; stepIndex?: number; key?: string };
       if (d?.type === "slide:state") {
         onStateRef.current?.({ revealCount: d.revealCount ?? 0, stepIndex: d.stepIndex ?? 0 });
+      } else if (d?.type === "slide:keydown" && typeof d.key === "string") {
+        onKeyRef.current?.(d.key);
       }
     };
     window.addEventListener("message", handler);
@@ -154,6 +172,14 @@ function SlidePageFrameBase({ html, stepSignal, onStateChange }: SlidePageFrameP
     prevSignal.current = stepSignal;
     iframeRef.current?.contentWindow?.postMessage({ type: "slide:step" }, "*");
   }, [stepSignal]);
+
+  // reset 信号 → 转发给 iframe(重做本页后重置动画, 不揭示新页第一项)
+  const prevReset = useRef(resetSignal);
+  useEffect(() => {
+    if (resetSignal === prevReset.current) return;
+    prevReset.current = resetSignal;
+    iframeRef.current?.contentWindow?.postMessage({ type: "slide:reset" }, "*");
+  }, [resetSignal]);
 
   return (
     <iframe
