@@ -300,9 +300,9 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
             空格继续({animState.stepIndex}/{animState.revealCount})
           </span>
         )}
-        {/* 播放组 */}
-        <div className="ml-auto flex items-center gap-1 border-l border-border/60 pl-1.5">
-          <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={redoPage} disabled={regenerating || !detail} aria-label="重做本页" title="重新生成当前页">
+        {/* 播放组(移动端隐藏重做, 避免工具条溢出; 全屏时收敛) */}
+        <div className={`ml-auto flex items-center gap-1 border-l border-border/60 pl-1.5 ${isFullscreen ? "hidden" : ""}`}>
+          <Button variant="ghost" size="sm" className="hidden max-md:h-11 max-md:w-11 md:inline-flex" onClick={redoPage} disabled={regenerating || !detail} aria-label="重做本页" title="重新生成当前页">
             <RefreshCw className={`h-4 w-4 ${regenerating ? "animate-spin" : ""}`} />
           </Button>
           <Button
@@ -317,9 +317,9 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
             {speaking ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </Button>
         </div>
-        {/* 管理组(移动端隐藏) */}
+        {/* 管理组(仅桌面, 全屏时收敛) */}
         {detail && (
-          <div className="hidden items-center gap-1 border-l border-border/60 pl-1.5 md:flex">
+          <div className={`hidden items-center gap-1 border-l border-border/60 pl-1.5 md:flex ${isFullscreen ? "!hidden" : ""}`}>
             <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={renameSlide} aria-label="重命名" title="重命名文稿">
               <Pencil className="h-4 w-4" />
             </Button>
@@ -328,12 +328,12 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
             </Button>
           </div>
         )}
-        {/* 显示组 */}
+        {/* 显示组(全屏时仅剩退出) */}
         <div className="flex items-center gap-1 border-l border-border/60 pl-1.5">
-          <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={toggleFullscreen} aria-label="全屏">
+          <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={toggleFullscreen} aria-label={isFullscreen ? "退出全屏" : "全屏"} title={isFullscreen ? "退出全屏" : "全屏"}>
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
-          {onClose && (
+          {onClose && !isFullscreen && (
             <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={onClose} aria-label="关闭">
               <X className="h-4 w-4" />
             </Button>
