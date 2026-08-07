@@ -280,10 +280,10 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
     <div ref={containerRef} className={`flex flex-col overflow-hidden rounded-xl border border-border/40 bg-background ${className}`}>
       {/* 工具栏: 翻页组 + 标题 + 分组动作(border-l 分隔) */}
       <div className="flex items-center gap-1 border-b border-border/40 bg-card/60 px-3 py-2">
-        <Button variant="ghost" size="sm" onClick={prevPage} disabled={currentIndex <= 1} aria-label="上一页">
+        <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={prevPage} disabled={currentIndex <= 1} aria-label="上一页">
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <Button variant="ghost" size="sm" onClick={nextPage} disabled={!detail || currentIndex >= (detail.totalPages || 1)} aria-label="下一页">
+        <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={nextPage} disabled={!detail || currentIndex >= (detail.totalPages || 1)} aria-label="下一页">
           <ChevronRight className="h-4 w-4" />
         </Button>
         <span className="ml-1 min-w-14 text-center font-brand-heading text-base font-semibold tabular-nums text-primary">
@@ -302,17 +302,17 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
         )}
         {/* 播放组 */}
         <div className="ml-auto flex items-center gap-1 border-l border-border/60 pl-1.5">
-          <Button variant="ghost" size="sm" onClick={redoPage} disabled={regenerating || !detail} aria-label="重做本页" title="重新生成当前页">
+          <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={redoPage} disabled={regenerating || !detail} aria-label="重做本页" title="重新生成当前页">
             <RefreshCw className={`h-4 w-4 ${regenerating ? "animate-spin" : ""}`} />
           </Button>
           <Button
             variant="ghost"
             size="sm"
+            className={`max-md:h-11 max-md:w-11 ${speaking ? "text-primary" : ""}`}
             onClick={toggleSpeak}
-            aria-label="讲解朗读"
+            aria-label={speaking ? "停止朗读" : "讲解朗读"}
             aria-pressed={speaking}
-            title="讲解朗读"
-            className={speaking ? "text-primary" : ""}
+            title={speaking ? "停止朗读" : "讲解朗读"}
           >
             {speaking ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </Button>
@@ -320,21 +320,21 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
         {/* 管理组(移动端隐藏) */}
         {detail && (
           <div className="hidden items-center gap-1 border-l border-border/60 pl-1.5 md:flex">
-            <Button variant="ghost" size="sm" onClick={renameSlide} aria-label="重命名" title="重命名文稿">
+            <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={renameSlide} aria-label="重命名" title="重命名文稿">
               <Pencil className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="sm" onClick={deleteSlide} aria-label="删除" title="删除文稿" className="text-destructive hover:text-destructive">
+            <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11 text-destructive hover:text-destructive" onClick={deleteSlide} aria-label="删除" title="删除文稿">
               <Trash2 className="h-4 w-4" />
             </Button>
           </div>
         )}
         {/* 显示组 */}
         <div className="flex items-center gap-1 border-l border-border/60 pl-1.5">
-          <Button variant="ghost" size="sm" onClick={toggleFullscreen} aria-label="全屏">
+          <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={toggleFullscreen} aria-label="全屏">
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
           {onClose && (
-            <Button variant="ghost" size="sm" onClick={onClose} aria-label="关闭">
+            <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={onClose} aria-label="关闭">
               <X className="h-4 w-4" />
             </Button>
           )}
@@ -394,7 +394,7 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
                   onClick={() => setCurrentIndex(idx)}
                   aria-label={`跳到第 ${idx} 页${isFailed ? "（失败页）" : ""}`}
                   aria-current={isCurrent ? "page" : undefined}
-                  className={`h-7 min-w-7 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums transition-colors duration-200 ${
+                  className={`h-7 min-w-7 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums transition-colors duration-200 max-md:h-11 max-md:min-w-11 ${
                     isCurrent
                       ? "border-b-2 border-transparent bg-primary text-primary-foreground shadow-[0_0_10px_-3px] shadow-primary/25"
                       : isFailed
