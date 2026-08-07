@@ -14,21 +14,32 @@ interface SlidePageFrameProps {
   onStateChange?: (state: { revealCount: number; stepIndex: number }) => void;
 }
 
+/**
+ * 舞台内容样式 — 品牌板书风(见 DESIGN.md: 米白纸感 + 赤陶强调 + Playfair 衬线标题)。
+ * 浅色 = 纸张模式(暖墨正文 + 琥珀高亮 + 暖灰表格); 暗色 = 品牌暖黑。
+ * 色值取自 DESIGN.md token 的 oklch 值, 与主站 globals.css 一致。
+ */
 const LIGHT_BODY_STYLE = `
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-         margin: 0; padding: 28px 40px; line-height: 1.7; color: #1f2328;
+  body { font-family: system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+         margin: 0; padding: 32px 44px; line-height: 1.7; color: oklch(0.20 0.03 50);
+         background: oklch(0.97 0.008 75); /* surface-paper 纸张感 */
          overflow-y: auto; -webkit-font-smoothing: antialiased; }
-  h1,h2,h3,h4 { line-height: 1.35; }
-  h2 { margin-top: 0; font-size: 1.55em; }
-  p, ul, ol, table, pre, .mermaid-rendered { margin: 10px 0; }
-  a { color: #b3401f; }
+  h1,h2,h3,h4 { font-family: "Playfair Display", "Noto Serif SC", Georgia, serif;
+                font-weight: 600; letter-spacing: -0.01em; line-height: 1.3;
+                color: oklch(0.32 0.08 45); }
+  h2 { margin-top: 0; font-size: 1.6em; padding-bottom: 8px; border-bottom: 2px solid oklch(0.55 0.18 40 / 0.35); }
+  h3 { font-size: 1.25em; }
+  h4 { font-size: 1.05em; }
+  p, ul, ol, table, pre, .mermaid-rendered { margin: 12px 0; }
+  a { color: oklch(0.55 0.18 40); }
   table { border-collapse: collapse; width: 100%; }
-  td,th { border: 1px solid #d0d7de; padding: 6px 10px; font-size: 14px; }
-  pre { background: #f6f8fa; padding: 10px 14px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
-  code { background: #f6f8fa; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
-  mark.hl { background: #ffe08a; padding: 0 3px; border-radius: 3px; }
+  th,td { border: 1px solid oklch(0.85 0.02 60); padding: 8px 12px; font-size: 14px; }
+  th { background: oklch(0.93 0.018 70); color: oklch(0.45 0.12 45); font-weight: 600; }
+  pre { background: oklch(0.93 0.02 65); border: 1px solid oklch(0.88 0.02 60); padding: 12px 16px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
+  code { background: oklch(0.93 0.02 65); padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+  mark.hl { background: oklch(0.90 0.10 80 / 0.55); padding: 0 3px; border-radius: 3px; }
   /* 旁白(讲解稿)不参与页面展示 */
   .narration { display: none !important; }
   /* 动画: 逐步揭示 */
@@ -45,19 +56,52 @@ const LIGHT_BODY_STYLE = `
   @keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
   .mermaid-rendered { display: flex; justify-content: center; overflow-x: auto; margin: 12px 0; }
   .mermaid-rendered svg { max-width: 100%; height: auto; }
-  .mermaid-error { color: #b45309; font-size: 13px; border: 1px dashed #f59e0b; border-radius: 6px; padding: 8px 12px; }
+  .mermaid-error { color: oklch(0.55 0.16 75); font-size: 13px; border: 1px dashed oklch(0.55 0.16 75 / 0.6); border-radius: 6px; padding: 8px 12px; }
   .row { display: flex; gap: 20px; }
   .row > div { flex: 1; }
+  @media (max-width: 640px) { body { padding: 20px 24px; } }
 `;
 
-const DARK_BODY_STYLE = LIGHT_BODY_STYLE.replace(
-  "color: #1f2328;",
-  "color: #e6e6e6; background: #111113;"
-)
-  .replace("border: 1px solid #d0d7de;", "border: 1px solid #3f3f46;")
-  .replace("background: #f6f8fa;", "background: #27272a;")
-  .replace("background: #ffe08a;", "background: #92600a; color: #fde68a;")
-  .replace("color: #b3401f;", "color: #f09068;");
+/** 暗色 = 品牌暖黑(oklch 0.16 0.015 50), 提亮赤陶与琥珀保证对比度 */
+const DARK_BODY_STYLE = `
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { font-family: system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+         margin: 0; padding: 32px 44px; line-height: 1.7; color: oklch(0.94 0.01 65);
+         background: oklch(0.16 0.015 50); /* 品牌暖黑 */
+         overflow-y: auto; -webkit-font-smoothing: antialiased; }
+  h1,h2,h3,h4 { font-family: "Playfair Display", "Noto Serif SC", Georgia, serif;
+                font-weight: 600; letter-spacing: -0.01em; line-height: 1.3;
+                color: oklch(0.92 0.02 55); }
+  h2 { margin-top: 0; font-size: 1.6em; padding-bottom: 8px; border-bottom: 2px solid oklch(0.70 0.16 45 / 0.4); }
+  h3 { font-size: 1.25em; }
+  h4 { font-size: 1.05em; }
+  p, ul, ol, table, pre, .mermaid-rendered { margin: 12px 0; }
+  a { color: oklch(0.70 0.16 45); }
+  table { border-collapse: collapse; width: 100%; }
+  th,td { border: 1px solid oklch(1 0 0 / 12%); padding: 8px 12px; font-size: 14px; }
+  th { background: oklch(0.22 0.02 55); color: oklch(0.85 0.08 50); font-weight: 600; }
+  pre { background: oklch(0.24 0.02 50); border: 1px solid oklch(1 0 0 / 12%); padding: 12px 16px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
+  code { background: oklch(0.24 0.02 50); padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+  mark.hl { background: oklch(0.60 0.12 78 / 0.35); padding: 0 3px; border-radius: 3px; }
+  .narration { display: none !important; }
+  .slide-hidden { opacity: 0 !important; }
+  .anim { transition: opacity .45s ease; }
+  body.page-enter { animation: pageFade .5s ease; }
+  body.page-enter h2 { animation: titleUp .55s ease; }
+  .anim-enter-fade { animation: slideFade .55s ease; }
+  .anim-enter-up { animation: slideUp .55s ease; }
+  @keyframes pageFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes titleUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  @keyframes slideFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  .mermaid-rendered { display: flex; justify-content: center; overflow-x: auto; margin: 12px 0; }
+  .mermaid-rendered svg { max-width: 100%; height: auto; }
+  .mermaid-error { color: oklch(0.70 0.14 75); font-size: 13px; border: 1px dashed oklch(0.70 0.14 75 / 0.6); border-radius: 6px; padding: 8px 12px; }
+  .row { display: flex; gap: 20px; }
+  .row > div { flex: 1; }
+  @media (max-width: 640px) { body { padding: 20px 24px; } }
+`;
 
 /**
  * 动画执行器(内联) — 原 public/slide-player.js。

@@ -60,16 +60,25 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
       .catch((e) => toast.error(e instanceof Error ? e.message : "删除失败"));
   }, []);
 
+  const statusDot = (s: string) => {
+    const base = "h-1.5 w-1.5 shrink-0 rounded-full ";
+    switch (s) {
+      case "COMPLETE": return base + "bg-lime-500";
+      case "PARTIAL": return base + "bg-amber-500";
+      case "FAILED": return base + "bg-destructive";
+      default: return base + "bg-primary animate-pulse";
+    }
+  };
   const statusLabel = (s: string) =>
     s === "COMPLETE" ? "已完成" : s === "PARTIAL" ? "部分失败" : s === "FAILED" ? "失败" : "生成中";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-md rounded-2xl border border-border/40 bg-background p-5 shadow-xl">
+      <div className="w-full max-w-md rounded-2xl border border-border/40 bg-card p-5 shadow-lg">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 text-primary" />
-            <h3 className="text-sm font-semibold">我的演示文稿</h3>
+            <h3 className="font-brand-heading text-base font-semibold">我的演示文稿</h3>
           </div>
           <Button variant="ghost" size="sm" onClick={onClose} aria-label="关闭">
             <X className="h-4 w-4" />
@@ -85,18 +94,29 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
           )}
           {!error && items === null && (
             <div className="flex items-center justify-center py-8">
-              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
             </div>
           )}
           {!error && items?.length === 0 && (
-            <p className="py-8 text-center text-sm text-muted-foreground">还没有生成演示文稿</p>
+            <div className="flex flex-col items-center gap-2 py-8 text-center">
+              <FileText className="h-8 w-8 text-muted-foreground/40" />
+              <p className="font-brand-heading text-sm font-semibold text-foreground">还没有生成演示文稿</p>
+              <p className="max-w-[240px] text-xs text-muted-foreground">把这份讲义做成可播放、带动画的讲解演示文稿</p>
+            </div>
           )}
           {items?.map((item) => (
-            <div key={item.id} className="flex items-center gap-2.5 rounded-lg border border-border/40 px-3 py-2.5">
+            <div key={item.id} className="group flex items-center gap-3 rounded-xl border border-border/40 bg-card/70 px-3 py-2.5 transition-colors hover:bg-accent/40">
+              {/* 页码胶囊: 衬线赤陶数字 */}
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary font-brand-heading text-sm font-semibold tabular-nums text-primary">
+                {item.totalPages}
+              </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{item.title}</p>
                 <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <span>{statusLabel(item.status)}</span>
+                  <span className="flex items-center gap-1">
+                    <span className={statusDot(item.status)} aria-hidden="true" />
+                    <span>{statusLabel(item.status)}</span>
+                  </span>
                   <span>·</span>
                   <span>{item.totalPages} 页</span>
                   {item.createdAt && (
@@ -108,7 +128,7 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
                   {item.status === "PARTIAL" && <AlertTriangle className="h-3 w-3 text-amber-500" />}
                 </p>
               </div>
-              <div className="flex items-center gap-0.5">
+              <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100">
                 <Button variant="ghost" size="sm" onClick={() => renameItem(item)} aria-label="重命名">
                   <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                 </Button>

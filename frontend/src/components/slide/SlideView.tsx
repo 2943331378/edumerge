@@ -278,44 +278,61 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
 
   return (
     <div ref={containerRef} className={`flex flex-col overflow-hidden rounded-xl border border-border/40 bg-background ${className}`}>
-      {/* 工具栏 */}
-      <div className="flex items-center gap-1 border-b border-border/40 px-3 py-2">
+      {/* 工具栏: 翻页组 + 标题 + 分组动作(border-l 分隔) */}
+      <div className="flex items-center gap-1 border-b border-border/40 bg-card/60 px-3 py-2">
         <Button variant="ghost" size="sm" onClick={prevPage} disabled={currentIndex <= 1} aria-label="上一页">
           <ChevronLeft className="h-4 w-4" />
         </Button>
         <Button variant="ghost" size="sm" onClick={nextPage} disabled={!detail || currentIndex >= (detail.totalPages || 1)} aria-label="下一页">
           <ChevronRight className="h-4 w-4" />
         </Button>
-        <span className="ml-2 min-w-16 text-center text-xs tabular-nums text-muted-foreground">{progress}</span>
-        <span className="ml-1 truncate text-sm font-medium">{detail?.title ?? initialTitle ?? "演示文稿"}</span>
-        <span className="ml-1 hidden text-xs text-muted-foreground sm:inline">
+        <span className="ml-1 min-w-14 text-center font-brand-heading text-base font-semibold tabular-nums text-primary">
+          {progress}
+        </span>
+        <span className="ml-2 min-w-0 flex-1 truncate font-brand-heading text-sm text-foreground">
+          {detail?.title ?? initialTitle ?? "演示文稿"}
+        </span>
+        <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
           {currentPage?.pageTitle ? `· ${currentPage.pageTitle}` : ""}
         </span>
         {isAnimating && (
-          <span className="ml-2 hidden text-[11px] text-amber-600 dark:text-amber-400 md:inline">
+          <span className="ml-2 hidden shrink-0 text-[11px] text-amber-600 dark:text-amber-400 md:inline">
             空格继续({animState.stepIndex}/{animState.revealCount})
           </span>
         )}
-        <div className="ml-auto flex items-center gap-1">
+        {/* 播放组 */}
+        <div className="ml-auto flex items-center gap-1 border-l border-border/60 pl-1.5">
           <Button variant="ghost" size="sm" onClick={redoPage} disabled={regenerating || !detail} aria-label="重做本页" title="重新生成当前页">
             <RefreshCw className={`h-4 w-4 ${regenerating ? "animate-spin" : ""}`} />
           </Button>
-          <Button variant="ghost" size="sm" onClick={toggleSpeak} aria-label="讲解朗读" title="讲解朗读 (Ctrl+Space)">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={toggleSpeak}
+            aria-label="讲解朗读"
+            aria-pressed={speaking}
+            title="讲解朗读"
+            className={speaking ? "text-primary" : ""}
+          >
             {speaking ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </Button>
+        </div>
+        {/* 管理组(移动端隐藏) */}
+        {detail && (
+          <div className="hidden items-center gap-1 border-l border-border/60 pl-1.5 md:flex">
+            <Button variant="ghost" size="sm" onClick={renameSlide} aria-label="重命名" title="重命名文稿">
+              <Pencil className="h-4 w-4" />
+            </Button>
+            <Button variant="ghost" size="sm" onClick={deleteSlide} aria-label="删除" title="删除文稿" className="text-destructive hover:text-destructive">
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
+        {/* 显示组 */}
+        <div className="flex items-center gap-1 border-l border-border/60 pl-1.5">
           <Button variant="ghost" size="sm" onClick={toggleFullscreen} aria-label="全屏">
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
-          {detail && (
-            <>
-              <Button variant="ghost" size="sm" onClick={renameSlide} aria-label="重命名" title="重命名文稿">
-                <Pencil className="h-4 w-4" />
-              </Button>
-              <Button variant="ghost" size="sm" onClick={deleteSlide} aria-label="删除" title="删除文稿" className="text-destructive hover:text-destructive">
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            </>
-          )}
           {onClose && (
             <Button variant="ghost" size="sm" onClick={onClose} aria-label="关闭">
               <X className="h-4 w-4" />
@@ -324,8 +341,8 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
         </div>
       </div>
 
-      {/* 内容区: 固定 16:9 舞台, 内容超高时 iframe 内滚动(不再被遮挡) */}
-      <div className="relative mx-auto w-full max-w-5xl flex-1 overflow-hidden bg-white dark:bg-[#111113]">
+      {/* 内容区: 固定 16:9 舞台(米白纸感, 见 DESIGN.md surface-paper), 内容超高时 iframe 内滚动 */}
+      <div className="relative mx-auto w-full max-w-5xl flex-1 overflow-hidden bg-[var(--surface-paper)] dark:bg-[var(--background)]">
         <div className="absolute inset-0 flex flex-col">
           <div className="relative aspect-video w-full min-h-0 flex-1">
             {loading && !pageHtml ? (
@@ -360,6 +377,40 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
           </div>
         </div>
       </div>
+
+      {/* 讲解行程条: 每页一格(页码+状态), 当前页赤陶点亮, 已读页底部青柠线, 失败页琥珀虚线; 点击直接跳页 */}
+      {detail && detail.pages.length > 1 && (
+        <div className="flex items-center justify-center border-t border-border/40 bg-card/60 px-3 py-2.5">
+          <div className="flex max-w-full items-center gap-1.5 overflow-x-auto">
+            {detail.pages.map((p) => {
+              const idx = p.pageIndex;
+              const isCurrent = idx === currentIndex;
+              const isFailed = p.status === "FAILED";
+              const isPast = idx < currentIndex;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setCurrentIndex(idx)}
+                  aria-label={`跳到第 ${idx} 页${isFailed ? "（失败页）" : ""}`}
+                  aria-current={isCurrent ? "page" : undefined}
+                  className={`h-7 min-w-7 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums transition-colors duration-200 ${
+                    isCurrent
+                      ? "border-b-2 border-transparent bg-primary text-primary-foreground shadow-[0_0_10px_-3px] shadow-primary/25"
+                      : isFailed
+                        ? "border border-dashed border-amber-500/60 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400"
+                        : isPast
+                          ? "border-b-2 border-lime-500/70 bg-secondary text-foreground/70 hover:bg-accent"
+                          : "border-b-2 border-transparent bg-muted text-muted-foreground hover:bg-accent"
+                  }`}
+                >
+                  {idx}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

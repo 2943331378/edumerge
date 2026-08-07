@@ -118,12 +118,12 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-lg rounded-2xl border border-border/40 bg-background p-5 shadow-xl">
-        {/* 标题栏 */}
+      <div className="w-full max-w-lg rounded-2xl border border-border/40 bg-card p-5 shadow-lg">
+        {/* 标题栏: 品牌衬线标题 */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-primary" />
-            <h3 className="text-sm font-semibold">生成讲解演示文稿</h3>
+            <h3 className="font-brand-heading text-base font-semibold">生成讲解演示文稿</h3>
           </div>
           <Button variant="ghost" size="sm" onClick={cancel} aria-label="关闭">
             <X className="h-4 w-4" />
@@ -133,11 +133,20 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
 
         {/* 状态区 */}
         <div className="mt-4">
+          {/* 生成进度细条(赤陶填充) */}
+          {total > 0 && (
+            <div className="mb-3 h-1 overflow-hidden rounded-full bg-primary/15" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={okCount + failCount}>
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-300 ease-out"
+                style={{ width: `${((okCount + failCount) / total) * 100}%` }}
+              />
+            </div>
+          )}
           {phase === "generating" && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
               <span>{total > 0 ? `正在生成第 ${okCount + failCount + 1} / ${total} 页…` : "正在规划文稿结构…"}</span>
-              {idleSeconds > 0 && <span className="tabular-nums">已等 {idleSeconds}s</span>}
+              {idleSeconds > 0 && <span className="tabular-nums text-muted-foreground/70">已等 {idleSeconds}s</span>}
             </div>
           )}
           {slowGenerating && (
@@ -146,7 +155,7 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
             </p>
           )}
           {phase === "done" && (
-            <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400">
+            <div className="flex items-center gap-2 text-xs text-lime-600 dark:text-lime-500">
               <CheckCircle2 className="h-3.5 w-3.5" />
               <span>
                 生成完成：{total} 页{okCount > 0 ? `（成功 ${okCount}）` : ""}
@@ -161,18 +170,33 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
             </div>
           )}
 
-          {/* 页列表 */}
+          {/* 分镜卡: 每页一张暖底卡片, 序号衬线赤陶, 当前页 shimmer 进度 */}
           {outline.length > 0 && (
             <div className="mt-3 grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-1">
               {outline.map((p) => {
                 const st = pageState[p.no];
                 return (
-                  <div key={p.no} className="flex items-center gap-2 rounded-lg border border-border/40 px-2.5 py-1.5 text-xs">
-                    <span className="w-5 shrink-0 text-center tabular-nums text-muted-foreground">{p.no}</span>
-                    <span className="min-w-0 flex-1 truncate">{p.title}</span>
-                    {st === "RUNNING" && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-primary" />}
-                    {st === "OK" && <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-500" />}
-                    {st === "FAILED" && <XCircle className="h-3 w-3 shrink-0 text-destructive" />}
+                  <div key={p.no} className="flex items-center gap-2.5 rounded-xl border border-border/40 bg-card/70 px-3 py-2 transition-colors hover:bg-accent/40">
+                    <span className="w-6 shrink-0 text-center font-brand-heading text-sm font-semibold tabular-nums text-primary">{p.no}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm">{p.title}</span>
+                    {st === "RUNNING" && (
+                      <span className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
+                        <span className="relative h-1 w-14 overflow-hidden rounded-full bg-primary/15">
+                          <span className="absolute inset-y-0 w-1/2 animate-[shimmer_1.5s_ease-in-out_infinite] rounded-full bg-primary/40" />
+                        </span>
+                        生成中
+                      </span>
+                    )}
+                    {st === "OK" && (
+                      <span className="flex shrink-0 items-center gap-1 text-[11px] text-lime-600 dark:text-lime-500">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> 已完成
+                      </span>
+                    )}
+                    {st === "FAILED" && (
+                      <span className="flex shrink-0 items-center gap-1 text-[11px] text-destructive">
+                        <XCircle className="h-3.5 w-3.5" /> 失败
+                      </span>
+                    )}
                   </div>
                 );
               })}
