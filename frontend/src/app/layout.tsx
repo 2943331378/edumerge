@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Script from "next/script";
 import { AppShell } from "@/components/app-shell";
+import { ChunkReloadGuard } from "@/components/ChunkReloadGuard";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -33,6 +34,7 @@ export default function RootLayout({
         `}</Script>
       </head>
       <body className="h-full">
+        <ChunkReloadGuard />
         <AppShell>
           {children}
         </AppShell>
