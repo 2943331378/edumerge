@@ -137,13 +137,13 @@ public class MilvusVectorStoreConfig {
 
     /**
      * 大纲生成专用快速模型 (deepseek-v4-flash, 用于大纲/学科分类等轻量任务)
-     * thinking 开启(质量优先) + budget_tokens 512 提示推理量: 否则推理无上限,
+     * thinking 开启(质量优先) + budget_tokens 256 提示推理量: 否则推理无上限,
      * 与 maxTokens 叠加时思维链耗尽预算 → content 为空(2026-08-07 线上事故根因)。
-     * budget 方案已实测: 推理 ~800 token + 输出完整, 内容质量优于纯直出。
+     * 实测 budget_tokens 仅为提示(实际推理可达 20000+ 字符), maxTokens 兜底才是关键。
      */
     @Bean("outlineChatModel")
     public ChatModel outlineChatModel() {
-        log.info("初始化大纲生成专用模型: deepseek-v4-flash (baseUrl={}, thinking=budget512, maxTokens=16384)", baseUrl);
+        log.info("初始化大纲生成专用模型: deepseek-v4-flash (baseUrl={}, thinking=budget256, maxTokens=16384)", baseUrl);
         return OpenAiChatModel.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
@@ -151,28 +151,29 @@ public class MilvusVectorStoreConfig {
                 .temperature(0.2)
                 .maxTokens(16384)
                 .timeout(Duration.ofSeconds(180))
-                .customParameters(Map.of("thinking", Map.of("type", "enabled", "budget_tokens", 512)))
+                .customParameters(Map.of("thinking", Map.of("type", "enabled", "budget_tokens", 256)))
                 .build();
     }
 
     /**
-     * 演示文稿页生成专用快速模型 (deepseek-v4-flash, temp 0.3, maxTokens 16384)
-     * thinking 开启 + budget_tokens 512: 推理保证结构/内容质量。
-     * 注意 max_tokens 是推理+输出总预算(实测模型真实推理可达 7000-17000 token,
-     * budget_tokens 只是提示非硬限) — 8192 会被推理吃空致 content 为空/截断(线上事故根因), 16384 留有充足输出余量。
+     * 演示文稿页生成专用快速模型 (deepseek-v4-flash, temp 0.3, maxTokens 32768)
+     * thinking 开启 + budget_tokens 256: 推理保证结构/内容质量。
+     * 注意 max_tokens 是推理+输出总预算(实测模型真实推理可达 23000+ 字符, budget_tokens
+     * 只是提示非硬限) — 16384 在复杂页(如 TCP 报文段格式)仍被吃空致 content 为空(线上失败根因),
+     * 32768 实测复杂页完整输出 12895 字符(finish=stop)。
      * 配套前端"生成中流式查看": 第一页生成完即可预览, 后续页持续点亮。
      */
     @Bean("slideChatModel")
     public ChatModel slideChatModel() {
-        log.info("初始化演示文稿页生成模型: deepseek-v4-flash (baseUrl={}, maxTokens=16384, thinking=budget512)", baseUrl);
+        log.info("初始化演示文稿页生成模型: deepseek-v4-flash (baseUrl={}, maxTokens=32768, thinking=budget256)", baseUrl);
         return OpenAiChatModel.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
                 .modelName("deepseek-v4-flash")
                 .temperature(0.3)
-                .maxTokens(16384)
-                .timeout(Duration.ofSeconds(180))
-                .customParameters(Map.of("thinking", Map.of("type", "enabled", "budget_tokens", 512)))
+                .maxTokens(32768)
+                .timeout(Duration.ofSeconds(240))
+                .customParameters(Map.of("thinking", Map.of("type", "enabled", "budget_tokens", 256)))
                 .build();
     }
 

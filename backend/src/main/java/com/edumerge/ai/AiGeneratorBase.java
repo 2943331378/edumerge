@@ -338,10 +338,10 @@ public abstract class AiGeneratorBase {
         return AI_CIRCUIT_BREAKER;
     }
 
-    /** 内容生成并行线程池 (2 线程, 仅用于分批并行 LLM 调用) */
+    /** 内容生成并行线程池 (4 线程, 仅用于分批并行 LLM 调用; 演示文稿页生成每批 4 页并行) */
     private static final ExecutorService PARALLEL_EXECUTOR;
     static {
-        PARALLEL_EXECUTOR = Executors.newFixedThreadPool(2);
+        PARALLEL_EXECUTOR = Executors.newFixedThreadPool(4);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             PARALLEL_EXECUTOR.shutdownNow();
         }));
@@ -379,6 +379,48 @@ public abstract class AiGeneratorBase {
                 T r1 = task1.call();
                 T r2 = task2.call();
                 return merger.apply(r1, r2);
+            } catch (Exception ex) {
+                throw new RuntimeException("串行回退也失败", ex);
+            }
+        }
+    }
+
+    /**
+     * 并行执行最多四个 LLM 生成任务，合并结果。任一失败则回退为串行。
+     * 演示文稿页生成每批 4 页并行 (DeepSeek 4 并发实测无限流)。
+     * 不足 4 个的任务传空结果 (如 () -> List.of()) 即可。
+     * @param merger 合并函数: 按任务顺序的 List<T> → merged
+     */
+    protected <T> T parallelGenerate4(java.util.concurrent.Callable<T> task1,
+                                       java.util.concurrent.Callable<T> task2,
+                                       java.util.concurrent.Callable<T> task3,
+                                       java.util.concurrent.Callable<T> task4,
+                                       java.util.function.Function<java.util.List<T>, T> merger) {
+        long start = System.currentTimeMillis();
+        try {
+            @SuppressWarnings("unchecked")
+            CompletableFuture<T>[] futures = new CompletableFuture[4];
+            java.util.concurrent.Callable<T>[] tasks = new java.util.concurrent.Callable[]{task1, task2, task3, task4};
+            for (int i = 0; i < 4; i++) {
+                final java.util.concurrent.Callable<T> t = tasks[i];
+                futures[i] = CompletableFuture.supplyAsync(() -> {
+                    try { return t.call(); } catch (Exception e) { throw new RuntimeException(e); }
+                }, PARALLEL_EXECUTOR);
+            }
+            java.util.List<T> results = new ArrayList<>(4);
+            for (CompletableFuture<T> f : futures) results.add(f.join());
+            T result = merger.apply(results);
+            log.info("并行生成4完成: 耗时={}ms", System.currentTimeMillis() - start);
+            return result;
+        } catch (Exception e) {
+            log.warn("并行生成4失败, 回退串行: {}", e.getMessage());
+            try {
+                java.util.List<T> results = new ArrayList<>(4);
+                results.add(task1.call());
+                results.add(task2.call());
+                results.add(task3.call());
+                results.add(task4.call());
+                return merger.apply(results);
             } catch (Exception ex) {
                 throw new RuntimeException("串行回退也失败", ex);
             }

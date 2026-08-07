@@ -224,15 +224,18 @@ class AiSlideGeneratorTest {
                 new AiSlideGenerator.OutlineItem(1, "页一"),
                 new AiSlideGenerator.OutlineItem(2, "页二"),
                 new AiSlideGenerator.OutlineItem(3, "页三"),
-                new AiSlideGenerator.OutlineItem(4, "页四"));
+                new AiSlideGenerator.OutlineItem(4, "页四"),
+                new AiSlideGenerator.OutlineItem(5, "页五"));
 
-        // 收到第 2 页后抛异常(模拟客户端断开): 第 3/4 页不再生成
+        // 收到第 2 页后抛异常(模拟客户端断开): 第 5 页所在批次不再启动。
+        // 注意: 每批 4 页并行, 回调发生在整批完成后 → 批 1(1-4)全部生成完(4 次调用),
+        // 批 2(5)不启动; 中断粒度 = 单批完成时间(并发提升的代价)
         assertThrows(RuntimeException.class, () -> generator.generatePagesStreaming(
                 "共享上下文", 1L, "test-uuid", null, null, outline,
                 r -> {
                     if (r.pageIndex() == 2) throw new RuntimeException("client disconnected");
                 }));
-        // 4 页 = 2 批: 第一批(1,2)完成, 第二批(3,4)不启动 → contentModel.chat 仅被调用 2 次
-        verify(contentModel, times(2)).chat(anyList());
+        // 5 页 = 2 批(4+1): 批 1 完成(4 次调用), 批 2 不启动 → contentModel.chat 调用 4 次
+        verify(contentModel, times(4)).chat(anyList());
     }
 }

@@ -169,32 +169,43 @@ public class AiSlideGenerator extends AiGeneratorBase {
     }
 
     /**
-     * 批量生成所有页(逐批回调式) — 共享上下文 + 每批 2 页并行(复用 AiGeneratorBase 的 2 线程池)。
+     * 批量生成所有页(逐批回调式) — 共享上下文 + 每批 4 页并行(复用 AiGeneratorBase 的 4 线程池)。
      * 每批生成完成后立即回调 onBatchPage(按页序), 由调用方落库+SSE 推送, 实现真流式:
      * 中断检查通过回调抛异常穿透本循环, LLM 中断粒度从"全部页(2-4 分钟)"降为"单批(20-40s)"。
      * 单页失败不影响其他页(结果带 error, 回调照常触发)。
+     * 不足 4 页的批次: 剩余任务传空列表 (() -> List.of()), 合并后无影响。
      */
     public void generatePagesStreaming(String context, Long docId, String docUuid,
                                        String studyMode, String examTrack,
                                        List<OutlineItem> outline,
                                        Consumer<PageResult> onBatchPage) {
-        for (int i = 0; i < outline.size(); i += 2) {
+        for (int i = 0; i < outline.size(); i += 4) {
             final int a = i;
             final int b = Math.min(i + 1, outline.size() - 1);
+            final int c = i + 2;
+            final int d = i + 3;
             if (b == a) {
-                // 奇数页: 单页直接生成, 不进入并行批次
+                // 仅剩 1 页: 单页直接生成, 不进入并行批次
                 onBatchPage.accept(generatePageWithContext(context, docId, docUuid, studyMode, examTrack,
                         outline.get(a).no(), outline.size(), outline.get(a).title()));
                 continue;
             }
-            List<PageResult> batch = parallelGenerate(
+            List<PageResult> batch = parallelGenerate4(
                     () -> List.of(generatePageWithContext(context, docId, docUuid, studyMode, examTrack,
                             outline.get(a).no(), outline.size(), outline.get(a).title())),
                     () -> List.of(generatePageWithContext(context, docId, docUuid, studyMode, examTrack,
                             outline.get(b).no(), outline.size(), outline.get(b).title())),
-                    (r1, r2) -> {
-                        List<PageResult> merged = new ArrayList<>(r1);
-                        merged.addAll(r2);
+                    c < outline.size()
+                            ? () -> List.of(generatePageWithContext(context, docId, docUuid, studyMode, examTrack,
+                                    outline.get(c).no(), outline.size(), outline.get(c).title()))
+                            : List::of,
+                    d < outline.size()
+                            ? () -> List.of(generatePageWithContext(context, docId, docUuid, studyMode, examTrack,
+                                    outline.get(d).no(), outline.size(), outline.get(d).title()))
+                            : List::of,
+                    (lists) -> {
+                        List<PageResult> merged = new ArrayList<>();
+                        for (List<PageResult> l : lists) merged.addAll(l);
                         return merged;
                     }
             );
@@ -254,9 +265,11 @@ public class AiSlideGenerator extends AiGeneratorBase {
 
                     【可视化要求(至少满足一项)】
                     - 每页至少一个可视化：内联 <svg>(流程/图形/数学)、<table>(对比/数据)、或 <pre class="mermaid">(图/时序)。
-                    - <svg> 设计规范(播放器窄屏会等比缩放 SVG, 过密布局会看不清):
-                      viewBox 建议 360~480 宽(勿超 600); 文字 font-size ≥13px;
-                      图形间距 ≥20px; 避免横向并排超过 4 个元素;
+                    - <svg> 设计规范(播放舞台大窗口展示, 需大而清晰; 窄屏会等比缩放):
+                      可视化图形必须独立占一行 —— 禁止放入 <div class="row"> 双列内
+                      (双列会把图压缩到半宽, 用户反馈图偏小);
+                      viewBox 建议宽度 340~400(勿超 430); 文字 font-size ≥14px(标题 ≥16px);
+                      图形间距 ≥20px; 横向并排不超过 4 个元素;
                       需要宽图时优先纵向分层而不是横向排满。
                     {MODE_HINT}
                     【输出格式】仅输出一个 ```html 代码块，代码块内是该页完整 HTML。不要输出代码块以外的任何文字。
