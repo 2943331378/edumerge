@@ -59,7 +59,18 @@ const LIGHT_BODY_STYLE = `
   .mermaid-error { color: oklch(0.55 0.16 75); font-size: 13px; border: 1px dashed oklch(0.55 0.16 75 / 0.6); border-radius: 6px; padding: 8px 12px; }
   .row { display: flex; gap: 20px; }
   .row > div { flex: 1; }
-  @media (max-width: 640px) { body { padding: 20px 24px; } }
+  /* SVG 自适应: width=100% 固定 height 的 svg 会比例失真/溢出(LLM 常输出该组合);
+     height:auto 让高度按 viewBox 等比推导, 内容不被横向压缩 */
+  svg { max-width: 100%; height: auto; display: block; }
+  /* 窄屏 .row 垂直堆叠: 双栏需各 ≥380px 才能完整显示固定宽 SVG(360px 级),
+     低于 880px 容器双栏会被压缩(SVG 内容缩至 9-10px 文字, 用户反馈"内容挤在一起");
+     640px 以下另减 body padding */
+  @media (max-width: 880px) {
+    .row { flex-direction: column; }
+  }
+  @media (max-width: 640px) {
+    body { padding: 20px 24px; }
+  }
 `;
 
 /** 暗色 = 品牌暖黑(oklch 0.16 0.015 50), 提亮赤陶与琥珀保证对比度 */
@@ -100,7 +111,18 @@ const DARK_BODY_STYLE = `
   .mermaid-error { color: oklch(0.70 0.14 75); font-size: 13px; border: 1px dashed oklch(0.70 0.14 75 / 0.6); border-radius: 6px; padding: 8px 12px; }
   .row { display: flex; gap: 20px; }
   .row > div { flex: 1; }
-  @media (max-width: 640px) { body { padding: 20px 24px; } }
+  /* SVG 自适应: width=100% 固定 height 的 svg 会比例失真/溢出(LLM 常输出该组合);
+     height:auto 让高度按 viewBox 等比推导, 内容不被横向压缩 */
+  svg { max-width: 100%; height: auto; display: block; }
+  /* 窄屏 .row 垂直堆叠: 双栏需各 ≥380px 才能完整显示固定宽 SVG(360px 级),
+     低于 880px 容器双栏会被压缩(SVG 内容缩至 9-10px 文字, 用户反馈"内容挤在一起");
+     640px 以下另减 body padding */
+  @media (max-width: 880px) {
+    .row { flex-direction: column; }
+  }
+  @media (max-width: 640px) {
+    body { padding: 20px 24px; }
+  }
 `;
 
 /**

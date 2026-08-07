@@ -254,6 +254,10 @@ public class AiSlideGenerator extends AiGeneratorBase {
 
                     【可视化要求(至少满足一项)】
                     - 每页至少一个可视化：内联 <svg>(流程/图形/数学)、<table>(对比/数据)、或 <pre class="mermaid">(图/时序)。
+                    - <svg> 设计规范(播放器窄屏会等比缩放 SVG, 过密布局会看不清):
+                      viewBox 建议 360~480 宽(勿超 600); 文字 font-size ≥13px;
+                      图形间距 ≥20px; 避免横向并排超过 4 个元素;
+                      需要宽图时优先纵向分层而不是横向排满。
                     {MODE_HINT}
                     【输出格式】仅输出一个 ```html 代码块，代码块内是该页完整 HTML。不要输出代码块以外的任何文字。
                     """.replace("{MODE_HINT}", modeHint);
