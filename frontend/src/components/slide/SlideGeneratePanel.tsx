@@ -175,8 +175,20 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
             <div className="mt-3 grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-1">
               {outline.map((p) => {
                 const st = pageState[p.no];
+                // OK 页可直接点击预览: 生成中流式查看 — 第一页生成完即可进入播放器, 后续页持续点亮
+                const clickable = st === "OK" && slideId != null;
                 return (
-                  <div key={p.no} className="flex items-center gap-2.5 rounded-xl border border-border/40 bg-card/70 px-3 py-2 transition-colors hover:bg-accent/40">
+                  <div
+                    key={p.no}
+                    role={clickable ? "button" : undefined}
+                    tabIndex={clickable ? 0 : undefined}
+                    onClick={clickable ? () => setPreviewSlideId(slideId) : undefined}
+                    onKeyDown={clickable ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPreviewSlideId(slideId); } } : undefined}
+                    title={clickable ? "点击预览本页" : undefined}
+                    className={`flex items-center gap-2.5 rounded-xl border border-border/40 bg-card/70 px-3 py-2 transition-colors ${
+                      clickable ? "cursor-pointer hover:bg-accent/60" : "hover:bg-accent/40"
+                    }`}
+                  >
                     <span className="w-6 shrink-0 text-center font-brand-heading text-sm font-semibold tabular-nums text-primary">{p.no}</span>
                     <span className="min-w-0 flex-1 truncate text-sm">{p.title}</span>
                     {st === "RUNNING" && (
@@ -251,25 +263,22 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
   );
 }
 
-/** 演示文稿播放器模态容器 */
+/**
+ * 演示文稿播放器模态容器 — 移动端全屏播放, 桌面端居中弹窗。
+ * 关闭走 SlideView 工具栏内关闭按钮(onClose 传入), 不放绝对定位 X:
+ * 绝对定位按钮会压在工具栏右上角(全屏/关闭)上造成重叠(2026-08-07 用户反馈)。
+ */
 export function SlideViewModal({ slideId, title, onClose }: { slideId: number; title?: string; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 md:p-6" role="dialog" aria-modal="true">
-      <div className="relative flex h-full max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border/40 bg-background shadow-xl">
-        <button
-          className="absolute right-2 top-2 z-10 rounded-full bg-background/80 p-1.5 text-muted-foreground hover:text-foreground"
-          onClick={onClose}
-          aria-label="关闭播放器"
-        >
-          <X className="h-4 w-4" />
-        </button>
-        <SlideViewInner slideId={slideId} title={title} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 md:p-6" role="dialog" aria-modal="true">
+      <div className="relative flex h-full w-full max-w-5xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-xl md:h-[92vh] md:rounded-2xl md:border md:border-border/40">
+        <SlideViewInner slideId={slideId} title={title} onClose={onClose} />
       </div>
     </div>
   );
 }
 
-function SlideViewInner(props: { slideId: number; title?: string }) {
+function SlideViewInner(props: { slideId: number; title?: string; onClose?: () => void }) {
   return (
     <div className="h-full min-h-[60vh]">
       <SlideView {...props} />

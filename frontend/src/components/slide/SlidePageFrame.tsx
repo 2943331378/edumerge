@@ -164,6 +164,7 @@ const SLIDE_PLAYER_JS = `(function () {
 
 function buildSrcdoc(html: string, isDark: boolean): string {
   // CSP 兜底: 禁网络/禁表单/禁弹窗; 内联脚本为播放器框架自身(sanitize 已剥除 LLM 输出中的 script)
+  // script 必须放 body 末尾: 放 head 时同步执行早于 body 解析, querySelectorAll 取空 → 动画永不初始化
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -171,10 +172,10 @@ function buildSrcdoc(html: string, isDark: boolean): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; form-action 'none'">
 <style>${isDark ? DARK_BODY_STYLE : LIGHT_BODY_STYLE}</style>
-<script>${SLIDE_PLAYER_JS}</script>
 </head>
 <body>
 ${html}
+<script>${SLIDE_PLAYER_JS}</script>
 </body>
 </html>`;
 }

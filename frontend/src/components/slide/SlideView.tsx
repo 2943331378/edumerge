@@ -129,6 +129,27 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
     if (currentIndex < (detail.totalPages || 1)) void loadPage(currentIndex + 1);
   }, [detail, currentIndex, loadPage]);
 
+  // 生成中轮询: 文稿仍 GENERATING 时每 3s 刷新详情+当前页 —
+  // 生成期间打开播放器, 已生成页立即可看, 新页完成自动点亮(流式查看体验)
+  useEffect(() => {
+    if (!detail || detail.status !== "GENERATING") return;
+    const timer = setInterval(() => {
+      if (!mountedRef.current || slideIdRef.current !== slideId) return;
+      request<SlideDetail>(`/slides/${slideId}`)
+        .then((d) => {
+          if (!mountedRef.current || slideIdRef.current !== slideId) return;
+          setDetail(d);
+          // 当前停留页若已生成且未入缓存 → 立即加载(此前显示"该页正在生成中")
+          const cur = d.pages.find((p) => p.pageIndex === currentIndex);
+          if (cur?.status === "COMPLETE" && !htmlCache.has(currentIndex)) {
+            void loadPage(currentIndex);
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [detail?.status, slideId, currentIndex, htmlCache, loadPage]);
+
   // ── 全屏(先于键盘 effect 定义, 避免 TDZ) ──
   const toggleFullscreen = useCallback(() => {
     if (!containerRef.current) return;
@@ -277,7 +298,7 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
   const progress = detail ? `${currentIndex} / ${detail.totalPages}` : "—";
 
   return (
-    <div ref={containerRef} className={`flex flex-col overflow-hidden rounded-xl border border-border/40 bg-background ${className}`}>
+    <div ref={containerRef} className={`flex h-full flex-col overflow-hidden rounded-xl border border-border/40 bg-background ${className}`}>
       {/* 工具栏: 翻页组 + 标题 + 分组动作(border-l 分隔) */}
       <div className="flex items-center gap-1 border-b border-border/40 bg-card/60 px-3 py-2">
         <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={prevPage} disabled={currentIndex <= 1} aria-label="上一页">
@@ -341,10 +362,11 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
         </div>
       </div>
 
-      {/* 内容区: 固定 16:9 舞台(米白纸感, 见 DESIGN.md surface-paper), 内容超高时 iframe 内滚动 */}
+      {/* 内容区: 舞台占满剩余空间(米白纸感, 见 DESIGN.md surface-paper), 内容超高时 iframe 内滚动 */}
+      {/* 注意: 不能加 aspect-video — flex column 中 flex-1+aspect-ratio 组合会令高度塌陷为 0, 非全屏时内容空白 */}
       <div className="relative mx-auto w-full max-w-5xl flex-1 overflow-hidden bg-[var(--surface-paper)] dark:bg-[var(--background)]">
         <div className="absolute inset-0 flex flex-col">
-          <div className="relative aspect-video w-full min-h-0 flex-1">
+          <div className="relative w-full min-h-0 flex-1">
             {loading && !pageHtml ? (
               <div className="absolute inset-0 flex items-center justify-center">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
