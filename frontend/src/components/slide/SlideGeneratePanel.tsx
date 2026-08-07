@@ -125,7 +125,7 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
             <Sparkles className="h-4 w-4 text-primary" />
             <h3 className="font-brand-heading text-base font-semibold">生成讲解演示文稿</h3>
           </div>
-          <Button variant="ghost" size="sm" onClick={cancel} aria-label="关闭">
+          <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={cancel} aria-label="关闭">
             <X className="h-4 w-4" />
           </Button>
         </div>
@@ -209,29 +209,29 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
           {phase === "done" && slideId && (
             <>
               {failedPages.length > 0 && (
-                <Button variant="outline" size="sm" onClick={retry} disabled={retrying}>
+                <Button variant="outline" size="sm" className="max-md:h-11" onClick={retry} disabled={retrying}>
                   <RotateCcw className={`mr-1 h-3.5 w-3.5 ${retrying ? "animate-spin" : ""}`} />
                   重试失败页
                 </Button>
               )}
-              <Button size="sm" onClick={() => onComplete(slideId)}>
+              <Button size="sm" className="max-md:h-11" onClick={() => onComplete(slideId)}>
                 <Play className="mr-1 h-3.5 w-3.5" /> 打开播放器
               </Button>
             </>
           )}
           {phase === "error" && (
-            <Button variant="outline" size="sm" onClick={cancel}>
+            <Button variant="outline" size="sm" className="max-md:h-11" onClick={cancel}>
               关闭
             </Button>
           )}
           {phase === "generating" && (
             <>
-              <Button variant="outline" size="sm" onClick={cancel}>
+              <Button variant="outline" size="sm" className="max-md:h-11" onClick={cancel}>
                 取消
               </Button>
               {/* P2: 首屏预览 — 已有成功页即可预览, 不用等全部生成完 */}
               {okCount > 0 && slideId && (
-                <Button variant="secondary" size="sm" onClick={() => setPreviewSlideId(slideId)}>
+                <Button variant="secondary" size="sm" className="max-md:h-11" onClick={() => setPreviewSlideId(slideId)}>
                   <Play className="mr-1 h-3.5 w-3.5" /> 预览已生成页({okCount})
                 </Button>
               )}

@@ -80,7 +80,7 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
             <FileText className="h-4 w-4 text-primary" />
             <h3 className="font-brand-heading text-base font-semibold">我的演示文稿</h3>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="关闭">
+          <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={onClose} aria-label="关闭">
             <X className="h-4 w-4" />
           </Button>
         </div>
@@ -89,7 +89,7 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
           {error && (
             <div className="flex flex-col items-center gap-2 rounded-lg border border-destructive/30 p-4 text-center">
               <p className="text-xs text-destructive">{error}</p>
-              <Button variant="outline" size="sm" onClick={load}>重试</Button>
+              <Button variant="outline" size="sm" className="max-md:h-11" onClick={load}>重试</Button>
             </div>
           )}
           {!error && items === null && (
@@ -129,13 +129,13 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100">
-                <Button variant="ghost" size="sm" onClick={() => renameItem(item)} aria-label="重命名">
+                <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={() => renameItem(item)} aria-label="重命名">
                   <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => deleteItem(item)} aria-label="删除" className="text-destructive hover:text-destructive">
+                <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11 text-destructive hover:text-destructive" onClick={() => deleteItem(item)} aria-label="删除">
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => onOpen(item.id)} aria-label="打开">
+                <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={() => onOpen(item.id)} aria-label="打开">
                   <Play className="h-4 w-4" />
                 </Button>
               </div>
