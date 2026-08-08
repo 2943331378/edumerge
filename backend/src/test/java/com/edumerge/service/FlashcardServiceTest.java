@@ -35,6 +35,8 @@ class FlashcardServiceTest {
     @Mock private DocumentService documentService;
     @Mock private SessionService sessionService;
     @Mock private com.edumerge.ai.AiFlashcardGenerator aiFlashcardGenerator;
+    @Mock private StatsService statsService;
+    @Mock private LearnerMemoryService learnerMemoryService;
 
     @InjectMocks
     private FlashcardService flashcardService;

@@ -181,6 +181,10 @@ app:
   slides:
     enabled: ${SLIDES_ENABLED:false}  # 演示文稿功能开关(上线期双保险), dev profile 覆盖为 true
 
+  lecture:
+    quota:
+      daily: ${LECTURE_DAILY_QUOTA:5}  # 每日可开始的讲解文稿生成次数
+
   rag:
     similarity-threshold: 0.35
     top-k: 5

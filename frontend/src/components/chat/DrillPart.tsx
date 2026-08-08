@@ -4,8 +4,16 @@ import { useState, useMemo } from "react";
 import { CheckCircle2, XCircle, Lightbulb, RotateCcw, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: any[] }) {
+interface DrillQuizItem {
+  id: number;
+  quizType: string;
+  options?: string[];
+  question?: string;
+  answer?: string;
+  explanation?: string;
+}
+
+export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: DrillQuizItem[] }) {
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [revealed, setRevealed] = useState<Record<number, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -81,7 +89,7 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
     });
   };
 
-  const isMultiCorrect = (quiz: any, userAnswer?: string) => {
+  const isMultiCorrect = (quiz: DrillQuizItem, userAnswer?: string) => {
     const correct = (quiz.options?.[0] || "").split(",").map((s: string) => s.trim()).sort();
     const user = (userAnswer || "").split(",").map((s: string) => s.trim()).filter(Boolean).sort();
     if (correct.length !== user.length) return false;
@@ -240,7 +248,7 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
                 /* Multi-select: checkboxes */
                 <div className="space-y-0.5">
                   {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                  {(options as any[]).map((opt: string, oi: number) => {
+                  {options.map((opt: string, oi: number) => {
                     const correctAnswers = (correctAnswer || "").split(",").map((s: string) => s.trim());
                     const selectedAnswers = (selected || "").split(",").map((s: string) => s.trim()).filter(Boolean);
                     const isSelected = selectedAnswers.includes(opt);
@@ -276,7 +284,7 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
                 /* Multiple Choice: clickable options */
                 <div className="space-y-0.5">
                   {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                  {(options as any[]).map((opt: string, oi: number) => {
+                  {options.map((opt: string, oi: number) => {
                     const isCorrect = oi === 0;
                     const isSelected = selected === opt;
                     const showResult = submitted;

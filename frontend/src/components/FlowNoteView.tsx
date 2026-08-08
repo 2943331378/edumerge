@@ -281,7 +281,7 @@ export function FlowNoteView({ docId, docStatus, embedded, onContextChange, onGe
             <div className="text-center space-y-1.5">
               <p className="text-sm font-medium">尚无学习日志</p>
               <p className="text-xs text-muted-foreground/50 max-w-xs">
-                与 AI 对话 5 轮后系统自动提取，或点击"从对话提取"手动生成
+                与 AI 对话 5 轮后系统自动提取，或点击“从对话提取”手动生成
               </p>
             </div>
             <Button onClick={handleExtract} disabled={extracting || !docId} className="rounded-xl gap-2 h-9">

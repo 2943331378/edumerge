@@ -8,6 +8,26 @@ import { Maximize2, Loader2, Printer, UnfoldVertical, FoldVertical, Image } from
 import { toast } from "sonner";
 import { MindMapNodePanel, type NodeDataItem } from "./MindMapNodePanel";
 
+type MindMapTransformerInstance = {
+  transform(markdown: string): { root: IPureNode };
+};
+
+type MindMapInstance = {
+  setData(root: IPureNode, options?: unknown): unknown;
+  fit(): unknown;
+  destroy(): unknown;
+  zoom?: { scaleExtent(values: [number, number]): unknown };
+};
+
+type MindMapConstructor = {
+  create(svg: SVGSVGElement, options: unknown, root: IPureNode): MindMapInstance;
+};
+
+type EnhancedPureNode = IPureNode & {
+  data?: { id?: string };
+  children?: IPureNode[];
+};
+
 interface MindMapViewerProps {
   markdown: string;
   nodeData?: NodeDataItem[] | null;
@@ -19,7 +39,7 @@ interface MindMapViewerProps {
 export function MindMapViewer({ markdown, nodeData, className = "", onContextChange }: MindMapViewerProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const mmRef = useRef<any>(null);
+  const mmRef = useRef<MindMapInstance | null>(null);
   const rootRef = useRef<IPureNode | null>(null);
   const [ready, setReady] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -36,8 +56,8 @@ export function MindMapViewer({ markdown, nodeData, className = "", onContextCha
   }, [onContextChange]);
 
   // 动态导入 markmap（减少主 bundle 体积，D3.js + markmap 约 200KB+）
-  const transformerRef = useRef<any>(null);
-  const MarkmapRef = useRef<any>(null);
+  const transformerRef = useRef<MindMapTransformerInstance | null>(null);
+  const MarkmapRef = useRef<MindMapConstructor | null>(null);
 
   /** 品牌色梯度: 深度1=赤陶, 深度2=琥珀, 更深=石板灰。深色主题使用高亮度色值 */
   const colorByDepth = useCallback((node: INode): string => {
@@ -165,11 +185,12 @@ export function MindMapViewer({ markdown, nodeData, className = "", onContextCha
     }
 
     function walkTree(node: IPureNode) {
+      const enhanced = node as EnhancedPureNode;
       const key = normalizeHeading(node.content ?? "");
       const match = nodeMap.get(key);
 
-      if (match && (node as any).data?.id != null) {
-        const dataId = (node as any).data.id;
+      if (match && enhanced.data?.id != null) {
+        const dataId = enhanced.data.id;
         const nodeGroup = svg!.querySelector(`[data-id="${dataId}"]`) as SVGElement | null;
         if (nodeGroup) {
           const circle = nodeGroup.querySelector("circle");
@@ -194,8 +215,8 @@ export function MindMapViewer({ markdown, nodeData, className = "", onContextCha
         }
       }
 
-      if ((node as any).children) {
-        for (const child of (node as any).children) {
+      if (enhanced.children) {
+        for (const child of enhanced.children) {
           walkTree(child);
         }
       }

@@ -12,7 +12,7 @@ import {
   Upload, NotebookText, GitFork, Layers, HelpCircle, BookOpen,
   ChevronLeft, ChevronRight, Check, RotateCcw, ArrowRight, ArrowLeft,
   Sparkles, X, FileText, Lightbulb, HelpCircleIcon, Link2, ListTodo,
-  Lock, Play,
+  Lock, Play, type LucideIcon,
 } from "lucide-react";
 
 /* ─── Step definitions ─── */
@@ -207,7 +207,12 @@ function DemoNote() {
 /* ═══════════════════════════════════════════
    Step 3: 思维导图 (CSS Tree)
    ═══════════════════════════════════════════ */
-function MindMapNode({ node, depth = 0 }: { node: { name: string; children?: any[] }; depth?: number }) {
+interface DemoMindMapNode {
+  name: string;
+  children?: DemoMindMapNode[];
+}
+
+function MindMapNode({ node, depth = 0 }: { node: DemoMindMapNode; depth?: number }) {
   const bgColors = ["bg-primary/10", "bg-amber-500/10", "bg-teal-500/10", "bg-teal-500/10"];
   const textColors = ["text-primary", "text-amber-600 dark:text-amber-400", "text-teal-600 dark:text-teal-400", "text-teal-600 dark:text-teal-400"];
   const colorIdx = depth % 4;
@@ -550,7 +555,7 @@ function DemoQuiz() {
 /* ═══════════════════════════════════════════
    Step 6: 学习日志
    ═══════════════════════════════════════════ */
-const CATEGORY_MAP: Record<string, { label: string; icon: any; color: string; bg: string }> = {
+const CATEGORY_MAP: Record<string, { label: string; icon: LucideIcon; color: string; bg: string }> = {
   insight: { label: "洞察", icon: Lightbulb, color: "text-amber-500", bg: "bg-amber-500/10" },
   question: { label: "疑问", icon: HelpCircleIcon, color: "text-primary", bg: "bg-primary/10" },
   connection: { label: "关联", icon: Link2, color: "text-primary", bg: "bg-primary/10" },

@@ -2,8 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { getStats, getAiUsage, getStorageInfo, type AiUsageItem, type StorageInfo } from "@/lib/api";
+import {
+  getLectureStats,
+  getLectureQuotaUsers,
+  updateLectureQuotaUser,
+  type LectureQuotaUser,
+  type LectureStats,
+} from "@/lib/lecture";
 import { StatusBadge } from "@/components/admin/StatusBadge";
-import { Server, Database, Cpu, HardDrive, Brain, FileText, Zap, BarChart3 } from "lucide-react";
+import { Server, Database, Cpu, HardDrive, Brain, FileText, BarChart3 } from "lucide-react";
+import { toast } from "sonner";
 
 const formatSize = (bytes: number) => {
   if (bytes < 1024) return bytes + " B";
@@ -18,19 +26,30 @@ interface ServiceItem {
 
 export default function AdminSystemPage() {
   const [stats, setStats] = useState<Record<string, number> | null>(null);
+  const [lectureStats, setLectureStats] = useState<LectureStats | null>(null);
+  const [quotaUsers, setQuotaUsers] = useState<LectureQuotaUser[]>([]);
+  const [quotaDrafts, setQuotaDrafts] = useState<Record<number, number>>({});
   const [aiUsage, setAiUsage] = useState<AiUsageItem[]>([]);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([getStats().catch(() => null), getAiUsage().catch(() => [] as AiUsageItem[]), getStorageInfo().catch(() => null)])
-      .then(([s, a, st]) => {
+    Promise.all([
+      getStats().catch(() => null),
+      getLectureStats().catch(() => null),
+      getLectureQuotaUsers().catch(() => [] as LectureQuotaUser[]),
+      getAiUsage().catch(() => [] as AiUsageItem[]),
+      getStorageInfo().catch(() => null),
+    ])
+      .then(([s, l, q, a, st]) => {
         if (s) {
           const m = s.dataAssetMetrics;
           setStats({ documents: m.totalDocuments, chars: m.totalCharsProcessed, decks: m.totalDecks,
             mindMaps: m.totalMindMaps, notes: m.totalStudyNotes, flashcards: m.totalFlashcards,
             quizzes: m.totalQuizzes, chats: m.totalChatExchanges, coverage: Math.round((m.vectorCoverageRate ?? 1) * 100) });
         }
+        if (l) setLectureStats(l);
+        setQuotaUsers(q);
         setAiUsage(a);
         setStorage(st);
       })
@@ -47,6 +66,21 @@ export default function AdminSystemPage() {
     { name: "RabbitMQ", version: "3.13.6", status: "running", detail: "端口 5672", icon: <Server className="h-4 w-4" /> },
     { name: "Next.js 前端", version: "16.2.4", status: "running", detail: "端口 3000", icon: <Server className="h-4 w-4" /> },
   ];
+
+  const saveQuota = async (userId: number) => {
+    const limit = quotaDrafts[userId];
+    if (!limit || limit < 1) {
+      toast.error("每日配额至少为 1");
+      return;
+    }
+    try {
+      const updated = await updateLectureQuotaUser(userId, limit);
+      setQuotaUsers(updated);
+      toast.success("配额已更新");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "更新配额失败");
+    }
+  };
 
   if (loading) {
     return <div className="h-[200px] animate-pulse rounded-[10px] bg-muted" />;
@@ -89,6 +123,130 @@ export default function AdminSystemPage() {
                 <div className="mt-1 text-base font-bold tabular-nums">{val}</div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Lecture Stats */}
+      {lectureStats && (
+        <div>
+          <h2 className="mb-4 flex items-center gap-2 text-[15px] font-semibold">
+            <FileText className="h-4 w-4" />
+            讲解文稿看板
+          </h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              ["文稿总数", lectureStats.total],
+              ["已完成", lectureStats.complete],
+              ["部分完成", lectureStats.partial],
+              ["生成中", lectureStats.generating],
+              ["失败文稿", lectureStats.failed],
+              ["成功场景", lectureStats.completeScenes],
+            ].map(([label, val]) => (
+              <div key={label} className="rounded-[10px] border border-border bg-card p-4 shadow-sm">
+                <div className="text-[11px] text-muted-foreground">{label}</div>
+                <div className="mt-1 text-base font-bold tabular-nums">{val}</div>
+              </div>
+            ))}
+          </div>
+          {lectureStats.recent.length > 0 && (
+            <div className="mt-3 overflow-hidden rounded-[10px] border border-border bg-card shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full text-[13px] tabular-nums">
+                  <thead>
+                    <tr className="bg-muted/50 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      <th className="px-4 py-2.5">文稿</th>
+                      <th className="px-4 py-2.5">状态</th>
+                      <th className="px-4 py-2.5">场景数</th>
+                      <th className="px-4 py-2.5">创建时间</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lectureStats.recent.slice(0, 5).map((item) => (
+                      <tr key={item.id} className="border-b border-border/50 hover:bg-muted/30">
+                        <td className="max-w-[260px] truncate px-4 py-2.5 font-medium">{item.title}</td>
+                        <td className="px-4 py-2.5">
+                          <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                            item.status === "COMPLETE"
+                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                              : item.status === "GENERATING"
+                                ? "bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                                : item.status === "FAILED"
+                                  ? "bg-red-500/10 text-red-600 dark:text-red-400"
+                                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                          }`}>
+                            {item.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5">{item.totalScenes}</td>
+                        <td className="px-4 py-2.5 text-muted-foreground">{item.createdAt ?? "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Quota Management */}
+      {quotaUsers.length > 0 && (
+        <div className="rounded-[10px] border border-border bg-card shadow-sm">
+          <div className="flex items-center justify-between border-b border-border/50 px-5 py-4">
+            <h2 className="flex items-center gap-2 text-[13px] font-semibold">
+              <FileText className="h-4 w-4" />
+              讲解文稿配额管理
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[13px] tabular-nums">
+              <thead>
+                <tr className="bg-muted/50 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  <th className="px-4 py-2.5">用户</th>
+                  <th className="px-4 py-2.5">每日上限</th>
+                  <th className="px-4 py-2.5">今日已用</th>
+                  <th className="px-4 py-2.5">剩余</th>
+                  <th className="px-4 py-2.5">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {quotaUsers.slice(0, 20).map((user) => (
+                  <tr key={user.userId} className="border-b border-border/50 hover:bg-muted/30">
+                    <td className="px-4 py-2.5 font-medium">
+                      {user.displayName ?? user.username}
+                      <span className="ml-1.5 text-[11px] text-muted-foreground">@{user.username}</span>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={quotaDrafts[user.userId] ?? user.limit}
+                        onChange={(e) =>
+                          setQuotaDrafts((prev) => ({
+                            ...prev,
+                            [user.userId]: Number(e.target.value),
+                          }))
+                        }
+                        className="w-20 rounded-md border border-border/50 bg-muted/30 px-2 py-1.5 text-[13px] outline-none focus:border-primary/50"
+                      />
+                    </td>
+                    <td className="px-4 py-2.5">{user.used}</td>
+                    <td className="px-4 py-2.5">{user.remaining}</td>
+                    <td className="px-4 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => saveQuota(user.userId)}
+                        className="rounded-md border border-border/60 px-2.5 py-1.5 text-[12px] text-foreground/70 hover:bg-muted transition-colors"
+                      >
+                        保存
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

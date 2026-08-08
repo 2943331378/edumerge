@@ -51,12 +51,28 @@ export interface MessageData {
   toolSteps?: Array<{ toolName: string; title: string; status: "running" | "done"; detail?: string }>;
 }
 
+interface DrillPartItem {
+  id: number;
+  quizType: string;
+  options?: string[];
+  question?: string;
+}
+
 /** 从 React children 递归提取纯文本（用于 mermaid 代码块取源码） */
 function extractText(node: unknown): string {
   if (typeof node === "string") return node;
   if (Array.isArray(node)) return node.map(extractText).join("");
   if (node && typeof node === "object" && "props" in node) return extractText((node as { props: { children?: unknown } }).props.children);
   return "";
+}
+
+function extractLanguage(child: unknown): string | undefined {
+  if (!child || typeof child !== "object" || !("props" in child)) return undefined;
+  const className = (child as { props?: { className?: string } }).props?.className;
+  if (!className) return undefined;
+  const match = className.match(/language-([\w+-]+)/);
+  if (match) return match[1];
+  return className.replace(/^(language-|lang-)/, "") || undefined;
 }
 
 /** 将 \( \) \[ \] 转为 remarkMath 支持的 $ $$ */
@@ -208,7 +224,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
               components={{
                 pre: ({ children }) => {
                   const child = children as { props?: { className?: string; children?: unknown } } | undefined;
-                  const lang = child?.props?.className?.replace(/^(language-|lang-)/, "") || undefined;
+                  const lang = extractLanguage(child);
                   if (lang === "mermaid") return <MermaidDiagram code={extractText(child?.props?.children)} />;
                   return <CodeBlock language={lang}>{children}</CodeBlock>;
                 },
@@ -287,12 +303,11 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
               />
             ))}
             {/* DRILL part — 内嵌答题（测验/闪卡） */}
-            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {message.parts?.filter((p) => p.type === "drill").map((p, i) => (
               <DrillPart
                 key={i}
                 type={(p.data.type as string) === "flashcard" ? "flashcard" : "quiz"}
-                items={(p.data.items ?? []) as any[]}
+                items={p.data.items ? (p.data.items as DrillPartItem[]) : []}
               />
             ))}
             {/* Action result / navigation card */}
@@ -313,7 +328,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                 components={{
                   pre: ({ children }) => {
                     const child = children as { props?: { className?: string; children?: unknown } } | undefined;
-                    const lang = child?.props?.className?.replace(/^(language-|lang-)/, "") || undefined;
+                    const lang = extractLanguage(child);
                     if (lang === "mermaid") return <MermaidDiagram code={extractText(child?.props?.children)} />;
                     return <CodeBlock language={lang}>{children}</CodeBlock>;
                   },

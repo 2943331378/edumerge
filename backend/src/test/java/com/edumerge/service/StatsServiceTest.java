@@ -12,9 +12,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Collections;
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -57,9 +54,7 @@ class StatsServiceTest {
         // Mock: 3 completed docs, 10 chunks with content
         when(documentMapper.selectCount(any())).thenReturn(3L);
 
-        DocumentChunk chunk1 = DocumentChunk.builder().content("Hello world").build();
-        DocumentChunk chunk2 = DocumentChunk.builder().content("RAG retrieval augmented generation").build();
-        when(documentChunkMapper.selectList(any())).thenReturn(List.of(chunk1, chunk2));
+        when(documentChunkMapper.sumContentLength()).thenReturn(123L);
         when(documentChunkMapper.selectCount(any())).thenReturn(10L);
 
         when(cardDeckMapper.selectCount(any())).thenReturn(5L);
@@ -85,7 +80,6 @@ class StatsServiceTest {
     @Test
     void calculate_emptyDatabase_returnsZeros() {
         when(documentMapper.selectCount(any())).thenReturn(0L);
-        when(documentChunkMapper.selectList(any())).thenReturn(Collections.emptyList());
         when(documentChunkMapper.selectCount(any())).thenReturn(0L);
         when(cardDeckMapper.selectCount(any())).thenReturn(0L);
         when(mindMapMapper.selectCount(any())).thenReturn(0L);
@@ -104,7 +98,6 @@ class StatsServiceTest {
     @Test
     void calculate_efficiencyMetrics_present() {
         when(documentMapper.selectCount(any())).thenReturn(1L);
-        when(documentChunkMapper.selectList(any())).thenReturn(Collections.emptyList());
         when(documentChunkMapper.selectCount(any())).thenReturn(0L);
         when(cardDeckMapper.selectCount(any())).thenReturn(0L);
         when(mindMapMapper.selectCount(any())).thenReturn(0L);
@@ -123,7 +116,6 @@ class StatsServiceTest {
     @Test
     void calculate_governanceMetrics_present() {
         when(documentMapper.selectCount(any())).thenReturn(1L);
-        when(documentChunkMapper.selectList(any())).thenReturn(Collections.emptyList());
         when(documentChunkMapper.selectCount(any())).thenReturn(0L);
         when(cardDeckMapper.selectCount(any())).thenReturn(0L);
         when(mindMapMapper.selectCount(any())).thenReturn(0L);
@@ -142,7 +134,6 @@ class StatsServiceTest {
     @Test
     void generateReport_containsMarkdownHeaders() {
         when(documentMapper.selectCount(any())).thenReturn(1L);
-        when(documentChunkMapper.selectList(any())).thenReturn(Collections.emptyList());
         when(documentChunkMapper.selectCount(any())).thenReturn(0L);
         when(cardDeckMapper.selectCount(any())).thenReturn(0L);
         when(mindMapMapper.selectCount(any())).thenReturn(0L);
@@ -166,7 +157,6 @@ class StatsServiceTest {
 
         // 验证下一次 calculate 能拿到评测指标
         when(documentMapper.selectCount(any())).thenReturn(0L);
-        when(documentChunkMapper.selectList(any())).thenReturn(Collections.emptyList());
         when(documentChunkMapper.selectCount(any())).thenReturn(0L);
         when(cardDeckMapper.selectCount(any())).thenReturn(0L);
         when(mindMapMapper.selectCount(any())).thenReturn(0L);

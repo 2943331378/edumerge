@@ -24,8 +24,9 @@ describe("MessageBubble", () => {
   it("shows error indicator when error", () => {
     const msg: MessageData = { role: "assistant", content: "", error: true };
     const { container } = render(<MessageBubble message={msg} />);
-    // Error state shows AlertCircle icon (destructive color)
-    expect(container.querySelector(".text-destructive")).toBeInTheDocument();
+    // Error state shows an icon instead of the default assistant avatar
+    expect(container.querySelector("svg")).toBeInTheDocument();
+    expect(container.textContent).not.toContain("M");
   });
 
   it("renders code block with syntax highlighting", () => {

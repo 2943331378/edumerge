@@ -66,8 +66,8 @@ export function getSummary() {
   let totalQuizzes = 0;
   let totalChats = 0;
   let firstSuccessTime: number | null = null;
-  let stepViews: Record<number, number> = {};
-  let ctaClicks: Record<string, number> = {};
+  const stepViews: Record<number, number> = {};
+  const ctaClicks: Record<string, number> = {};
   const dailyActivity: Record<string, number> = {};
 
   for (const entry of events) {

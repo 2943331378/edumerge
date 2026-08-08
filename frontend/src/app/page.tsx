@@ -39,8 +39,8 @@ import {
   FileText, Loader2, X, Menu, Search, LogOut, User, BookOpen,
   CheckCircle2, Folder, PanelLeftClose, Sparkles, Presentation,
 } from "lucide-react";
-import { SlideGeneratePanel, SlideViewModal } from "@/components/slide/SlideGeneratePanel";
-import { SlideListModal } from "@/components/slide/SlideListModal";
+import { LectureGenerateModal, LectureViewModal } from "@/components/lecture/LectureGenerateModal";
+import { LectureListModal } from "@/components/lecture/LectureListModal";
 
 const STEPS: StepDef[] = [
   { id: 1, label: "文档大纲", icon: Upload },
@@ -239,11 +239,10 @@ export default function HomePage() {
   const isDockEligible = useMediaQuery("(min-width: 1280px)");
   const tutorMode = tutorPinned && isDockEligible ? "docked" : "overlay";
   const [showKnowledgeGraph, setShowKnowledgeGraph] = useState(false);
-  const [slidePanelOpen, setSlidePanelOpen] = useState(false);
-  const [slideViewId, setSlideViewId] = useState<number | null>(null);
-  const [slideListOpen, setSlideListOpen] = useState(false);
-  const [slideFeatureOn, setSlideFeatureOn] = useState(false);
-  const lastSlideGenerateAtRef = useRef(0); // 生成冷却(30s), 与其他 AI 生成视图一致, 防反复点击消耗配额
+  const [lecturePanelOpen, setLecturePanelOpen] = useState(false);
+  const [lectureViewId, setLectureViewId] = useState<number | null>(null);
+  const [lectureListOpen, setLectureListOpen] = useState(false);
+  const lastLectureGenerateAtRef = useRef(0); // 生成冷却(30s), 与其他 AI 生成视图一致, 防反复点击消耗配额
   const [docSearch, setDocSearch] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -582,15 +581,6 @@ export default function HomePage() {
     return () => clearTimeout(t);
   }, [loadSessions]);
 
-  // 演示文稿功能开关(后端 app.slides.enabled)
-  useEffect(() => {
-    let cancelled = false;
-    request<{ enabled: boolean }>("/slides/feature")
-      .then((d) => { if (!cancelled) setSlideFeatureOn(!!d?.enabled); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, []);
-
   // Auth guard: redirect to landing page if not authenticated
   useEffect(() => {
     if (!auth.loading && !auth.token) {
@@ -755,36 +745,32 @@ export default function HomePage() {
               <div className="flex items-center justify-between px-1 pb-2 pt-0.5">
                 <span className="text-xs text-muted-foreground">大纲就绪</span>
                 <div className="flex items-center gap-1.5">
-                  {slideFeatureOn && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setSlideListOpen(true)}
-                        className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-xs font-medium text-foreground/60 hover:bg-foreground/5 transition-colors shrink-0"
-                        title="查看本讲义已生成的演示文稿"
-                      >
-                        <FileText className="h-3.5 w-3.5 opacity-60" />
-                        我的文稿
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const now = Date.now();
-                          if (now - lastSlideGenerateAtRef.current < 30_000) {
-                            toast.info("生成过于频繁，请稍后再试");
-                            return;
-                          }
-                          lastSlideGenerateAtRef.current = now;
-                          setSlidePanelOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors shrink-0"
-                        title="把本讲义做成可播放、带动画的讲解演示文稿"
-                      >
-                        <Presentation className="h-3.5 w-3.5 opacity-80" />
-                        生成讲解文稿
-                      </button>
-                    </>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setLectureListOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-xs font-medium text-foreground/60 hover:bg-foreground/5 transition-colors shrink-0"
+                    title="查看本讲义已生成的讲解文稿"
+                  >
+                    <FileText className="h-3.5 w-3.5 opacity-60" />
+                    我的文稿
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const now = Date.now();
+                      if (now - lastLectureGenerateAtRef.current < 30_000) {
+                        toast.info("生成过于频繁，请稍后再试");
+                        return;
+                      }
+                      lastLectureGenerateAtRef.current = now;
+                      setLecturePanelOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors shrink-0"
+                    title="把本讲义做成可播放、带动画的讲解文稿"
+                  >
+                    <Presentation className="h-3.5 w-3.5 opacity-80" />
+                    生成讲解文稿
+                  </button>
                 </div>
               </div>
               <div className="min-h-0 flex-1">
@@ -1233,32 +1219,35 @@ export default function HomePage() {
             />
           ) : renderStep()}
 
-          {/* 演示文稿: 生成面板 + 播放器模态 */}
-          {slidePanelOpen && activeSession && (
-            <SlideGeneratePanel
+          {/* 讲解文稿: 生成向导 + 课堂播放器 */}
+          {lecturePanelOpen && activeSession && (
+            <LectureGenerateModal
               docId={activeSession.docId}
               title={activeSession.fileName ?? activeSession.title}
-              onClose={() => setSlidePanelOpen(false)}
-              onComplete={(slideId) => {
-                setSlidePanelOpen(false);
-                setSlideViewId(slideId);
+              sectionContext={activeCache?.sectionContext}
+              startChunk={activeCache?.startChunk}
+              endChunk={activeCache?.endChunk}
+              onClose={() => setLecturePanelOpen(false)}
+              onOpen={(lectureId) => {
+                setLecturePanelOpen(false);
+                setLectureViewId(lectureId);
               }}
             />
           )}
-          {slideViewId && (
-            <SlideViewModal
-              slideId={slideViewId}
-              title="讲解演示文稿"
-              onClose={() => setSlideViewId(null)}
+          {lectureViewId && (
+            <LectureViewModal
+              lectureId={lectureViewId}
+              title="讲解文稿"
+              onClose={() => setLectureViewId(null)}
             />
           )}
-          {slideListOpen && activeSession && (
-            <SlideListModal
+          {lectureListOpen && activeSession && (
+            <LectureListModal
               docId={activeSession.docId}
-              onClose={() => setSlideListOpen(false)}
-              onOpen={(slideId) => {
-                setSlideListOpen(false);
-                setSlideViewId(slideId);
+              onClose={() => setLectureListOpen(false)}
+              onOpen={(lectureId) => {
+                setLectureListOpen(false);
+                setLectureViewId(lectureId);
               }}
             />
           )}
