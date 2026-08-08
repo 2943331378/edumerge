@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { getTrackLabel } from "@/components/ExamModeToggle";
 import {
   CheckCircle2,
   Loader2,
@@ -36,6 +37,8 @@ interface LectureGenerateModalProps {
   startChunk?: number;
   endChunk?: number;
   sectionIds?: string[];
+  initialTone?: LectureTone;
+  examTrack?: string;
   onClose: () => void;
   onOpen: (lectureId: number) => void;
 }
@@ -81,12 +84,14 @@ export function LectureGenerateModal({
   startChunk,
   endChunk,
   sectionIds,
+  initialTone,
+  examTrack,
   onClose,
   onOpen,
 }: LectureGenerateModalProps) {
   const [phase, setPhase] = useState<Phase>("form");
   const [targetMinutes, setTargetMinutes] = useState(10);
-  const [tone, setTone] = useState<LectureTone>("UNDERSTAND");
+  const [tone, setTone] = useState<LectureTone>(initialTone ?? "UNDERSTAND");
   const [scopeText, setScopeText] = useState(sectionContext ?? "");
   const [rangeMode, setRangeMode] = useState<"all" | "sections" | "custom">("sections");
   const [outline, setOutline] = useState<DocumentOutline | null>(null);
@@ -227,6 +232,7 @@ export function LectureGenerateModal({
         endChunk: selectedRange.end,
         targetMinutes,
         tone,
+        examTrack,
       });
       setDetail(data);
       const initial: Record<number, SceneState> = {};
@@ -247,6 +253,7 @@ export function LectureGenerateModal({
     selectedRangeSections,
     targetMinutes,
     tone,
+    examTrack,
   ]);
 
   const handleStart = useCallback(() => {
@@ -391,15 +398,19 @@ export function LectureGenerateModal({
                     </button>
                   ))}
                 </div>
+                {examTrack && tone === "EXAM" && (
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    当前文档赛道：{getTrackLabel(examTrack)}
+                  </p>
+                )}
               </div>
 
               <div>
                 <p className="text-sm font-semibold">讲解风格</p>
-                <div className="mt-2 grid grid-cols-3 gap-2">
+                <div className="mt-2 grid grid-cols-2 gap-2">
                   {[
                     { value: "UNDERSTAND" as const, label: "理解" },
                     { value: "EXAM" as const, label: "应试" },
-                    { value: "HEURISTIC" as const, label: "启发" },
                   ].map((item) => (
                     <button
                       key={item.value}

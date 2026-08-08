@@ -56,7 +56,8 @@ public class LectureController {
                 intValue(body.get("startChunk")),
                 intValue(body.get("endChunk")),
                 intValue(body.get("targetMinutes")),
-                stringValue(body.get("tone")));
+                stringValue(body.get("tone")),
+                stringValue(body.get("examTrack")));
         return Result.success(lectureService.getDetail(lecture.getId()));
     }
 

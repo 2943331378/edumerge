@@ -30,6 +30,7 @@ public class Lecture {
 
     private Integer targetMinutes;
     private String tone;
+    private String examTrack;
     private String sectionContext;
     private Integer startChunk;
     private Integer endChunk;

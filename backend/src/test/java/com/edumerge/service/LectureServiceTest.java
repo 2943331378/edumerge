@@ -94,7 +94,7 @@ class LectureServiceTest {
                 .build();
         when(sceneMapper.selectOne(any())).thenReturn(existing, null);
         when(lectureGenerator.generateScene(
-                anyLong(), anyString(), isNull(), isNull(), isNull(), isNull(),
+                anyLong(), anyString(), isNull(), isNull(), isNull(), isNull(), isNull(),
                 anyInt(), anyInt(), any(LectureGenerator.OutlineItem.class)))
                 .thenReturn(new LectureGenerator.SceneResult(
                         2, "场景二", "concept", "concept", 45,
@@ -104,11 +104,32 @@ class LectureServiceTest {
         Lecture result = lectureService.generateStreaming(1L, evt -> events.add(evt.sceneNo()));
 
         verify(lectureGenerator, times(1)).generateScene(
-                anyLong(), anyString(), isNull(), isNull(), isNull(), isNull(),
+                anyLong(), anyString(), isNull(), isNull(), isNull(), isNull(), isNull(),
                 anyInt(), anyInt(), any(LectureGenerator.OutlineItem.class));
         verify(sceneMapper, times(1)).upsertScene(any(LectureScene.class));
         assertEquals(List.of(1, 2), events);
         assertEquals(LectureService.STATUS_COMPLETE, result.getStatus());
+    }
+
+    @Test
+    void createDraft_persistsExamTrackAndForwardsToGenerator() {
+        Document doc = Document.builder().id(10L).documentId("uuid").userId(1L).title("教材").build();
+        when(documentService.getById(10L)).thenReturn(doc);
+        List<LectureGenerator.OutlineItem> outline = List.of(
+                new LectureGenerator.OutlineItem(1, "概念", "concept", "concept", 45, "k"));
+        when(lectureGenerator.generateOutline(
+                anyLong(), anyString(), anyString(), anyInt(), anyInt(), anyInt(),
+                anyString(), anyString()))
+                .thenReturn(outline);
+
+        Lecture created = lectureService.createDraft(
+                10L, "Title", List.of("s1"), "range", "ctx", 1, 2, 10, "EXAM", "KAOGONG_XINGCE");
+
+        verify(lectureGenerator).generateOutline(
+                anyLong(), anyString(), anyString(), anyInt(), anyInt(), anyInt(),
+                eq("EXAM"), eq("KAOGONG_XINGCE"));
+        assertEquals("EXAM", created.getTone());
+        assertEquals("KAOGONG_XINGCE", created.getExamTrack());
     }
 
     @Test

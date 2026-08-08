@@ -1221,6 +1221,8 @@ export default function HomePage() {
               startChunk={activeCache?.startChunk}
               endChunk={activeCache?.endChunk}
               sectionIds={activeCache?.lectureSectionIds}
+              initialTone={activeDocMode.studyMode === "EXAM" ? "EXAM" : "UNDERSTAND"}
+              examTrack={activeDocMode.examTrack ?? undefined}
               onClose={() => setLecturePanelOpen(false)}
               onOpen={(lectureId) => {
                 setLecturePanelOpen(false);

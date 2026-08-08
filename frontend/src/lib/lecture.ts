@@ -5,7 +5,7 @@
 import { parseSSEStream } from "./sse";
 import { fetchWithTokenRefresh, getAuthHeaders, request } from "./api";
 
-export type LectureTone = "UNDERSTAND" | "EXAM" | "HEURISTIC";
+export type LectureTone = "UNDERSTAND" | "EXAM";
 export type LectureTemplate = "hook" | "concept" | "flow" | "compare" | "example" | "pitfall" | "recap";
 export type LectureRole = "hook" | "concept" | "mechanism" | "example" | "pitfall" | "recap";
 
@@ -64,6 +64,7 @@ export interface LectureDetail {
   status: "DRAFTED" | "GENERATING" | "COMPLETE" | "PARTIAL" | "FAILED";
   targetMinutes: number;
   tone: LectureTone;
+  examTrack?: string | null;
   totalScenes: number;
   createdAt?: string | null;
   outline: LectureOutlineItem[];
@@ -90,6 +91,7 @@ export interface LectureDraftInput {
   endChunk?: number;
   targetMinutes?: number;
   tone?: LectureTone;
+  examTrack?: string;
 }
 
 export interface LectureQuota {

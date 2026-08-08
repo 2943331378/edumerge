@@ -100,7 +100,7 @@ public class LectureService {
                                Integer startChunk, Integer endChunk,
                                Integer targetMinutes, String tone) {
         return createDraft(docId, title, null, null, sectionContext,
-                startChunk, endChunk, targetMinutes, tone);
+                startChunk, endChunk, targetMinutes, tone, null);
     }
 
     @Transactional
@@ -108,7 +108,7 @@ public class LectureService {
                                List<String> sectionIds, String rangeLabel,
                                String sectionContext,
                                Integer startChunk, Integer endChunk,
-                               Integer targetMinutes, String tone) {
+                               Integer targetMinutes, String tone, String examTrack) {
         documentService.verifyOwnership(docId);
         Document doc = documentService.getById(docId);
         if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {
@@ -119,7 +119,8 @@ public class LectureService {
                 ? title.trim()
                 : (doc.getTitle() != null && !doc.getTitle().isBlank() ? doc.getTitle() + "讲解" : "讲解文稿");
         int minutes = targetMinutes != null ? Math.max(3, Math.min(30, targetMinutes)) : 10;
-        String finalTone = tone != null && !tone.isBlank() ? tone.trim() : "UNDERSTAND";
+        String finalTone = "EXAM".equalsIgnoreCase(tone) ? "EXAM" : "UNDERSTAND";
+        String finalExamTrack = examTrack != null && !examTrack.isBlank() ? examTrack.trim() : null;
         String finalSectionContext = sectionContext;
         if (finalSectionContext == null || finalSectionContext.isBlank()) {
             if (rangeLabel != null && !rangeLabel.isBlank()) {
@@ -130,7 +131,8 @@ public class LectureService {
         }
 
         List<LectureGenerator.OutlineItem> outline = lectureGenerator.generateOutline(
-                docId, doc.getDocumentId(), finalSectionContext, startChunk, endChunk, minutes, finalTone);
+                docId, doc.getDocumentId(), finalSectionContext, startChunk, endChunk,
+                minutes, finalTone, finalExamTrack);
 
         Lecture lecture = Lecture.builder()
                 .userId(SecurityUtils.getCurrentUserId())
@@ -139,6 +141,7 @@ public class LectureService {
                 .status(STATUS_DRAFTED)
                 .targetMinutes(minutes)
                 .tone(finalTone)
+                .examTrack(finalExamTrack)
                 .sectionContext(finalSectionContext)
                 .startChunk(startChunk)
                 .endChunk(endChunk)
@@ -208,7 +211,7 @@ public class LectureService {
             try {
                 result = lectureGenerator.generateScene(
                         lecture.getDocId(), doc.getDocumentId(), lecture.getSectionContext(),
-                        lecture.getStartChunk(), lecture.getEndChunk(), lecture.getTone(),
+                        lecture.getStartChunk(), lecture.getEndChunk(), lecture.getTone(), lecture.getExamTrack(),
                         item.no(), outline.size(), item);
             } catch (Exception e) {
                 log.warn("讲解场景生成异常: lectureId={}, no={}, error={}", lectureId, item.no(), e.getMessage());
@@ -258,7 +261,7 @@ public class LectureService {
 
         LectureGenerator.SceneResult result = lectureGenerator.generateScene(
                 lecture.getDocId(), doc.getDocumentId(), lecture.getSectionContext(),
-                lecture.getStartChunk(), lecture.getEndChunk(), lecture.getTone(),
+                lecture.getStartChunk(), lecture.getEndChunk(), lecture.getTone(), lecture.getExamTrack(),
                 sceneNo, outline.size(), item);
         if (result.ok()) {
             saveScene(lectureId, result);
@@ -311,7 +314,8 @@ public class LectureService {
         data.put("title", lecture.getTitle());
         data.put("status", lecture.getStatus());
         data.put("targetMinutes", lecture.getTargetMinutes());
-        data.put("tone", lecture.getTone());
+        data.put("tone", "EXAM".equals(lecture.getTone()) ? "EXAM" : "UNDERSTAND");
+        data.put("examTrack", lecture.getExamTrack());
         data.put("totalScenes", lecture.getTotalScenes());
         data.put("createdAt", lecture.getCreatedAt() != null ? lecture.getCreatedAt().toString() : null);
         data.put("outline", parseOutline(lecture.getOutlineJson()).stream().map(this::outlineToMap).toList());

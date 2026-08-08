@@ -58,7 +58,7 @@ public class LectureGenerator extends AiGeneratorBase {
      */
     public List<OutlineItem> generateOutline(Long docId, String docUuid, String sectionContext,
                                              Integer startChunk, Integer endChunk,
-                                             Integer targetMinutes, String tone) {
+                                             Integer targetMinutes, String tone, String examTrack) {
         String context = buildSceneContext(docId, docUuid, sectionContext, startChunk, endChunk,
                 "核心概念 定义 原理 机制 流程 示例 应用 辨析 易错点");
         try {
@@ -80,7 +80,7 @@ public class LectureGenerator extends AiGeneratorBase {
 
                     仅输出 JSON 数组，不要输出任何其他文字：
                     [{"title":"场景标题","role":"concept","template":"concept","durationSec":60,"keyPoint":"要解决的核心问题"}]
-                    """.replace("{TONE_HINT}", toneHint(tone));
+                    """.replace("{TONE_HINT}", toneHint(tone, examTrack));
 
             List<ChatMessage> messages = new ArrayList<>();
             messages.add(new SystemMessage(system));
@@ -127,21 +127,21 @@ public class LectureGenerator extends AiGeneratorBase {
      * 生成单个讲解场景。主模型失败且输出可解析时，使用 outline 模型再试一次。
      */
     public SceneResult generateScene(Long docId, String docUuid, String sectionContext,
-                                     Integer startChunk, Integer endChunk, String tone,
+                                     Integer startChunk, Integer endChunk, String tone, String examTrack,
                                      int sceneNo, int totalScenes, OutlineItem item) {
         String context = buildSceneContext(docId, docUuid, sectionContext, startChunk, endChunk,
                 item.title() + " " + item.keyPoint());
-        String raw = callSceneLlm(sceneModel, context, tone, sceneNo, totalScenes, item);
+        String raw = callSceneLlm(sceneModel, context, tone, examTrack, sceneNo, totalScenes, item);
         SceneResult result = parseScene(raw, sceneNo, item);
         if (!result.ok() && raw != null) {
             log.warn("讲解场景主模型解析失败，使用 outline 模型重试: no={}, title={}", sceneNo, item.title());
-            String raw2 = callSceneLlm(outlineModel, context, tone, sceneNo, totalScenes, item);
+            String raw2 = callSceneLlm(outlineModel, context, tone, examTrack, sceneNo, totalScenes, item);
             result = parseScene(raw2, sceneNo, item);
         }
         return result;
     }
 
-    private String callSceneLlm(ChatModel model, String context, String tone,
+    private String callSceneLlm(ChatModel model, String context, String tone, String examTrack,
                                 int sceneNo, int totalScenes, OutlineItem item) {
         try {
             String system = """
@@ -186,7 +186,7 @@ public class LectureGenerator extends AiGeneratorBase {
                     - sourceRefs 必须覆盖所有关键结论，最多 5 条；quote 必须逐字来自文档上下文，禁止改写、拼接或编造原文。
 
                     {TONE_HINT}
-                    """.replace("{TONE_HINT}", toneHint(tone));
+                    """.replace("{TONE_HINT}", toneHint(tone, examTrack));
 
             List<ChatMessage> messages = new ArrayList<>();
             messages.add(new SystemMessage(system));
@@ -463,13 +463,27 @@ public class LectureGenerator extends AiGeneratorBase {
         return String.valueOf(value).trim();
     }
 
-    private String toneHint(String tone) {
+    private String toneHint(String tone, String examTrack) {
         if ("EXAM".equalsIgnoreCase(tone)) {
-            return "当前是应试讲解：突出考点、采分点、易混辨析和考试问法。";
-        }
-        if ("HEURISTIC".equalsIgnoreCase(tone)) {
-            return "当前是启发式讲解：多抛问题让学生先想，再给出解释。";
+            return "当前是应试讲解。"
+                    + (examTrack != null && !examTrack.isBlank()
+                            ? "考试赛道：" + examTrackLabel(examTrack) + "。"
+                            : "")
+                    + "按该赛道的真题语感组织讲解，突出考点、采分点、易混辨析、常见陷阱和考试问法；结论要直接可作答，不要停留在泛泛理解。";
         }
         return "当前是理解型讲解：先讲懂原理和直觉，再在合适位置自然点出考点、常考问法和易错点，避免堆砌术语。";
+    }
+
+    private String examTrackLabel(String track) {
+        return switch (track) {
+            case "KAOYAN_ZHUANYE" -> "考研专业课";
+            case "KAOGONG_GONGJI" -> "考公公共基础";
+            case "KAOGONG_XINGCE" -> "考公行测";
+            case "KAOGONG_SHENLUN" -> "考公申论";
+            case "KAOYAN_ZHENGZHI" -> "考研政治";
+            case "KAOYAN_ENGLISH" -> "考研英语";
+            case "KAOYAN_MATH" -> "考研数学";
+            default -> "自定义考试";
+        };
     }
 }
