@@ -10,6 +10,7 @@ export interface SessionCacheEntry {
   sectionContext?: string;
   startChunk?: number;
   endChunk?: number;
+  lectureSectionIds?: string[];
   outlineGenerateTrigger?: { type: string; counter: number };
   noteGenerating?: boolean;
   mindMapGenerating?: boolean;

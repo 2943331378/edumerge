@@ -35,6 +35,7 @@ interface LectureGenerateModalProps {
   sectionContext?: string;
   startChunk?: number;
   endChunk?: number;
+  sectionIds?: string[];
   onClose: () => void;
   onOpen: (lectureId: number) => void;
 }
@@ -79,6 +80,7 @@ export function LectureGenerateModal({
   sectionContext,
   startChunk,
   endChunk,
+  sectionIds,
   onClose,
   onOpen,
 }: LectureGenerateModalProps) {
@@ -160,6 +162,16 @@ export function LectureGenerateModal({
       cancelled = true;
     };
   }, [docId, startChunk, endChunk]);
+
+  useEffect(() => {
+    if (!outline || !sectionIds || sectionIds.length === 0) return;
+    const allRangeIds = collectRangeSectionIds(outline.outline.sections);
+    const next = new Set(sectionIds.filter((id) => allRangeIds.includes(id)));
+    if (next.size > 0) {
+      setSelectedSectionIds(next);
+      setRangeMode("sections");
+    }
+  }, [outline, sectionIds]);
 
   useEffect(() => {
     let cancelled = false;

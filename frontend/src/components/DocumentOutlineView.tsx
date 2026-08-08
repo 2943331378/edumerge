@@ -27,6 +27,15 @@ import {
   ChevronDown, ChevronRight, Target, AlertTriangle,
 } from "lucide-react";
 
+type OutlineGenerateType = "note" | "mindmap" | "flashcard" | "quiz" | "lecture";
+type OutlineGenerateHandler = (
+  type: OutlineGenerateType,
+  sectionContext: string,
+  startChunk?: number,
+  endChunk?: number,
+  sectionIds?: string[],
+) => void;
+
 // ═══════ 文档类型配置 ═══════
 
 const DOC_TYPE_CONFIG: Record<string, {
@@ -50,7 +59,7 @@ interface Props {
   docStatus: string | null;
   embedded?: boolean;
   onContextChange?: (hint: string) => void;
-  onGenerate?: (type: "note" | "mindmap" | "flashcard" | "quiz", sectionContext: string, startChunk?: number, endChunk?: number) => void;
+  onGenerate?: OutlineGenerateHandler;
 }
 
 // ═══════ 选择状态 ═══════
@@ -760,7 +769,7 @@ export function DocumentOutlineView({
                   "px-5 py-3.5",
                 )}
               >
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                   <div className="flex items-center gap-3">
                     <div className="flex items-center gap-1.5">
                       <div className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
@@ -773,17 +782,18 @@ export function DocumentOutlineView({
                       <span className="text-xs text-muted-foreground/50">章已选</span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
                     {[
                       { type: "note" as const, icon: NotebookText, label: "笔记", color: "hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-400" },
                       { type: "mindmap" as const, icon: GitFork, label: "导图", color: "hover:bg-sky-50 hover:text-sky-700 dark:hover:bg-sky-950/30 dark:hover:text-sky-400" },
                       { type: "flashcard" as const, icon: Layers, label: "卡片", color: "hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-950/30 dark:hover:text-violet-400" },
                       { type: "quiz" as const, icon: HelpCircle, label: "测验", color: "hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30 dark:hover:text-rose-400" },
+                      { type: "lecture" as const, icon: Presentation, label: "讲解", color: "hover:bg-orange-50 hover:text-orange-700 dark:hover:bg-orange-950/30 dark:hover:text-orange-400" },
                     ].map((item) => (
                       <button
                         key={item.type}
                         type="button"
-                        onClick={() => onGenerate?.(item.type, selectedSectionContext, selectedChunkRange?.start, selectedChunkRange?.end)}
+                        onClick={() => onGenerate?.(item.type, selectedSectionContext, selectedChunkRange?.start, selectedChunkRange?.end, Array.from(selected))}
                         className={cn(
                           "flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium",
                           "text-foreground/70 bg-muted/50 transition-all duration-200",
@@ -821,7 +831,7 @@ interface NodeProps {
   onEditTitleChange: (title: string) => void;
   onCancelEdit: () => void;
   animDelay: number;
-  onGenerate?: (type: "note" | "mindmap" | "flashcard" | "quiz", sectionContext: string, startChunk?: number, endChunk?: number) => void;
+  onGenerate?: OutlineGenerateHandler;
   openMenuId: string | null;
   onOpenMenuChange: (id: string | null) => void;
   isLast?: boolean;
@@ -1063,6 +1073,7 @@ function OutlineNode({
                   { type: "mindmap" as const, icon: GitFork, label: "生成此章导图", color: "text-sky-600 dark:text-sky-400" },
                   { type: "flashcard" as const, icon: Layers, label: "生成此章闪卡", color: "text-violet-600 dark:text-violet-400" },
                   { type: "quiz" as const, icon: HelpCircle, label: "生成此章测验", color: "text-rose-600 dark:text-rose-400" },
+                  { type: "lecture" as const, icon: Presentation, label: "生成此章讲解", color: "text-orange-600 dark:text-orange-400" },
                 ].map((item) => (
                   <button
                     key={item.type}
@@ -1071,7 +1082,7 @@ function OutlineNode({
                     onClick={(e) => {
                       e.stopPropagation();
                       const sectionContext = `${node.id} ${node.title}`;
-                      onGenerate(item.type, sectionContext, node.startChunk, node.endChunk);
+                      onGenerate(item.type, sectionContext, node.startChunk, node.endChunk, collectIds(node));
                       onOpenMenuChange(null);
                     }}
                     className={cn(

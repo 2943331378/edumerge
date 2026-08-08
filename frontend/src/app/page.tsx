@@ -37,7 +37,7 @@ import {
   Upload, NotebookText, GitFork, Layers, HelpCircle,
   MessageSquare, ChevronLeft, ChevronRight,
   FileText, Loader2, X, Menu, Search, LogOut, User, BookOpen,
-  CheckCircle2, Folder, PanelLeftClose, Sparkles, Presentation,
+  CheckCircle2, Folder, PanelLeftClose, Sparkles,
 } from "lucide-react";
 import { LectureGenerateModal, LectureViewModal } from "@/components/lecture/LectureGenerateModal";
 import { LectureListModal } from "@/components/lecture/LectureListModal";
@@ -242,7 +242,6 @@ export default function HomePage() {
   const [lecturePanelOpen, setLecturePanelOpen] = useState(false);
   const [lectureViewId, setLectureViewId] = useState<number | null>(null);
   const [lectureListOpen, setLectureListOpen] = useState(false);
-  const lastLectureGenerateAtRef = useRef(0); // 生成冷却(30s), 与其他 AI 生成视图一致, 防反复点击消耗配额
   const [docSearch, setDocSearch] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -558,15 +557,26 @@ export default function HomePage() {
   // 大纲底部工具栏 → 导航到目标步骤并传递选中章节
   // ts: 触发时间戳，View 侧用"新鲜度校验"兜底历史残留 trigger（见各 View 的 generateTrigger effect）
   const outlineCounterRef = useRef(0);
-  const handleOutlineGenerate = useCallback((type: "note" | "mindmap" | "flashcard" | "quiz", sectionContext: string, startChunk?: number, endChunk?: number) => {
+  const handleOutlineGenerate = useCallback((
+    type: "note" | "mindmap" | "flashcard" | "quiz" | "lecture",
+    sectionContext: string,
+    startChunk?: number,
+    endChunk?: number,
+    sectionIds?: string[],
+  ) => {
     outlineCounterRef.current++;
     const trigger = { type, counter: outlineCounterRef.current, ts: Date.now() };
     updateSessionCache({
       sectionContext,
       startChunk,
       endChunk,
-      outlineGenerateTrigger: trigger,
+      lectureSectionIds: type === "lecture" ? sectionIds : undefined,
+      outlineGenerateTrigger: type === "lecture" ? undefined : trigger,
     });
+    if (type === "lecture") {
+      setLecturePanelOpen(true);
+      return;
+    }
     const targetStep = OUTLINE_STEP_MAP[type];
     if (targetStep) setCurrentStep(targetStep);
   }, [activeSession, sessionCache]);
@@ -752,24 +762,7 @@ export default function HomePage() {
                     title="查看本讲义已生成的讲解文稿"
                   >
                     <FileText className="h-3.5 w-3.5 opacity-60" />
-                    我的文稿
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const now = Date.now();
-                      if (now - lastLectureGenerateAtRef.current < 30_000) {
-                        toast.info("生成过于频繁，请稍后再试");
-                        return;
-                      }
-                      lastLectureGenerateAtRef.current = now;
-                      setLecturePanelOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors shrink-0"
-                    title="把本讲义做成可播放、带动画的讲解文稿"
-                  >
-                    <Presentation className="h-3.5 w-3.5 opacity-80" />
-                    生成讲解文稿
+                    我的讲解文稿
                   </button>
                 </div>
               </div>
@@ -1227,6 +1220,7 @@ export default function HomePage() {
               sectionContext={activeCache?.sectionContext}
               startChunk={activeCache?.startChunk}
               endChunk={activeCache?.endChunk}
+              sectionIds={activeCache?.lectureSectionIds}
               onClose={() => setLecturePanelOpen(false)}
               onOpen={(lectureId) => {
                 setLecturePanelOpen(false);
