@@ -11,6 +11,8 @@ import { request } from "@/lib/api";
 import { sanitizeSlideHtml, extractSlideText, extractNarration } from "@/lib/sanitizeHtml";
 import { renderSlideMermaid } from "@/lib/slideRender";
 import { SlidePageFrame } from "./SlidePageFrame";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { useRenameDialog } from "@/hooks/useRenameDialog";
 
 interface SlidePageMeta {
   pageIndex: number;
@@ -39,6 +41,8 @@ interface SlideViewProps {
  * 演示文稿播放器 — 懒渲染(当前页+预取下一页) + 沙箱 iframe + 键盘/动画步进 + Web Speech 旁白
  */
 export function SlideView({ slideId, initialTitle, className = "", onClose }: SlideViewProps) {
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const { askRename, dialog: renameDialog } = useRenameDialog();
   const [detail, setDetail] = useState<SlideDetail | null>(null);
   const [currentIndex, setCurrentIndex] = useState(1);
   const [htmlCache, setHtmlCache] = useState<Map<number, string>>(new Map());
@@ -148,7 +152,7 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
         .catch(() => {});
     }, 3000);
     return () => clearInterval(timer);
-  }, [detail?.status, slideId, currentIndex, htmlCache, loadPage]);
+  }, [detail, slideId, currentIndex, htmlCache, loadPage]);
 
   // ── 全屏(先于键盘 effect 定义, 避免 TDZ) ──
   const toggleFullscreen = useCallback(() => {
@@ -264,33 +268,42 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
   }, [detail, regenerating, slideId, currentIndex, loadPage]);
 
   // ── 重命名 ──
-  const renameSlide = useCallback(() => {
+  const renameSlide = useCallback(async () => {
     if (!detail) return;
-    const title = window.prompt("文稿标题：", detail.title);
-    if (!title || title.trim() === detail.title) return;
+    const title = await askRename(detail.title, {
+      title: "重命名演示文稿",
+      description: "修改后的标题会显示在播放器与文稿列表中。",
+    });
+    if (!title || title === detail.title) return;
     request<void>(`/slides/${slideId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: title.trim() }),
+      body: JSON.stringify({ title }),
     })
       .then(() => {
-        setDetail((d) => (d ? { ...d, title: title.trim() } : d));
+        setDetail((d) => (d ? { ...d, title } : d));
         toast.success("已重命名");
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : "重命名失败"));
-  }, [detail, slideId]);
+  }, [askRename, detail, slideId]);
 
   // ── 删除 ──
-  const deleteSlide = useCallback(() => {
+  const deleteSlide = useCallback(async () => {
     if (!detail) return;
-    if (!window.confirm(`删除演示文稿「${detail.title}」？此操作不可恢复。`)) return;
+    const confirmed = await confirm({
+      title: "删除演示文稿",
+      description: `确定删除「${detail.title}」？此操作不可恢复。`,
+      confirmLabel: "删除",
+      destructive: true,
+    });
+    if (!confirmed) return;
     request<void>(`/slides/${slideId}`, { method: "DELETE" })
       .then(() => {
         toast.success("已删除");
         onClose?.();
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : "删除失败"));
-  }, [detail, slideId, onClose]);
+  }, [confirm, detail, onClose, slideId]);
 
   // ── 视图 ──
   const pageHtml = htmlCache.get(currentIndex);
@@ -298,7 +311,7 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
   const progress = detail ? `${currentIndex} / ${detail.totalPages}` : "—";
 
   return (
-    <div ref={containerRef} className={`flex h-full flex-col overflow-hidden rounded-xl border border-border/40 bg-background ${className}`}>
+    <div ref={containerRef} className={`flex h-full flex-col overflow-hidden border-0 bg-background ${className}`}>
       {/* 工具栏: 翻页组 + 标题 + 分组动作(border-l 分隔) */}
       <div className="flex items-center gap-1 border-b border-border/40 bg-card/60 px-3 py-2">
         <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={prevPage} disabled={currentIndex <= 1} aria-label="上一页">
@@ -329,7 +342,7 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
           <Button
             variant="ghost"
             size="sm"
-            className={`max-md:h-11 max-md:w-11 ${speaking ? "text-primary" : ""}`}
+            className={`max-md:h-11 max-md:w-11 ${speaking ? "bg-primary/10 text-primary" : ""}`}
             onClick={toggleSpeak}
             aria-label={speaking ? "停止朗读" : "讲解朗读"}
             aria-pressed={speaking}
@@ -374,7 +387,7 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
             ) : pageError && !pageHtml ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6">
                 <p className="text-sm text-destructive">{pageError}</p>
-                <Button variant="outline" size="sm" onClick={() => loadPage(currentIndex, true)}>
+                <Button variant="outline" size="sm" className="max-md:h-11" onClick={() => loadPage(currentIndex, true)}>
                   <RotateCcw className="mr-1 h-3.5 w-3.5" /> 重试
                 </Button>
               </div>
@@ -416,7 +429,7 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
                   onClick={() => setCurrentIndex(idx)}
                   aria-label={`跳到第 ${idx} 页${isFailed ? "（失败页）" : ""}`}
                   aria-current={isCurrent ? "page" : undefined}
-                  className={`h-7 min-w-7 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums transition-colors duration-200 max-md:h-11 max-md:min-w-11 ${
+                  className={`h-7 min-w-7 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums transition-[transform,color,background-color,border-color] duration-150 active:scale-[0.96] max-md:h-11 max-md:min-w-11 ${
                     isCurrent
                       ? "border-b-2 border-transparent bg-primary text-primary-foreground shadow-[0_0_10px_-3px] shadow-primary/25"
                       : isFailed
@@ -433,6 +446,8 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
           </div>
         </div>
       )}
+      {confirmDialog}
+      {renameDialog}
     </div>
   );
 }

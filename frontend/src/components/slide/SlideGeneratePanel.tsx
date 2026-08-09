@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Loader2, X, Sparkles, CheckCircle2, XCircle, Play, RotateCcw, Presentation } from "lucide-react";
+import { Loader2, X, CheckCircle2, XCircle, Play, RotateCcw, Presentation } from "lucide-react";
 import { generateSlideStream, retrySlideFailedPages, type SlideGenerateParams, type OutlinePageItem } from "@/lib/slideGenerate";
 import { SlideView } from "./SlideView";
 
@@ -45,7 +45,7 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
       if (cancelled) return;
       if (slideId > 0) setSlideId(slideId);
       setOutline(pages);
-      setPageState((prev) => {
+      setPageState(() => {
         const next: PageState = {};
         for (const p of pages) next[p.no] = "RUNNING";
         return next;
@@ -75,16 +75,15 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
     return () => { cancelled = true; };
   }, [docId]);
 
-  // 生成心跳: 每秒更新已等待秒数; 超过 90s 无新页事件提示"生成较慢"
   useEffect(() => {
     if (phase !== "generating") return;
     const timer = setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - (lastPageAtRef.current || Date.now())) / 1000));
+      setElapsedSec(Math.floor((Date.now() - lastPageAtRef.current) / 1000));
     }, 1000);
     return () => clearInterval(timer);
   }, [phase]);
 
-  const idleSeconds = phase === "generating" ? Math.floor((Date.now() - lastPageAtRef.current) / 1000) : 0;
+  const idleSeconds = elapsedSec;
   const slowGenerating =
     phase === "generating" &&
     idleSeconds > 90 &&
@@ -117,12 +116,12 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
   const total = outline.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-lg rounded-2xl border border-border/40 bg-card p-5 shadow-lg">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true">
+      <div className="w-full max-w-lg rounded-2xl border border-border/40 bg-card p-5 shadow-lg animate-card-enter">
         {/* 标题栏: 品牌衬线标题 */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" />
+            <Presentation className="h-4 w-4 text-primary" />
             <h3 className="font-brand-heading text-base font-semibold">生成讲解演示文稿</h3>
           </div>
           <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={cancel} aria-label="关闭">
@@ -137,15 +136,15 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
           {total > 0 && (
             <div className="mb-3 h-1 overflow-hidden rounded-full bg-primary/15" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={okCount + failCount}>
               <div
-                className="h-full rounded-full bg-primary transition-all duration-300 ease-out"
-                style={{ width: `${((okCount + failCount) / total) * 100}%` }}
+                className="h-full w-full rounded-full bg-primary transition-transform duration-300 ease-out"
+                style={{ transform: `scaleX(${(okCount + failCount) / total})`, transformOrigin: "left" }}
               />
             </div>
           )}
           {phase === "generating" && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-              <span>{total > 0 ? `正在生成第 ${okCount + failCount + 1} / ${total} 页…` : "正在规划文稿结构…"}</span>
+              <span>{total > 0 ? `已生成 ${okCount + failCount} / ${total} 页，继续生成中…` : "正在规划文稿结构…"}</span>
               {idleSeconds > 0 && <span className="tabular-nums text-muted-foreground/70">已等 {idleSeconds}s</span>}
             </div>
           )}
@@ -185,7 +184,7 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
                     onClick={clickable ? () => setPreviewSlideId(slideId) : undefined}
                     onKeyDown={clickable ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPreviewSlideId(slideId); } } : undefined}
                     title={clickable ? "点击预览本页" : undefined}
-                    className={`flex items-center gap-2.5 rounded-xl border border-border/40 bg-card/70 px-3 py-2 transition-colors ${
+                    className={`flex items-center gap-2.5 rounded-xl border border-border/40 bg-card/70 px-3 py-2 transition-[transform,background-color,border-color] duration-150 active:scale-[0.98] ${
                       clickable ? "cursor-pointer hover:bg-accent/60" : "hover:bg-accent/40"
                     }`}
                   >
@@ -270,8 +269,8 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
  */
 export function SlideViewModal({ slideId, title, onClose }: { slideId: number; title?: string; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 md:p-6" role="dialog" aria-modal="true">
-      <div className="relative flex h-full w-full max-w-5xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-xl md:h-[92vh] md:rounded-2xl md:border md:border-border/40">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 backdrop-blur-[2px] md:p-6" role="dialog" aria-modal="true">
+      <div className="relative flex h-full w-full max-w-5xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg animate-card-enter md:h-[92vh] md:rounded-2xl md:border md:border-border/40">
         <SlideViewInner slideId={slideId} title={title} onClose={onClose} />
       </div>
     </div>

@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { X, FileText, Loader2, Play, AlertTriangle, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { request } from "@/lib/api";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { useRenameDialog } from "@/hooks/useRenameDialog";
 
 interface SlideListItem {
   id: number;
@@ -23,6 +25,8 @@ interface SlideListModalProps {
 
 /** 演示文稿列表 — 已生成的文稿可再次打开 */
 export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) {
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const { askRename, dialog: renameDialog } = useRenameDialog();
   const [items, setItems] = useState<SlideListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,30 +39,39 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
 
   useEffect(load, [load]);
 
-  const renameItem = useCallback((item: SlideListItem) => {
-    const title = window.prompt("文稿标题：", item.title);
-    if (!title || title.trim() === item.title) return;
+  const renameItem = useCallback(async (item: SlideListItem) => {
+    const title = await askRename(item.title, {
+      title: "重命名演示文稿",
+      description: "修改后的标题会显示在播放器与文稿列表中。",
+    });
+    if (!title || title === item.title) return;
     request<void>(`/slides/${item.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: title.trim() }),
+      body: JSON.stringify({ title }),
     })
       .then(() => {
-        setItems((list) => list?.map((x) => (x.id === item.id ? { ...x, title: title.trim() } : x)) ?? null);
+        setItems((list) => list?.map((x) => (x.id === item.id ? { ...x, title } : x)) ?? null);
         toast.success("已重命名");
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : "重命名失败"));
-  }, []);
+  }, [askRename]);
 
-  const deleteItem = useCallback((item: SlideListItem) => {
-    if (!window.confirm(`删除演示文稿「${item.title}」？此操作不可恢复。`)) return;
+  const deleteItem = useCallback(async (item: SlideListItem) => {
+    const confirmed = await confirm({
+      title: "删除演示文稿",
+      description: `确定删除「${item.title}」？此操作不可恢复。`,
+      confirmLabel: "删除",
+      destructive: true,
+    });
+    if (!confirmed) return;
     request<void>(`/slides/${item.id}`, { method: "DELETE" })
       .then(() => {
         setItems((list) => list?.filter((x) => x.id !== item.id) ?? null);
         toast.success("已删除");
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : "删除失败"));
-  }, []);
+  }, [confirm]);
 
   const statusDot = (s: string) => {
     const base = "h-1.5 w-1.5 shrink-0 rounded-full ";
@@ -73,8 +86,8 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
     s === "COMPLETE" ? "已完成" : s === "PARTIAL" ? "部分失败" : s === "FAILED" ? "失败" : "生成中";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-md rounded-2xl border border-border/40 bg-card p-5 shadow-lg">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true">
+      <div className="w-full max-w-md rounded-2xl border border-border/40 bg-card p-5 shadow-lg animate-card-enter">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 text-primary" />
@@ -105,7 +118,7 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
             </div>
           )}
           {items?.map((item) => (
-            <div key={item.id} className="group flex items-center gap-3 rounded-xl border border-border/40 bg-card/70 px-3 py-2.5 transition-colors hover:bg-accent/40">
+            <div key={item.id} className="group flex items-center gap-3 rounded-xl border border-border/40 bg-card/70 px-3 py-2.5 transition-[transform,background-color,border-color] duration-150 hover:bg-accent/40 active:scale-[0.99]">
               {/* 页码胶囊: 衬线赤陶数字 */}
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary font-brand-heading text-sm font-semibold tabular-nums text-primary">
                 {item.totalPages}
@@ -143,6 +156,8 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
           ))}
         </div>
       </div>
+      {confirmDialog}
+      {renameDialog}
     </div>
   );
 }

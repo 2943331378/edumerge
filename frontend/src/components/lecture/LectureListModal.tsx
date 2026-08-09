@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { FileText, Loader2, Pencil, Play, RefreshCw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { deleteLecture, listLectures, renameLecture, streamLectureGeneration, type LectureSummary } from "@/lib/lecture";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { useRenameDialog } from "@/hooks/useRenameDialog";
 
 interface LectureListModalProps {
   docId: number;
@@ -13,6 +15,8 @@ interface LectureListModalProps {
 }
 
 export function LectureListModal({ docId, onClose, onOpen }: LectureListModalProps) {
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const { askRename, dialog: renameDialog } = useRenameDialog();
   const [items, setItems] = useState<LectureSummary[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [resumingId, setResumingId] = useState<number | null>(null);
@@ -35,21 +39,30 @@ export function LectureListModal({ docId, onClose, onOpen }: LectureListModalPro
   }, [docId]);
 
   const renameItem = useCallback(async (item: LectureSummary) => {
-    const title = window.prompt("文稿标题：", item.title);
-    if (!title || title.trim() === item.title) return;
+    const title = await askRename(item.title, {
+      title: "重命名讲解文稿",
+      description: "修改后的标题会显示在播放器与文稿列表中。",
+    });
+    if (!title || title === item.title) return;
     try {
-      await renameLecture(item.id, title.trim());
+      await renameLecture(item.id, title);
       setItems((prev) =>
-        prev ? prev.map((x) => (x.id === item.id ? { ...x, title: title.trim() } : x)) : prev,
+        prev ? prev.map((x) => (x.id === item.id ? { ...x, title } : x)) : prev,
       );
       toast.success("已重命名");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "重命名失败");
     }
-  }, []);
+  }, [askRename]);
 
   const deleteItem = useCallback(async (item: LectureSummary) => {
-    if (!window.confirm(`删除讲解文稿「${item.title}」？此操作不可恢复。`)) return;
+    const confirmed = await confirm({
+      title: "删除讲解文稿",
+      description: `确定删除「${item.title}」？此操作不可恢复。`,
+      confirmLabel: "删除",
+      destructive: true,
+    });
+    if (!confirmed) return;
     try {
       await deleteLecture(item.id);
       setItems((prev) => prev?.filter((x) => x.id !== item.id) ?? prev);
@@ -57,7 +70,7 @@ export function LectureListModal({ docId, onClose, onOpen }: LectureListModalPro
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "删除失败");
     }
-  }, []);
+  }, [confirm]);
 
   const resumeItem = useCallback((item: LectureSummary) => {
     if (resumingId) return;
@@ -79,9 +92,26 @@ export function LectureListModal({ docId, onClose, onOpen }: LectureListModalPro
     });
   }, [docId, onOpen, resumingId]);
 
+  const statusDot = (status: LectureSummary["status"]) => {
+    const base = "h-1.5 w-1.5 shrink-0 rounded-full ";
+    switch (status) {
+      case "COMPLETE": return base + "bg-lime-500";
+      case "PARTIAL": return base + "bg-amber-500";
+      case "FAILED": return base + "bg-destructive";
+      case "DRAFTED": return base + "bg-muted-foreground/40";
+      default: return base + "bg-primary animate-pulse";
+    }
+  };
+
+  const statusLabel = (status: LectureSummary["status"]) =>
+    status === "COMPLETE" ? "已完成"
+      : status === "PARTIAL" ? "部分失败"
+      : status === "FAILED" ? "失败"
+      : status === "DRAFTED" ? "待生成" : "生成中";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="flex h-full max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border/40 bg-card shadow-lg">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true">
+      <div className="flex h-full max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border/40 bg-card shadow-lg animate-card-enter">
         <div className="flex shrink-0 items-center justify-between border-b border-border/40 px-4 py-3">
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 text-primary" />
@@ -104,11 +134,24 @@ export function LectureListModal({ docId, onClose, onOpen }: LectureListModalPro
           ) : (
             <div className="space-y-2">
               {items.map((item) => (
-                <div key={item.id} className="flex items-center gap-3 rounded-xl border border-border/40 bg-card/60 p-3">
+                <div key={item.id} className="flex items-center gap-3 rounded-xl border border-border/40 bg-card/60 p-3 transition-[transform,background-color,border-color] duration-150 hover:bg-accent/40 active:scale-[0.99]">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{item.title}</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      {item.status} · {item.totalScenes} 场景 · {item.targetMinutes} 分钟
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <span className="flex items-center gap-1">
+                        <span className={statusDot(item.status)} aria-hidden="true" />
+                        <span>{statusLabel(item.status)}</span>
+                      </span>
+                      <span>·</span>
+                      <span>{item.totalScenes} 场景</span>
+                      <span>·</span>
+                      <span>{item.targetMinutes} 分钟</span>
+                      {item.createdAt && (
+                        <>
+                          <span>·</span>
+                          <span>{item.createdAt.slice(0, 16).replace("T", " ")}</span>
+                        </>
+                      )}
                     </p>
                   </div>
                   {item.status !== "COMPLETE" && (
@@ -143,6 +186,8 @@ export function LectureListModal({ docId, onClose, onOpen }: LectureListModalPro
           )}
         </div>
       </div>
+      {confirmDialog}
+      {renameDialog}
     </div>
   );
 }

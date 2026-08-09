@@ -41,8 +41,9 @@ function fadeStyle(visible: boolean, delay = 0): CSSProperties {
   return {
     opacity: visible ? 1 : 0,
     transform: visible ? "translateY(0)" : "translateY(14px)",
-    transition: "opacity .5s ease, transform .5s ease",
-    transitionDelay: `${delay}ms`,
+    transition:
+      "opacity 350ms cubic-bezier(0.23, 1, 0.32, 1), transform 350ms cubic-bezier(0.23, 1, 0.32, 1)",
+    transitionDelay: `${Math.max(0, delay)}ms`,
   };
 }
 
@@ -175,7 +176,7 @@ function renderTemplate(
                 {columns.map((row, r) => (
                   <tr
                     key={r}
-                    style={fadeStyle(visible(r === 0 ? 1 : r + 1), (r - 1) * 90)}
+                    style={fadeStyle(visible(r === 0 ? 1 : r + 1), r > 0 ? (r - 1) * 90 : 0)}
                     className={r === 0 ? "bg-muted/50 font-semibold" : "border-t border-border/30"}
                   >
                     {row.map((cell, c) => (
@@ -190,7 +191,7 @@ function renderTemplate(
           <div className="grid min-h-0 flex-1 content-start gap-3">
             {Array.from({ length: Math.max(left.length, right.length) }, (_, i) => (
               <div key={i} style={fadeStyle(visible(i + 2), i * 90)} className="grid gap-3 rounded-xl border border-border/40 p-3 md:grid-cols-2">
-                <p className="text-sm text-red-600 dark:text-red-400">{left[i] ?? "常见理解"}</p>
+                <p className="text-sm text-destructive dark:text-red-400">{left[i] ?? "常见理解"}</p>
                 <p className="text-sm text-lime-600 dark:text-lime-500">{right[i] ?? "准确理解"}</p>
               </div>
             ))}
@@ -203,23 +204,23 @@ function renderTemplate(
   if (template === "example") {
     return (
       <div className="flex h-full flex-col gap-4">
-        <div style={fadeStyle(visible(1))} className="rounded-xl border border-sky-500/20 bg-sky-500/5 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">问题</p>
+        <div style={fadeStyle(visible(1))} className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">问题</p>
           <h3 className="mt-1 text-base font-semibold leading-snug md:text-lg">{visual.question ?? headline}</h3>
         </div>
         <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-2">
           <div className="space-y-2">
             {steps.map((step, i) => (
               <div key={i} style={fadeStyle(visible(i + 2), i * 90)} className="flex items-start gap-2 rounded-lg border border-border/40 p-2.5 text-sm">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-sky-500/10 text-[11px] font-bold text-sky-600 dark:text-sky-400">
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-amber-500/10 text-[11px] font-bold text-amber-600 dark:text-amber-400">
                   {i + 1}
                 </span>
                 <span className="leading-relaxed">{step}</span>
               </div>
             ))}
           </div>
-          <div style={fadeStyle(visible(steps.length + 2), 160)} className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+          <div style={fadeStyle(visible(steps.length + 2), 160)} className="rounded-xl border border-lime-500/20 bg-lime-500/5 p-4">
+            <div className="flex items-center gap-2 text-xs font-semibold text-lime-600 dark:text-lime-500">
               <CheckCircle2 className="h-4 w-4" /> 结论
             </div>
             <p className="mt-3 text-sm leading-relaxed">{visual.answer ?? subtitle}</p>

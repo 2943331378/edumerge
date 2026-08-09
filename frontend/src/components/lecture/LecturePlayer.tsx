@@ -13,8 +13,6 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
-  Volume2,
-  VolumeX,
   X,
   Loader2,
   BookOpenText,
@@ -33,6 +31,8 @@ import {
 } from "@/lib/lecture";
 import { LectureTemplateStage } from "./LectureTemplateStage";
 import { resolveVisualStep } from "@/lib/lectureVisual";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { useRenameDialog } from "@/hooks/useRenameDialog";
 
 interface LecturePlayerProps {
   lectureId: number;
@@ -43,6 +43,8 @@ interface LecturePlayerProps {
 const LECTURE_SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
 export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlayerProps) {
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const { askRename, dialog: renameDialog } = useRenameDialog();
   const [detail, setDetail] = useState<LectureDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -107,9 +109,9 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
     };
   }, [lectureId]);
 
-  const scenes = detail?.scenes ?? [];
+  const scenes = useMemo(() => detail?.scenes ?? [], [detail]);
   const currentScene = scenes[currentIndex];
-  const narration = currentScene?.narrationSegments ?? [];
+  const narration = useMemo(() => currentScene?.narrationSegments ?? [], [currentScene]);
   const stepCount = Math.max(1, narration.length);
   const sceneDone = segmentIndex >= stepCount;
   const activeSegment = narration[Math.min(segmentIndex, narration.length - 1)];
@@ -294,20 +296,29 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
 
   const renameCurrent = useCallback(async () => {
     if (!detail) return;
-    const title = window.prompt("文稿标题：", detail.title);
-    if (!title || title.trim() === detail.title) return;
+    const title = await askRename(detail.title, {
+      title: "重命名讲解文稿",
+      description: "修改后的标题会显示在播放器与文稿列表中。",
+    });
+    if (!title || title === detail.title) return;
     try {
-      await renameLecture(detail.id, title.trim());
-      setDetail((d) => (d ? { ...d, title: title.trim() } : d));
+      await renameLecture(detail.id, title);
+      setDetail((d) => (d ? { ...d, title } : d));
       toast.success("已重命名");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "重命名失败");
     }
-  }, [detail]);
+  }, [askRename, detail]);
 
   const removeCurrent = useCallback(async () => {
     if (!detail) return;
-    if (!window.confirm(`删除讲解文稿「${detail.title}」？此操作不可恢复。`)) return;
+    const confirmed = await confirm({
+      title: "删除讲解文稿",
+      description: `确定删除「${detail.title}」？此操作不可恢复。`,
+      confirmLabel: "删除",
+      destructive: true,
+    });
+    if (!confirmed) return;
     try {
       await deleteLecture(detail.id);
       toast.success("已删除");
@@ -315,7 +326,7 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "删除失败");
     }
-  }, [detail, onClose]);
+  }, [confirm, detail, onClose]);
 
   const downloadMarkdown = useCallback(async () => {
     if (!detail) return;
@@ -342,7 +353,7 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
   return (
     <div
       ref={containerRef}
-      className="relative flex h-full min-h-[60vh] flex-col overflow-hidden rounded-xl border border-border/40 bg-background"
+      className="relative flex h-full min-h-[60vh] flex-col overflow-hidden border-0 bg-background"
     >
       <div className="flex items-center gap-1 border-b border-border/40 bg-card/70 px-3 py-2">
         <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={() => gotoScene(currentIndex - 1)} disabled={currentIndex <= 0} aria-label="上一场景">
@@ -398,7 +409,7 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
         ) : error ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6">
             <p className="text-sm text-destructive">{error}</p>
-            <Button variant="outline" size="sm" onClick={() => window.location.reload()}>重试</Button>
+            <Button variant="outline" size="sm" className="max-md:h-11" onClick={() => window.location.reload()}>重试</Button>
           </div>
         ) : currentScene ? (
           <div className="absolute inset-0">
@@ -412,8 +423,11 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
       </div>
 
       <div className="shrink-0 border-t border-border/40 bg-card/70 px-3 py-2">
-        <div className="h-1 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary transition-all duration-300" style={{ width: `${progressPercent}%` }} />
+        <div className="h-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressPercent)}>
+          <div
+            className="h-full w-full rounded-full bg-primary transition-transform duration-300 ease-out"
+            style={{ transform: `scaleX(${progressPercent / 100})`, transformOrigin: "left" }}
+          />
         </div>
         <div className="mt-2 flex min-h-10 items-center gap-2">
           <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={togglePlay} disabled={!currentScene} aria-label={playing ? "暂停" : "自动讲解"}>
@@ -458,7 +472,7 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
                   type="button"
                   onClick={() => gotoScene(i)}
                   aria-label={`跳到第 ${scene.sceneNo} 个场景`}
-                  className={`h-8 min-w-8 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums transition-colors max-md:h-11 max-md:min-w-11 ${
+                  className={`h-8 min-w-8 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums transition-[transform,color,background-color,border-color] duration-150 active:scale-[0.96] max-md:h-11 max-md:min-w-11 ${
                     isCurrent
                       ? "bg-primary text-primary-foreground"
                       : isFailed
@@ -475,13 +489,13 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
       )}
 
       {scriptOpen && currentScene && (
-        <div className="absolute inset-y-0 right-0 z-10 flex w-full max-w-sm flex-col border-l border-border/50 bg-background/95 backdrop-blur">
+        <div className="absolute inset-y-0 right-0 z-10 flex w-full max-w-sm animate-in flex-col border-l border-border/50 bg-background/95 backdrop-blur duration-200 ease-out slide-in-from-right-3 fade-in">
           <div className="flex items-center justify-between border-b border-border/40 px-3 py-2.5">
             <div>
               <p className="text-sm font-semibold">讲解稿</p>
               <p className="text-[11px] text-muted-foreground">第 {currentScene.sceneNo} 个场景</p>
             </div>
-            <Button variant="ghost" size="sm" onClick={() => setScriptOpen(false)} aria-label="关闭讲解稿">
+            <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={() => setScriptOpen(false)} aria-label="关闭讲解稿">
               <X className="h-4 w-4" />
             </Button>
           </div>
@@ -503,12 +517,15 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
             ))}
           </div>
           <div className="border-t border-border/40 p-3">
-            <Button size="sm" className="w-full" onClick={saveScript} disabled={saving}>
+            <Button size="sm" className="w-full max-md:h-11" onClick={saveScript} disabled={saving}>
               {saving ? "保存中" : "保存本场景"}
             </Button>
           </div>
         </div>
       )}
+
+      {confirmDialog}
+      {renameDialog}
     </div>
   );
 }

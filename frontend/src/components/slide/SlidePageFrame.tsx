@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { useTheme } from "next-themes";
 
 interface SlidePageFrameProps {
@@ -44,16 +44,24 @@ const LIGHT_BODY_STYLE = `
   .narration { display: none !important; }
   /* 动画: 逐步揭示 */
   .slide-hidden { opacity: 0 !important; }
-  .anim { transition: opacity .45s ease; }
+  .anim { transition: opacity 350ms cubic-bezier(0.23, 1, 0.32, 1); }
   /* 动画: 页面级进入(播放器自动附加, 不依赖 LLM) */
-  body.page-enter { animation: pageFade .5s ease; }
-  body.page-enter h2 { animation: titleUp .55s ease; }
-  .anim-enter-fade { animation: slideFade .55s ease; }
-  .anim-enter-up { animation: slideUp .55s ease; }
+  body.page-enter { animation: pageFade 420ms ease-out; }
+  body.page-enter h2 { animation: titleUp 450ms ease-out; }
+  .anim-enter-fade { animation: slideFade 420ms ease-out; }
+  .anim-enter-up { animation: slideUp 450ms ease-out; }
   @keyframes pageFade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes titleUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
   @keyframes slideFade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  ::selection { background: oklch(0.90 0.10 80 / 0.45); }
+  @media (prefers-reduced-motion: reduce) {
+    body.page-enter,
+    body.page-enter h2,
+    .anim-enter-fade,
+    .anim-enter-up { animation: none !important; }
+    .anim { transition: opacity 150ms ease; }
+  }
   .mermaid-rendered { display: flex; justify-content: center; overflow-x: auto; margin: 12px 0; }
   .mermaid-rendered svg { max-width: 100%; height: auto; }
   .mermaid-error { color: oklch(0.55 0.16 75); font-size: 13px; border: 1px dashed oklch(0.55 0.16 75 / 0.6); border-radius: 6px; padding: 8px 12px; }
@@ -97,15 +105,23 @@ const DARK_BODY_STYLE = `
   mark.hl { background: oklch(0.60 0.12 78 / 0.35); padding: 0 3px; border-radius: 3px; }
   .narration { display: none !important; }
   .slide-hidden { opacity: 0 !important; }
-  .anim { transition: opacity .45s ease; }
-  body.page-enter { animation: pageFade .5s ease; }
-  body.page-enter h2 { animation: titleUp .55s ease; }
-  .anim-enter-fade { animation: slideFade .55s ease; }
-  .anim-enter-up { animation: slideUp .55s ease; }
+  .anim { transition: opacity 350ms cubic-bezier(0.23, 1, 0.32, 1); }
+  body.page-enter { animation: pageFade 420ms ease-out; }
+  body.page-enter h2 { animation: titleUp 450ms ease-out; }
+  .anim-enter-fade { animation: slideFade 420ms ease-out; }
+  .anim-enter-up { animation: slideUp 450ms ease-out; }
   @keyframes pageFade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes titleUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
   @keyframes slideFade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  ::selection { background: oklch(0.60 0.12 78 / 0.35); }
+  @media (prefers-reduced-motion: reduce) {
+    body.page-enter,
+    body.page-enter h2,
+    .anim-enter-fade,
+    .anim-enter-up { animation: none !important; }
+    .anim { transition: opacity 150ms ease; }
+  }
   .mermaid-rendered { display: flex; justify-content: center; overflow-x: auto; margin: 12px 0; }
   .mermaid-rendered svg { max-width: 100%; height: auto; }
   .mermaid-error { color: oklch(0.70 0.14 75); font-size: 13px; border: 1px dashed oklch(0.70 0.14 75 / 0.6); border-radius: 6px; padding: 8px 12px; }

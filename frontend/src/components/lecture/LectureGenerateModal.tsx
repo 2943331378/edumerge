@@ -259,7 +259,7 @@ export function LectureGenerateModal({
   const handleStart = useCallback(() => {
     if (!detail) return;
     setPhase("generating");
-    setSceneState((prev) => {
+    setSceneState(() => {
       const next: Record<number, SceneState> = {};
       for (const item of detail.outline) next[item.no] = "RUNNING";
       return next;
@@ -362,11 +362,9 @@ export function LectureGenerateModal({
     onOpen(detail.id);
   }, [detail, onOpen]);
 
-  const idleSec = phase === "generating" ? Math.floor((Date.now() - elapsedRef.current) / 1000) : 0;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 md:p-4" role="dialog" aria-modal="true">
-      <div className="flex h-full w-full max-w-3xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-xl md:h-[88vh] md:rounded-2xl md:border md:border-border/40">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 backdrop-blur-[2px] md:p-4" role="dialog" aria-modal="true">
+      <div className="flex h-full w-full max-w-3xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg animate-card-enter md:h-[88vh] md:rounded-2xl md:border md:border-border/40">
         <div className="flex shrink-0 items-center justify-between border-b border-border/40 px-4 py-3">
           <div className="flex items-center gap-2">
             <Presentation className="h-4 w-4 text-primary" />
@@ -388,7 +386,7 @@ export function LectureGenerateModal({
                       key={minutes}
                       type="button"
                       onClick={() => setTargetMinutes(minutes)}
-                      className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors ${
+                      className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition-[transform,border-color,background-color,color] duration-150 active:scale-[0.98] max-md:min-h-11 ${
                         targetMinutes === minutes
                           ? "border-primary/40 bg-primary/10 text-primary"
                           : "border-border/50 text-muted-foreground hover:bg-muted"
@@ -416,7 +414,7 @@ export function LectureGenerateModal({
                       key={item.value}
                       type="button"
                       onClick={() => setTone(item.value)}
-                      className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors ${
+                      className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition-[transform,border-color,background-color,color] duration-150 active:scale-[0.98] max-md:min-h-11 ${
                         tone === item.value
                           ? "border-primary/40 bg-primary/10 text-primary"
                           : "border-border/50 text-muted-foreground hover:bg-muted"
@@ -447,7 +445,7 @@ export function LectureGenerateModal({
                           key={item.value}
                           type="button"
                           onClick={() => setRangeMode(item.value)}
-                          className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                          className={`rounded-lg border px-3 py-2 text-xs font-medium transition-[transform,border-color,background-color,color] duration-150 active:scale-[0.98] max-md:min-h-11 ${
                             rangeMode === item.value
                               ? "border-primary/40 bg-primary/10 text-primary"
                               : "border-border/50 text-muted-foreground hover:bg-muted"
@@ -471,10 +469,10 @@ export function LectureGenerateModal({
                             已选 {selectedRangeSections.length} 章
                           </span>
                           <div className="flex gap-2 text-[11px]">
-                            <button type="button" onClick={selectAllRangeSections} className="text-primary hover:underline">
+                            <button type="button" onClick={selectAllRangeSections} className="max-md:min-h-11 max-md:px-2 text-primary transition-[color,scale] duration-150 hover:underline active:scale-[0.98]">
                               全选
                             </button>
-                            <button type="button" onClick={clearRangeSections} className="text-muted-foreground hover:underline">
+                            <button type="button" onClick={clearRangeSections} className="max-md:min-h-11 max-md:px-2 text-muted-foreground transition-[color,scale] duration-150 hover:underline active:scale-[0.98]">
                               清空
                             </button>
                           </div>
@@ -484,13 +482,13 @@ export function LectureGenerateModal({
                             <label
                               key={section.id}
                               style={{ paddingLeft: `${8 + depth * 18}px` }}
-                              className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60"
+                              className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 transition-[transform,background-color] duration-150 hover:bg-muted/60 active:scale-[0.99] max-md:min-h-11"
                             >
                               <input
                                 type="checkbox"
                                 checked={selectedSectionIds.has(section.id)}
                                 onChange={() => toggleRangeSection(section.id)}
-                                className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary/20"
+                                className="h-4 w-4 rounded border-border accent-primary focus:ring-primary/20"
                               />
                               <span className="min-w-0 flex-1 truncate text-xs">{section.title}</span>
                               <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
@@ -584,7 +582,7 @@ export function LectureGenerateModal({
                   今日剩余 {quota.remaining} 次
                 </p>
               )}
-              <Button className="w-full" onClick={handleDraft} disabled={quota?.remaining === 0}>
+              <Button className="w-full max-md:h-11" onClick={handleDraft} disabled={quota?.remaining === 0}>
                 <Sparkles className="mr-1.5 h-4 w-4" />
                 生成讲解路线
               </Button>
@@ -607,7 +605,7 @@ export function LectureGenerateModal({
                     {detail.outline.length} 个场景 · 目标 {detail.targetMinutes} 分钟
                   </p>
                 </div>
-                <Button onClick={handleStart}>
+                <Button className="max-md:h-11" onClick={handleStart}>
                   <Play className="mr-1.5 h-4 w-4" />
                   确认并生成正文
                 </Button>
@@ -644,10 +642,13 @@ export function LectureGenerateModal({
                     <span>生成进度</span>
                     <span className="tabular-nums">{okCount + failCount} / {sceneCount}</span>
                   </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                    <div className="h-full rounded-full bg-primary transition-all duration-300" style={{ width: `${progress}%` }} />
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={sceneCount} aria-valuenow={okCount + failCount}>
+                    <div
+                      className="h-full w-full rounded-full bg-primary transition-transform duration-300 ease-out"
+                      style={{ transform: `scaleX(${progress / 100})`, transformOrigin: "left" }}
+                    />
                   </div>
-                  <p className="mt-2 text-[11px] text-muted-foreground">已等待 {idleSec}s，已完成场景会立即出现在右侧</p>
+                  <p className="mt-2 text-[11px] text-muted-foreground">已等待 {elapsedSec}s，已完成场景会立即出现在右侧</p>
                 </div>
                 <div className="space-y-2">
                   {detail.outline.map((item) => {
@@ -659,7 +660,7 @@ export function LectureGenerateModal({
                         {state === "RUNNING" && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />}
                         {state === "OK" && <CheckCircle2 className="h-4 w-4 shrink-0 text-lime-600" />}
                         {state === "FAILED" && <XCircle className="h-4 w-4 shrink-0 text-destructive" />}
-                        {state === "PENDING" && <span className="h-4 w-4 shrink-0 rounded-full border border-muted-foreground/20" />}
+                        {state === "PENDING" && <span className="h-4 w-4 shrink-0 rounded-full border border-muted-foreground/20" aria-label="等待生成" />}
                       </div>
                     );
                   })}
@@ -670,7 +671,7 @@ export function LectureGenerateModal({
                   <>
                     <div className="mb-2 flex items-center justify-between">
                       <p className="text-xs font-medium text-muted-foreground">实时预览：第 {previewScene.sceneNo} 个场景</p>
-                      <Button variant="ghost" size="sm" onClick={() => setPreviewLectureId(detail.id)} aria-label="打开播放器">
+                      <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={() => setPreviewLectureId(detail.id)} aria-label="打开播放器">
                         <Play className="h-4 w-4" />
                       </Button>
                     </div>
@@ -690,7 +691,7 @@ export function LectureGenerateModal({
 
           {phase === "done" && detail && (
             <div className="mx-auto flex max-w-lg flex-col items-center gap-4 py-10 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-lime-500/10 text-lime-600">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-lime-500/10 text-lime-600 dark:text-lime-500">
                 <CheckCircle2 className="h-7 w-7" />
               </div>
               <div>
@@ -700,12 +701,12 @@ export function LectureGenerateModal({
                 </p>
               </div>
               {failCount > 0 && (
-                <Button variant="outline" onClick={retryFailed} disabled={retrying}>
+                <Button variant="outline" className="max-md:h-11" onClick={retryFailed} disabled={retrying}>
                   <RotateCcw className={`mr-1.5 h-4 w-4 ${retrying ? "animate-spin" : ""}`} />
                   重试失败场景
                 </Button>
               )}
-              <Button onClick={openPlayer}>
+              <Button className="max-md:h-11" onClick={openPlayer}>
                 <Play className="mr-1.5 h-4 w-4" />
                 打开讲解播放器
               </Button>
@@ -716,7 +717,7 @@ export function LectureGenerateModal({
             <div className="flex h-full min-h-56 flex-col items-center justify-center gap-3 text-center">
               <XCircle className="h-7 w-7 text-destructive" />
               <p className="text-sm text-destructive">{errorMsg ?? "生成失败"}</p>
-              <Button variant="outline" onClick={() => setPhase("form")}>返回设置</Button>
+              <Button variant="outline" className="max-md:h-11" onClick={() => setPhase("form")}>返回设置</Button>
             </div>
           )}
         </div>
@@ -724,9 +725,9 @@ export function LectureGenerateModal({
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border/40 px-4 py-3">
           {phase === "generating" && (
             <>
-              <Button variant="outline" onClick={cancel}>取消</Button>
+              <Button variant="outline" className="max-md:h-11" onClick={cancel}>取消</Button>
               {okCount > 0 && detail && (
-                <Button variant="secondary" onClick={() => setPreviewLectureId(detail.id)}>
+                <Button variant="secondary" className="max-md:h-11" onClick={() => setPreviewLectureId(detail.id)}>
                   <Play className="mr-1.5 h-4 w-4" />
                   预览已完成场景
                 </Button>
@@ -734,7 +735,7 @@ export function LectureGenerateModal({
             </>
           )}
           {phase === "review" && (
-            <Button variant="outline" onClick={() => setPhase("form")}>返回修改</Button>
+            <Button variant="outline" className="max-md:h-11" onClick={() => setPhase("form")}>返回修改</Button>
           )}
         </div>
       </div>
@@ -760,8 +761,8 @@ export function LectureViewModal({
   onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-0 md:p-5" role="dialog" aria-modal="true">
-      <div className="relative flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-xl md:h-[92vh] md:rounded-2xl md:border md:border-border/40">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-0 backdrop-blur-[2px] md:p-5" role="dialog" aria-modal="true">
+      <div className="relative flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg animate-card-enter md:h-[92vh] md:rounded-2xl md:border md:border-border/40">
         <LecturePlayer lectureId={lectureId} initialTitle={title} onClose={onClose} />
       </div>
     </div>
