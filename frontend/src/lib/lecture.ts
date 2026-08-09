@@ -244,7 +244,7 @@ export function streamLectureGeneration(
   const timeout = setTimeout(() => {
     controller.abort();
     callbacks.onError?.("生成超时，请稍后重试");
-  }, 11 * 60_000);
+  }, 31 * 60_000);
 
   void (async () => {
     try {

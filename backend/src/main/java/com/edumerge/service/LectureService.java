@@ -29,7 +29,10 @@ import java.util.UUID;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -61,6 +64,11 @@ public class LectureService {
     private final UserMapper userMapper;
     private final ConcurrentHashMap<Long, String> fallbackLocks = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, String> activeLockTokens = new ConcurrentHashMap<>();
+    private static final ExecutorService SCENE_EXECUTOR = Executors.newFixedThreadPool(3);
+
+    static {
+        Runtime.getRuntime().addShutdownHook(new Thread(SCENE_EXECUTOR::shutdownNow));
+    }
 
     @Value("${app.lecture.quota.daily:5}")
     private int dailyQuota;
@@ -197,8 +205,33 @@ public class LectureService {
         updateStatus(lectureId, STATUS_GENERATING);
         int okCount = 0;
         int failCount = 0;
+        Map<Integer, CompletableFuture<LectureGenerator.SceneResult>> futures = new java.util.HashMap<>();
+        Map<Integer, LectureScene> existingScenes = new java.util.HashMap<>();
         for (LectureGenerator.OutlineItem item : outline) {
-            LectureScene existing = getScene(lectureId, item.no());
+            LectureScene precheck = getScene(lectureId, item.no());
+            if (precheck != null && SCENE_STATUS_COMPLETE.equals(precheck.getStatus())) {
+                existingScenes.put(item.no(), precheck);
+                continue;
+            }
+            futures.put(item.no(), CompletableFuture.supplyAsync(() -> {
+                try {
+                    return lectureGenerator.generateScene(
+                            lecture.getDocId(), doc.getDocumentId(), lecture.getSectionContext(),
+                            lecture.getStartChunk(), lecture.getEndChunk(),
+                            lecture.getTone(), lecture.getExamTrack(),
+                            item.no(), outline.size(), item);
+                } catch (Exception e) {
+                    log.warn("讲解场景并行任务异常: lectureId={}, no={}, error={}",
+                            lectureId, item.no(), e.getMessage());
+                    return new LectureGenerator.SceneResult(
+                            item.no(), item.title(), item.role(), item.template(),
+                            item.durationSec(), "{}", "[]", "[]",
+                            "生成异常: " + e.getMessage());
+                }
+            }, SCENE_EXECUTOR));
+        }
+        for (LectureGenerator.OutlineItem item : outline) {
+            LectureScene existing = existingScenes.get(item.no());
             if (existing != null && SCENE_STATUS_COMPLETE.equals(existing.getStatus())) {
                 okCount++;
                 if (onEvent != null) {
@@ -209,10 +242,7 @@ public class LectureService {
             }
             LectureGenerator.SceneResult result;
             try {
-                result = lectureGenerator.generateScene(
-                        lecture.getDocId(), doc.getDocumentId(), lecture.getSectionContext(),
-                        lecture.getStartChunk(), lecture.getEndChunk(), lecture.getTone(), lecture.getExamTrack(),
-                        item.no(), outline.size(), item);
+                result = futures.get(item.no()).join();
             } catch (Exception e) {
                 log.warn("讲解场景生成异常: lectureId={}, no={}, error={}", lectureId, item.no(), e.getMessage());
                 result = new LectureGenerator.SceneResult(item.no(), item.title(), item.role(), item.template(),
@@ -689,7 +719,7 @@ public class LectureService {
         String token = UUID.randomUUID().toString();
         String key = GENERATION_LOCK_KEY + docId;
         try {
-            Boolean acquired = redisTemplate.opsForValue().setIfAbsent(key, token, 20, TimeUnit.MINUTES);
+            Boolean acquired = redisTemplate.opsForValue().setIfAbsent(key, token, 45, TimeUnit.MINUTES);
             if (Boolean.TRUE.equals(acquired)) {
                 activeLockTokens.put(docId, token);
                 return true;

@@ -153,7 +153,7 @@ class LectureServiceTest {
         when(redisTemplate.opsForValue()).thenReturn(ops);
         ArgumentCaptor<String> tokenCaptor = ArgumentCaptor.forClass(String.class);
 
-        when(ops.setIfAbsent(anyString(), tokenCaptor.capture(), eq(20L), any(TimeUnit.class)))
+        when(ops.setIfAbsent(anyString(), tokenCaptor.capture(), eq(45L), any(TimeUnit.class)))
                 .thenReturn(true);
         assertTrue(lectureService.tryBeginGeneration(10L));
 
@@ -172,7 +172,7 @@ class LectureServiceTest {
         when(redisTemplate.opsForValue()).thenReturn(ops);
         ArgumentCaptor<String> tokenCaptor = ArgumentCaptor.forClass(String.class);
 
-        when(ops.setIfAbsent(anyString(), tokenCaptor.capture(), eq(20L), any(TimeUnit.class)))
+        when(ops.setIfAbsent(anyString(), tokenCaptor.capture(), eq(45L), any(TimeUnit.class)))
                 .thenReturn(true, false);
         assertTrue(lectureService.tryBeginGeneration(10L));
         assertFalse(lectureService.tryBeginGeneration(10L));
@@ -190,7 +190,7 @@ class LectureServiceTest {
         when(redisTemplate.opsForValue()).thenReturn(ops);
         ArgumentCaptor<String> tokenCaptor = ArgumentCaptor.forClass(String.class);
 
-        when(ops.setIfAbsent(anyString(), tokenCaptor.capture(), eq(20L), any(TimeUnit.class)))
+        when(ops.setIfAbsent(anyString(), tokenCaptor.capture(), eq(45L), any(TimeUnit.class)))
                 .thenReturn(true);
         assertTrue(lectureService.tryBeginGeneration(10L));
 

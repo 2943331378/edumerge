@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -121,10 +122,12 @@ public class LectureController {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "今日讲解文稿生成次数已达上限");
         }
 
-        SseEmitter emitter = new SseEmitter(600_000L);
+        SseEmitter emitter = new SseEmitter(1_800_000L);
         AtomicBoolean cancelled = new AtomicBoolean(false);
         AtomicBoolean completed = new AtomicBoolean(false);
+        Object emitterLock = new Object();
         SecurityContext securityContext = SecurityContextHolder.getContext();
+        startHeartbeat(emitter, emitterLock, cancelled, completed, response);
 
         CompletableFuture.runAsync(() -> {
             SecurityContextHolder.setContext(securityContext);
@@ -140,7 +143,7 @@ public class LectureController {
                     payload.put("status", evt.status());
                     payload.put("error", evt.error() != null ? evt.error() : "");
                     payload.put("scene", evt.scene());
-                    emit(emitter, cancelled, response, payload);
+                    emit(emitter, emitterLock, cancelled, response, payload);
                 });
 
                 if (!cancelled.get()) {
@@ -163,44 +166,67 @@ public class LectureController {
                             "status", result.getStatus(),
                             "totalScenes", result.getTotalScenes() != null ? result.getTotalScenes() : 0,
                             "failedScenes", failedScenes);
-                    emit(emitter, cancelled, response, done);
+                    emit(emitter, emitterLock, cancelled, response, done);
                 }
             } catch (Exception e) {
                 log.error("讲解文稿流式生成异常: lectureId={}, error={}", lectureId, e.getMessage(), e);
                 if (!cancelled.get()) {
-                    emit(emitter, cancelled, response, Map.of("type", "error", "message", "生成失败，请稍后重试"));
+                    emit(emitter, emitterLock, cancelled, response, Map.of("type", "error", "message", "生成失败，请稍后重试"));
                 }
             } finally {
                 if (lectureId != null) {
                     try { lectureService.finalizeInterrupted(lectureId); } catch (Exception ignored) {}
                 }
-                sendDoneAndComplete(emitter, response, completed);
+                sendDoneAndComplete(emitter, emitterLock, response, completed);
             }
         }, asyncExecutor).whenComplete((v, ex) -> {
             if (ex != null) log.error("讲解文稿异步任务异常: lectureId={}", lectureId, ex);
             lectureService.endGeneration(lecture.getDocId());
-            sendDoneAndComplete(emitter, response, completed);
+            sendDoneAndComplete(emitter, emitterLock, response, completed);
         });
 
         return emitter;
     }
 
-    private void emit(SseEmitter emitter, AtomicBoolean cancelled,
+    private void emit(SseEmitter emitter, Object lock, AtomicBoolean cancelled,
                       HttpServletResponse response, Object data) {
         try {
-            emitter.send(SseEmitter.event().data(data));
-            if (response != null) response.flushBuffer();
+            synchronized (lock) {
+                emitter.send(SseEmitter.event().data(data));
+                if (response != null) response.flushBuffer();
+            }
         } catch (IOException e) {
             cancelled.set(true);
         }
     }
 
-    private void sendDoneAndComplete(SseEmitter emitter, HttpServletResponse response, AtomicBoolean guard) {
+    private void startHeartbeat(SseEmitter emitter, Object lock, AtomicBoolean cancelled,
+                                AtomicBoolean completed, HttpServletResponse response) {
+        CompletableFuture.delayedExecutor(15, TimeUnit.SECONDS, asyncExecutor).execute(() -> {
+            if (cancelled.get() || completed.get()) return;
+            try {
+                synchronized (lock) {
+                    if (!completed.get()) {
+                        emitter.send(SseEmitter.event().comment("heartbeat"));
+                        if (response != null) response.flushBuffer();
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            startHeartbeat(emitter, lock, cancelled, completed, response);
+        });
+    }
+
+    private void sendDoneAndComplete(SseEmitter emitter, Object lock,
+                                     HttpServletResponse response, AtomicBoolean guard) {
         if (!guard.compareAndSet(false, true)) return;
         try {
-            emitter.send(SseEmitter.event().data("[DONE]"));
-            if (response != null) response.flushBuffer();
-        } catch (Exception ignored) {}
+            synchronized (lock) {
+                emitter.send(SseEmitter.event().data("[DONE]"));
+                if (response != null) response.flushBuffer();
+            }
+        } catch (Exception ignored) {
+        }
         try { Thread.sleep(200); } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
