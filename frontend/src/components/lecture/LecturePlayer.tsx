@@ -16,6 +16,7 @@ import {
   X,
   Loader2,
   BookOpenText,
+  MoreHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,7 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
   const [saving, setSaving] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [speed, setSpeed] = useState(() => {
     if (typeof window === "undefined") return 1;
     const stored = Number(window.localStorage.getItem("edumerge_lecture_speed"));
@@ -372,24 +374,115 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
           <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">· {currentScene.title}</span>
         )}
         <div className="ml-auto flex items-center gap-1 border-l border-border/60 pl-1.5">
-          <Button variant="ghost" size="sm" className="hidden max-md:h-11 max-md:w-11 md:inline-flex" onClick={togglePlay} disabled={!currentScene} aria-label={playing ? "暂停" : "自动讲解"}>
-            {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-          </Button>
-          <Button variant="ghost" size="sm" className="hidden max-md:h-11 max-md:w-11 md:inline-flex" onClick={openScript} disabled={!currentScene} aria-label="讲解稿" title="编辑讲解稿">
-            <BookOpenText className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="sm" className="hidden max-md:h-11 max-md:w-11 md:inline-flex" onClick={regenerateCurrent} disabled={regenerating || !currentScene} aria-label="重新生成本场景" title="重新生成本场景">
-            <RefreshCw className={`h-4 w-4 ${regenerating ? "animate-spin" : ""}`} />
-          </Button>
-          <Button variant="ghost" size="sm" className="hidden max-md:h-11 max-md:w-11 md:inline-flex" onClick={downloadMarkdown} aria-label="导出 Markdown" title="导出讲解稿">
-            <Download className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="sm" className="hidden max-md:h-11 max-md:w-11 md:inline-flex" onClick={renameCurrent} disabled={!detail} aria-label="重命名" title="重命名">
-            <Pencil className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="sm" className="hidden max-md:h-11 max-md:w-11 md:inline-flex text-destructive hover:text-destructive" onClick={removeCurrent} disabled={!detail} aria-label="删除" title="删除">
-            <Trash2 className="h-4 w-4" />
-          </Button>
+          <div
+            className="relative"
+            data-more-menu
+            data-more-open={moreOpen ? "true" : undefined}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setMoreOpen(false);
+              }
+            }}
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              className="max-md:h-11 max-md:w-11"
+              onClick={() => setMoreOpen((v) => !v)}
+              aria-label="更多操作"
+              aria-expanded={moreOpen}
+              title="更多操作"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+            {moreOpen && (
+              <>
+                <button
+                  type="button"
+                  className="fixed inset-0 z-40 cursor-default bg-transparent"
+                  aria-label="关闭更多菜单"
+                  onClick={() => setMoreOpen(false)}
+                />
+                <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-lg border border-border/50 bg-popover p-1 shadow-md">
+                  <p className="px-2 py-1 text-xs font-medium text-muted-foreground">讲解工具</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      togglePlay();
+                    }}
+                    disabled={!currentScene}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-foreground/90 hover:bg-accent disabled:opacity-50"
+                  >
+                    {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                    {playing ? "暂停" : "自动讲解"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      openScript();
+                    }}
+                    disabled={!currentScene}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-foreground/90 hover:bg-accent disabled:opacity-50"
+                  >
+                    <BookOpenText className="h-4 w-4" />
+                    编辑讲解稿
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      regenerateCurrent();
+                    }}
+                    disabled={regenerating || !currentScene}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-foreground/90 hover:bg-accent disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${regenerating ? "animate-spin" : ""}`} />
+                    重新生成本场景
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      downloadMarkdown();
+                    }}
+                    disabled={!detail}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-foreground/90 hover:bg-accent disabled:opacity-50"
+                  >
+                    <Download className="h-4 w-4" />
+                    导出讲解稿
+                  </button>
+                  <div className="my-1 h-px bg-border" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      renameCurrent();
+                    }}
+                    disabled={!detail}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-foreground/90 hover:bg-accent disabled:opacity-50"
+                  >
+                    <Pencil className="h-4 w-4" />
+                    重命名
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      removeCurrent();
+                    }}
+                    disabled={!detail}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    删除文稿
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
           <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={toggleFullscreen} aria-label={isFullscreen ? "退出全屏" : "全屏"} title={isFullscreen ? "退出全屏" : "全屏"}>
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
@@ -429,7 +522,7 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
             style={{ transform: `scaleX(${progressPercent / 100})`, transformOrigin: "left" }}
           />
         </div>
-        <div className="mt-2 flex min-h-10 items-center gap-2">
+        <div className="mt-2 flex min-h-11 items-center gap-2">
           <Button variant="ghost" size="sm" className="max-md:h-11 max-md:w-11" onClick={togglePlay} disabled={!currentScene} aria-label={playing ? "暂停" : "自动讲解"}>
             {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
           </Button>
@@ -446,42 +539,58 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
           >
             {speed}x
           </Button>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs leading-relaxed text-foreground/80">{currentNarration}</p>
-            {currentScene && (
-              <p className="mt-0.5 hidden truncate text-[11px] text-muted-foreground sm:block">
-                {sceneDone ? "点击下一场景或继续播放" : `空格继续 · ${segmentIndex + 1} / ${stepCount}`}
-              </p>
-            )}
+          <div className="flex min-h-11 min-w-0 flex-1 items-center rounded-lg border border-border/40 bg-muted/25 px-2.5 py-1.5">
+            <p
+              title={currentNarration}
+              className={`line-clamp-2 min-w-0 text-xs leading-relaxed transition-colors duration-200 ${
+                speaking ? "text-foreground" : "text-foreground/75"
+              }`}
+            >
+              {currentNarration || "点击播放开始讲解"}
+            </p>
           </div>
           <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:inline">
             {speaking ? "朗读中" : playing ? "播放中" : "手动"}
+            {currentScene && ` · ${segmentIndex + 1}/${stepCount}`}
           </span>
         </div>
       </div>
 
       {scenes.length > 1 && (
         <div className="flex shrink-0 items-center justify-center border-t border-border/40 bg-card/60 px-3 py-2">
-          <div className="flex max-w-full items-center gap-1.5 overflow-x-auto">
+          <div className="flex max-w-full items-center overflow-x-auto py-0.5">
             {scenes.map((scene, i) => {
               const isCurrent = i === currentIndex;
+              const isPast = i < currentIndex;
               const isFailed = scene.status === "FAILED";
               return (
-                <button
-                  key={scene.sceneNo}
-                  type="button"
-                  onClick={() => gotoScene(i)}
-                  aria-label={`跳到第 ${scene.sceneNo} 个场景`}
-                  className={`h-8 min-w-8 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums transition-[transform,color,background-color,border-color] duration-150 active:scale-[0.96] max-md:h-11 max-md:min-w-11 ${
-                    isCurrent
-                      ? "bg-primary text-primary-foreground"
-                      : isFailed
-                        ? "border border-dashed border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-400"
-                        : "bg-muted text-muted-foreground hover:bg-accent"
-                  }`}
-                >
-                  {scene.sceneNo}
-                </button>
+                <div key={scene.sceneNo} className="flex shrink-0 items-center">
+                  <button
+                    type="button"
+                    onClick={() => gotoScene(i)}
+                    aria-label={`跳到第 ${scene.sceneNo} 个场景`}
+                    aria-current={isCurrent ? "page" : undefined}
+                    className={`h-8 min-w-8 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums transition-[transform,color,background-color,border-color] duration-150 active:scale-[0.96] max-md:h-11 max-md:min-w-11 ${
+                      isCurrent
+                        ? "bg-primary text-primary-foreground shadow-[0_0_10px_-3px] shadow-primary/25"
+                        : isFailed
+                          ? "border border-dashed border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                          : isPast
+                            ? "bg-secondary text-foreground/70 hover:bg-accent"
+                            : "bg-muted text-muted-foreground hover:bg-accent"
+                    }`}
+                  >
+                    {scene.sceneNo}
+                  </button>
+                  {i < scenes.length - 1 && (
+                    <span
+                      aria-hidden="true"
+                      className={`mx-1 h-0.5 w-4 shrink-0 rounded-full transition-colors duration-200 md:w-6 ${
+                        isPast ? "bg-lime-500/70" : "bg-border"
+                      }`}
+                    />
+                  )}
+                </div>
               );
             })}
           </div>

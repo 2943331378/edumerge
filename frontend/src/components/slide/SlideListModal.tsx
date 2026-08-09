@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { X, FileText, Loader2, Play, AlertTriangle, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { request } from "@/lib/api";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { useRenameDialog } from "@/hooks/useRenameDialog";
+import { useModalAccessibility } from "@/hooks/useModalAccessibility";
 
 interface SlideListItem {
   id: number;
@@ -29,6 +30,8 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
   const { askRename, dialog: renameDialog } = useRenameDialog();
   const [items, setItems] = useState<SlideListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalAccessibility(modalRef, onClose);
 
   const load = useCallback(() => {
     setError(null);
@@ -87,7 +90,11 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true">
-      <div className="w-full max-w-md rounded-2xl border border-border/40 bg-card p-5 shadow-lg animate-card-enter">
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        className="w-full max-w-md rounded-2xl border border-border/40 bg-card p-5 shadow-lg outline-none animate-card-enter"
+      >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 text-primary" />
@@ -113,7 +120,7 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
           {!error && items?.length === 0 && (
             <div className="flex flex-col items-center gap-2 py-8 text-center">
               <FileText className="h-8 w-8 text-muted-foreground/40" />
-              <p className="font-brand-heading text-sm font-semibold text-foreground">还没有生成演示文稿</p>
+              <p className="font-brand-heading text-sm font-semibold text-foreground">还没有演示文稿</p>
               <p className="max-w-[240px] text-xs text-muted-foreground">把这份讲义做成可播放、带动画的讲解演示文稿</p>
             </div>
           )}
@@ -125,7 +132,7 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{item.title}</p>
-                <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <p className="mt-0.5 flex items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground">
                   <span className="flex items-center gap-1">
                     <span className={statusDot(item.status)} aria-hidden="true" />
                     <span>{statusLabel(item.status)}</span>

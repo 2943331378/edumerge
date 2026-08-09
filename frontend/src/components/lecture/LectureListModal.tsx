@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FileText, Loader2, Pencil, Play, RefreshCw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { deleteLecture, listLectures, renameLecture, streamLectureGeneration, type LectureSummary } from "@/lib/lecture";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { useRenameDialog } from "@/hooks/useRenameDialog";
+import { useModalAccessibility } from "@/hooks/useModalAccessibility";
 
 interface LectureListModalProps {
   docId: number;
@@ -20,6 +21,8 @@ export function LectureListModal({ docId, onClose, onOpen }: LectureListModalPro
   const [items, setItems] = useState<LectureSummary[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [resumingId, setResumingId] = useState<number | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalAccessibility(modalRef, onClose);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,7 +114,11 @@ export function LectureListModal({ docId, onClose, onOpen }: LectureListModalPro
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true">
-      <div className="flex h-full max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border/40 bg-card shadow-lg animate-card-enter">
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        className="flex h-full max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border/40 bg-card shadow-lg outline-none animate-card-enter"
+      >
         <div className="flex shrink-0 items-center justify-between border-b border-border/40 px-4 py-3">
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 text-primary" />
@@ -129,7 +136,7 @@ export function LectureListModal({ docId, onClose, onOpen }: LectureListModalPro
           ) : !items || items.length === 0 ? (
             <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 text-center">
               <FileText className="h-6 w-6 text-muted-foreground/40" />
-              <p className="text-sm text-muted-foreground">还没有生成讲解文稿</p>
+              <p className="text-sm text-muted-foreground">还没有讲解文稿。先生成讲解路线，再生成正文讲解。</p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -137,7 +144,7 @@ export function LectureListModal({ docId, onClose, onOpen }: LectureListModalPro
                 <div key={item.id} className="flex items-center gap-3 rounded-xl border border-border/40 bg-card/60 p-3 transition-[transform,background-color,border-color] duration-150 hover:bg-accent/40 active:scale-[0.99]">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{item.title}</p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground">
                       <span className="flex items-center gap-1">
                         <span className={statusDot(item.status)} aria-hidden="true" />
                         <span>{statusLabel(item.status)}</span>

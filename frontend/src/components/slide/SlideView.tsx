@@ -406,7 +406,7 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
               </div>
             ) : (
               <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-                该页内容不可用
+                当前页尚未生成，可稍后重试或重新生成当前页
               </div>
             )}
           </div>

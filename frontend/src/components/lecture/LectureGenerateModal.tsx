@@ -29,6 +29,7 @@ import {
 import { LectureTemplateStage } from "./LectureTemplateStage";
 import { getSceneFinalStep } from "@/lib/lectureVisual";
 import { LecturePlayer } from "./LecturePlayer";
+import { useModalAccessibility } from "@/hooks/useModalAccessibility";
 
 interface LectureGenerateModalProps {
   docId: number;
@@ -107,6 +108,7 @@ export function LectureGenerateModal({
   const [previewLectureId, setPreviewLectureId] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
   const elapsedRef = useRef(Date.now());
   const [elapsedSec, setElapsedSec] = useState(0);
 
@@ -334,6 +336,8 @@ export function LectureGenerateModal({
     onClose();
   }, [onClose]);
 
+  useModalAccessibility(modalRef, cancel);
+
   const retryFailed = useCallback(async () => {
     if (!detail) return;
     setRetrying(true);
@@ -364,7 +368,11 @@ export function LectureGenerateModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 backdrop-blur-[2px] md:p-4" role="dialog" aria-modal="true">
-      <div className="flex h-full w-full max-w-3xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg animate-card-enter md:h-[88vh] md:rounded-2xl md:border md:border-border/40">
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        className="flex h-full w-full max-w-4xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg outline-none animate-card-enter md:h-[88vh] md:rounded-2xl md:border md:border-border/40"
+      >
         <div className="flex shrink-0 items-center justify-between border-b border-border/40 px-4 py-3">
           <div className="flex items-center gap-2">
             <Presentation className="h-4 w-4 text-primary" />
@@ -377,7 +385,47 @@ export function LectureGenerateModal({
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-5">
           {phase === "form" && (
-            <div className="mx-auto max-w-xl space-y-5">
+            <div className="mx-auto grid w-full max-w-3xl gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
+              <aside className="self-start rounded-xl border border-border/40 bg-card/60 p-4 lg:sticky lg:top-0">
+                <div className="flex items-center gap-2">
+                  <Presentation className="h-4 w-4 text-primary" />
+                  <p className="font-brand-heading text-sm font-semibold">备课摘要</p>
+                </div>
+                <p className="mt-1 truncate text-xs text-muted-foreground">{title ?? "当前文档"}</p>
+                <dl className="mt-4 space-y-2.5 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-xs text-muted-foreground">讲解风格</dt>
+                    <dd className="font-medium tabular-nums">{tone === "UNDERSTAND" ? "理解" : "应试"}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-xs text-muted-foreground">目标时长</dt>
+                    <dd className="font-medium tabular-nums">{targetMinutes} 分钟</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-xs text-muted-foreground">范围</dt>
+                    <dd className="max-w-[150px] truncate text-right font-medium">
+                      {rangeMode === "all"
+                        ? "整本文档"
+                        : rangeMode === "sections"
+                          ? `按章节 · ${selectedRangeSections.length} 章`
+                          : "自定义片段"}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-xs text-muted-foreground">覆盖片段</dt>
+                    <dd className="font-medium tabular-nums">
+                      {selectedRange.start != null && selectedRange.end != null
+                        ? `${selectedRange.start}-${selectedRange.end}`
+                        : "AI 按范围生成"}
+                    </dd>
+                  </div>
+                </dl>
+                <div className="mt-4 border-t border-border/40 pt-3 text-[11px] text-muted-foreground">
+                  {quota ? `今日剩余 ${quota.remaining} 次` : "正在读取今日配额..."}
+                </div>
+              </aside>
+
+              <div className="min-w-0 space-y-5">
               <div>
                 <p className="text-sm font-semibold">目标时长</p>
                 <div className="mt-2 grid grid-cols-4 gap-2">
@@ -586,6 +634,7 @@ export function LectureGenerateModal({
                 <Sparkles className="mr-1.5 h-4 w-4" />
                 生成讲解路线
               </Button>
+              </div>
             </div>
           )}
 
@@ -760,9 +809,16 @@ export function LectureViewModal({
   title?: string;
   onClose: () => void;
 }) {
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalAccessibility(modalRef, onClose);
+
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-0 backdrop-blur-[2px] md:p-5" role="dialog" aria-modal="true">
-      <div className="relative flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg animate-card-enter md:h-[92vh] md:rounded-2xl md:border md:border-border/40">
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        className="relative flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg outline-none animate-card-enter md:h-[92vh] md:rounded-2xl md:border md:border-border/40"
+      >
         <LecturePlayer lectureId={lectureId} initialTitle={title} onClose={onClose} />
       </div>
     </div>

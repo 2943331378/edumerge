@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Loader2, X, CheckCircle2, XCircle, Play, RotateCcw, Presentation } from "lucide-react";
 import { generateSlideStream, retrySlideFailedPages, type SlideGenerateParams, type OutlinePageItem } from "@/lib/slideGenerate";
 import { SlideView } from "./SlideView";
+import { useModalAccessibility } from "@/hooks/useModalAccessibility";
 
 interface SlideGeneratePanelProps {
   docId: number;
@@ -32,6 +33,7 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
   const [elapsedSec, setElapsedSec] = useState(0);
   const lastPageAtRef = useRef(Date.now());
   const abortRef = useRef<AbortController | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
   const genParamsRef = useRef<Partial<SlideGenerateParams>>({ ...params });
   // 标题走 ref: 生成期间父组件刷新会话元数据导致 title 变化时, 不重启生成(重启会无声中断当前流)
   const titleRef = useRef(title);
@@ -95,6 +97,8 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
     onClose();
   }, [onClose]);
 
+  useModalAccessibility(modalRef, cancel);
+
   const retry = useCallback(async () => {
     if (!slideId) return;
     setRetrying(true);
@@ -117,7 +121,11 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true">
-      <div className="w-full max-w-lg rounded-2xl border border-border/40 bg-card p-5 shadow-lg animate-card-enter">
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        className="w-full max-w-lg rounded-2xl border border-border/40 bg-card p-5 shadow-lg outline-none animate-card-enter"
+      >
         {/* 标题栏: 品牌衬线标题 */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -144,7 +152,7 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
           {phase === "generating" && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-              <span>{total > 0 ? `已生成 ${okCount + failCount} / ${total} 页，继续生成中…` : "正在规划文稿结构…"}</span>
+              <span className="tabular-nums">{total > 0 ? `已生成 ${okCount + failCount} / ${total} 页，继续生成中…` : "正在规划文稿结构…"}</span>
               {idleSeconds > 0 && <span className="tabular-nums text-muted-foreground/70">已等 {idleSeconds}s</span>}
             </div>
           )}
@@ -156,7 +164,7 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
           {phase === "done" && (
             <div className="flex items-center gap-2 text-xs text-lime-600 dark:text-lime-500">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>
+              <span className="tabular-nums">
                 生成完成：{total} 页{okCount > 0 ? `（成功 ${okCount}）` : ""}
                 {failCount > 0 ? `（失败 ${failCount}）` : ""}
               </span>
@@ -268,9 +276,16 @@ export function SlideGeneratePanel({ docId, title, params, onClose, onComplete }
  * 绝对定位按钮会压在工具栏右上角(全屏/关闭)上造成重叠(2026-08-07 用户反馈)。
  */
 export function SlideViewModal({ slideId, title, onClose }: { slideId: number; title?: string; onClose: () => void }) {
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalAccessibility(modalRef, onClose);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 backdrop-blur-[2px] md:p-6" role="dialog" aria-modal="true">
-      <div className="relative flex h-full w-full max-w-5xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg animate-card-enter md:h-[92vh] md:rounded-2xl md:border md:border-border/40">
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        className="relative flex h-full w-full max-w-5xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg outline-none animate-card-enter md:h-[92vh] md:rounded-2xl md:border md:border-border/40"
+      >
         <SlideViewInner slideId={slideId} title={title} onClose={onClose} />
       </div>
     </div>
