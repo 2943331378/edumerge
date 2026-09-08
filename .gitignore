@@ -82,6 +82,12 @@ scripts/_ssh_*.py
 # 运行时上传文件
 uploads/
 
+# 工具产物与本地工作区（2026-09-08 移出跟踪，勿再提交）
+.next/
+.aionrs/
+.workbuddy-ai/
+Checksum
+
 # 构建产物压缩包
 frontend.zip
 *.tar.gz
