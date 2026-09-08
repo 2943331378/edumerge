@@ -47,6 +47,7 @@ jobs:
           context: ./backend
           file: ./Dockerfile.backend
           push: true
+          provenance: false # ACR 个人版不识别 OCI 1.1 attestation(empty JSON)，必须禁用
           tags: |
             ${{ env.BACKEND_IMAGE }}:latest
             ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
@@ -62,6 +63,7 @@ jobs:
           push: true
           build-args: |
             NEXT_PUBLIC_API_BASE=/api
+          provenance: false # ACR 个人版不识别 OCI 1.1 attestation(empty JSON)，必须禁用
           tags: |
             ${{ env.FRONTEND_IMAGE }}:latest
             ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
