@@ -36,8 +36,11 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public User login(String username, String password) {
+
         User user = userMapper.selectOne(
-                new LambdaQueryWrapper<User>().eq(User::getUsername, username));
+                new LambdaQueryWrapper<User>()
+                        .and((w)->w.eq(User::getUsername, username)
+                                .or().eq(User::getEmail, username)));//我真厉害哈哈哈哈哈白
         if (user == null) {
             return null;
         }
