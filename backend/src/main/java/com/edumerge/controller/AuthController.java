@@ -47,10 +47,10 @@ public class AuthController {
 
     @PostMapping("/register")
     public Result<LoginResponse> register(@Valid @RequestBody CreateUserRequest req) {
-        if (userService.existsByUsername(req.getUsername())) {
+        if (userService.isUsernameTaken(req.getUsername())) {
             return Result.fail(ResultCode.USER_ALREADY_EXISTS.getCode(), "用户名已被注册");
         }
-        if (userService.existsByEmail(req.getEmail())) {
+        if (userService.isEmailTaken(req.getEmail())) {
             return Result.fail(ResultCode.USER_ALREADY_EXISTS.getCode(), "邮箱已被注册");
         }
 

@@ -47,10 +47,10 @@ public class EmailVerificationService {
         this.mailSenderService = mailSenderService;
     }
 
-    /** 发送注册验证码 — 邮箱已注册则拒绝（与 register 的检查一致） */
+    /** 发送注册验证码 — 邮箱已被注册（或被他人用作用户名）则拒绝，与 register 的检查一致 */
     public void sendCode(String email) {
         String normalized = normalize(email);
-        if (userService.existsByEmail(normalized)) {
+        if (userService.isEmailTaken(normalized)) {
             throw new BusinessException(ResultCode.USER_ALREADY_EXISTS.getCode(), "邮箱已被注册");
         }
         String code = generateCode();
