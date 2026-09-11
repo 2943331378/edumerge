@@ -16,11 +16,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * AI 模型注册表 —— 模型路由的唯一数据源。
  *
- * <p>启动流程：yml seed 导入（仅当 DB 表为空）→ 加载可用模型到内存 → 校验每个任务类型是否有可用模型。
+ * <p>启动流程：从 yml 增量补齐缺失条目 → 加载可用模型到内存 → 校验每个任务类型是否有可用模型。
+ * <p>同步语义见 {@link #seedMissingModels()}：新增走 yml，修改走数据库。
  * <p>可用性判定：{@code api_key_env} 能否解析到非空值。不做运行时网络探测，零额外请求。
  * <p>设计约定：注册表初始化失败<b>不阻断应用启动</b>，此时所有解析都会走平台默认，功能不中断。
  */
@@ -55,7 +58,7 @@ public class AiModelRegistry {
     @PostConstruct
     public void init() {
         try {
-            seedIfEmpty();
+            seedMissingModels();
             reload();
             validateCoverage();
         } catch (Exception e) {
@@ -65,47 +68,69 @@ public class AiModelRegistry {
 
     // ===== 初始化 =====
 
-    /** DB 表为空时，用 yml 清单初始化，避免迁移未执行导致功能不可用 */
-    private void seedIfEmpty() {
-        Long count = aiModelMapper.selectCount(null);
-        if (count != null && count > 0) {
-            return;
-        }
+    /**
+     * 用 yml 清单补齐数据库中缺失的模型条目。
+     *
+     * <p>同步语义：<b>新增走 yml，修改走数据库</b>。
+     * <ul>
+     *   <li>yml 里有、DB 里没有 → 自动插入（运维新增模型零操作，重启即生效）</li>
+     *   <li>DB 里已存在 → 一律以数据库为准，<b>不被 yml 覆盖</b>（保留管理端改配置、停用模型的余地）</li>
+     * </ul>
+     *
+     * <p>早期版本是「仅当表为空时全量 seed」，导致改 yml 后线上不生效、必须手动 UPDATE 数据库；
+     * 改为增量补齐后，新增条目自动生效，而修改既有条目仍需走数据库（或管理端）。
+     */
+    private void seedMissingModels() {
         List<AiModelProperties.SeedModel> seeds = properties.getModels();
         if (seeds == null || seeds.isEmpty()) {
-            log.warn("ai_models 表为空且 app.ai.models 未配置，模型注册表将为空");
+            log.warn("app.ai.models 未配置，模型注册表将为空");
             return;
         }
+
+        Set<String> existingKeys = aiModelMapper.selectList(null).stream()
+                .map(AiModel::getModelKey)
+                .collect(Collectors.toSet());
+
         int inserted = 0;
         for (AiModelProperties.SeedModel seed : seeds) {
             if (seed.getKey() == null || seed.getKey().isBlank()) {
                 continue;
             }
-            AiModel entity = AiModel.builder()
-                    .modelKey(seed.getKey())
-                    .displayName(seed.getDisplayName() != null ? seed.getDisplayName() : seed.getKey())
-                    .subtitle(seed.getSubtitle())
-                    .provider(seed.getProvider() != null ? seed.getProvider() : "DeepSeek")
-                    .baseUrl(seed.getBaseUrl())
-                    .apiKeyEnv(seed.getApiKeyEnv())
-                    .modelName(seed.getModelName() != null ? seed.getModelName() : seed.getKey())
-                    .maxOutputTokens(seed.getMaxOutputTokens() != null ? seed.getMaxOutputTokens() : 8192)
-                    .capabilities(seed.getCapabilities() != null && !seed.getCapabilities().isEmpty()
-                            ? String.join(",", seed.getCapabilities()) : AiCapability.CHAT.name())
-                    .extraParamsJson(toJson(seed.getExtraParams()))
-                    .defaultFor(seed.getDefaultFor() != null && !seed.getDefaultFor().isEmpty()
-                            ? String.join(",", seed.getDefaultFor()) : null)
-                    .tier(seed.getTier() != null ? seed.getTier() : "BASIC")
-                    .internalOnly(Boolean.TRUE.equals(seed.getInternalOnly()) ? 1 : 0)
-                    .enabled(1)
-                    .sortOrder(seed.getSortOrder() != null ? seed.getSortOrder() : 0)
-                    .configVersion(1)
-                    .deleted(0)
-                    .build();
-            aiModelMapper.insert(entity);
+            if (existingKeys.contains(seed.getKey())) {
+                continue;
+            }
+            aiModelMapper.insert(buildEntity(seed));
             inserted++;
         }
-        log.info("ai_models 表为空，已从 app.ai.models 导入 {} 个模型", inserted);
+
+        if (inserted > 0) {
+            log.info("已从 app.ai.models 补齐 {} 个模型条目（共 {} 条，已存在的以数据库为准）",
+                    inserted, seeds.size());
+        }
+    }
+
+    private AiModel buildEntity(AiModelProperties.SeedModel seed) {
+        return AiModel.builder()
+                .modelKey(seed.getKey())
+                .displayName(seed.getDisplayName() != null ? seed.getDisplayName() : seed.getKey())
+                .subtitle(seed.getSubtitle())
+                .provider(seed.getProvider() != null ? seed.getProvider() : "DeepSeek")
+                .baseUrl(seed.getBaseUrl())
+                .apiKeyEnv(seed.getApiKeyEnv())
+                .modelName(seed.getModelName() != null ? seed.getModelName() : seed.getKey())
+                .maxOutputTokens(seed.getMaxOutputTokens() != null ? seed.getMaxOutputTokens() : 8192)
+                .capabilities(seed.getCapabilities() != null && !seed.getCapabilities().isEmpty()
+                        ? String.join(",", seed.getCapabilities()) : AiCapability.CHAT.name())
+                .extraParamsJson(toJson(seed.getExtraParams()))
+                .defaultFor(seed.getDefaultFor() != null && !seed.getDefaultFor().isEmpty()
+                        ? String.join(",", seed.getDefaultFor()) : null)
+                .tier(seed.getTier() != null ? seed.getTier() : "BASIC")
+                .internalOnly(Boolean.TRUE.equals(seed.getInternalOnly()) ? 1 : 0)
+                .enabled(1)
+                .sortOrder(seed.getSortOrder() != null ? seed.getSortOrder() : 0)
+                .configVersion(1)
+                .deleted(0)
+                .build();
     }
 
     /** 重新加载内存注册表；管理端变更模型配置后调用 */
