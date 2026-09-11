@@ -207,17 +207,25 @@ public class AiModelRegistry {
     // ===== 内部工具 =====
 
     /**
-     * 解析 API Key：优先按 apiKeyEnv 指定的环境变量名查找，
-     * 找不到时回退到 langchain4j.openai.api-key（兼容现有部署方式）。
+     * 解析 API Key。{@code apiKeyEnv} 支持逗号分隔的多个候选变量名，按顺序取第一个非空值 ——
+     * 用于兼容同一厂商在不同部署里的不同变量命名（例如通义既可配 DASHSCOPE_API_KEY，
+     * 也可复用已有的 AI_API_KEY，后者正是 {@code langchain4j.openai.embedding-api-key} 的来源）。
+     * 未配置任何变量名时回退到 langchain4j.openai.api-key。
      */
     public String resolveApiKey(String apiKeyEnv) {
         if (apiKeyEnv != null && !apiKeyEnv.isBlank()) {
-            String value = environment.getProperty(apiKeyEnv);
-            if (value == null || value.isBlank()) {
-                value = System.getenv(apiKeyEnv);
-            }
-            if (value != null && !value.isBlank()) {
-                return value;
+            for (String candidate : apiKeyEnv.split(",")) {
+                String name = candidate.trim();
+                if (name.isEmpty()) {
+                    continue;
+                }
+                String value = environment.getProperty(name);
+                if (value == null || value.isBlank()) {
+                    value = System.getenv(name);
+                }
+                if (value != null && !value.isBlank()) {
+                    return value;
+                }
             }
             return null;
         }

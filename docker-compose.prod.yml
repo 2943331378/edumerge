@@ -26,6 +26,7 @@ services:
       - MILVUS_HOST=127.0.0.1
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
       - AI_API_KEY=${AI_API_KEY}
+      - GLM_API_KEY=${GLM_API_KEY}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       - APP_UPLOAD_DIR=/data/uploads
       - JAVA_OPTS=-Xms256m -Xmx1024m -XX:+UseG1GC
