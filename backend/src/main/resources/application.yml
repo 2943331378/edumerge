@@ -256,6 +256,79 @@ app:
       base-url: https://api.deepseek.com/v1
       model: deepseek-chat
 
+    # ===== 用户自选模型开关 (默认关, 沿用 SLIDES_ENABLED 的双保险上线方式) =====
+    user-selection:
+      enabled: ${AI_USER_SELECTION_ENABLED:false}
+
+    # ===== 平台模型清单 =====
+    # 说明: 本清单用于初始化 ai_models 表(仅当表为空时导入), 之后以数据库为准。
+    #       api-key-env 填「环境变量名」, 不要填 Key 本身 —— Key 只存在于服务器 .env。
+    #       extra-params 按模型隔离, 避免 DeepSeek 私有参数(thinking)打到其他厂商模型上。
+    models:
+      - key: deepseek-v4-flash
+        display-name: 极速
+        subtitle: 速度快，适合长文档与演示文稿
+        provider: DeepSeek
+        base-url: https://api.deepseek.com/v1
+        api-key-env: DEEPSEEK_API_KEY
+        model-name: deepseek-v4-flash
+        max-output-tokens: 32768
+        capabilities: [ CHAT, SAMPLING ]
+        extra-params:
+          thinking:
+            type: enabled
+            budget_tokens: 256
+        default-for: [ OUTLINE, SLIDE_PAGE ]
+        sort-order: 10
+
+      - key: deepseek-chat
+        display-name: 均衡
+        subtitle: 日常推荐，通用能力强
+        provider: DeepSeek
+        base-url: https://api.deepseek.com/v1
+        api-key-env: DEEPSEEK_API_KEY
+        model-name: deepseek-chat
+        max-output-tokens: 8192
+        capabilities: [ CHAT, SAMPLING ]
+        default-for: [ CONTENT, FLASHCARD, EXAM ]
+        sort-order: 20
+
+      - key: deepseek-v4-pro
+        display-name: 增强
+        subtitle: 推理更强，适合复杂问答与导师对话
+        provider: DeepSeek
+        base-url: https://api.deepseek.com/v1
+        api-key-env: DEEPSEEK_API_KEY
+        model-name: deepseek-v4-pro
+        max-output-tokens: 8192
+        capabilities: [ CHAT, TOOLS, SAMPLING ]
+        default-for: [ AGENT ]
+        sort-order: 30
+
+      - key: qwen-plus
+        display-name: 通义千问 Plus
+        subtitle: 阿里通义，通用备选
+        provider: Alibaba
+        base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+        api-key-env: DASHSCOPE_API_KEY
+        model-name: qwen-plus
+        max-output-tokens: 8192
+        capabilities: [ CHAT, TOOLS, SAMPLING ]
+        sort-order: 40
+
+      - key: qwen-vl-max
+        display-name: 通义视觉
+        subtitle: 图片与扫描件识别
+        provider: Alibaba
+        base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+        api-key-env: DASHSCOPE_API_KEY
+        model-name: qwen-vl-max
+        max-output-tokens: 4096
+        capabilities: [ VISION ]
+        internal-only: true
+        default-for: [ VISION ]
+        sort-order: 90
+
 # ===== 服务器配置 =====
 server:
   port: 8085

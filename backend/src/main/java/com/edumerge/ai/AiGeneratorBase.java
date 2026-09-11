@@ -1,6 +1,7 @@
 package com.edumerge.ai;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.edumerge.ai.model.ModelContextHolder;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.DocumentChunk;
 import com.edumerge.mapper.DocumentChunkMapper;
@@ -364,12 +365,15 @@ public abstract class AiGeneratorBase {
                                       java.util.function.BiFunction<T, T, T> merger) {
         long start = System.currentTimeMillis();
         try {
-            CompletableFuture<T> f1 = CompletableFuture.supplyAsync(() -> {
-                try { return task1.call(); } catch (Exception e) { throw new RuntimeException(e); }
-            }, PARALLEL_EXECUTOR);
-            CompletableFuture<T> f2 = CompletableFuture.supplyAsync(() -> {
-                try { return task2.call(); } catch (Exception e) { throw new RuntimeException(e); }
-            }, PARALLEL_EXECUTOR);
+            // 模型上下文（当前用户）不会自动跨线程传递，提交任务前显式包装
+            CompletableFuture<T> f1 = CompletableFuture.supplyAsync(
+                    ModelContextHolder.wrap(() -> {
+                        try { return task1.call(); } catch (Exception e) { throw new RuntimeException(e); }
+                    }), PARALLEL_EXECUTOR);
+            CompletableFuture<T> f2 = CompletableFuture.supplyAsync(
+                    ModelContextHolder.wrap(() -> {
+                        try { return task2.call(); } catch (Exception e) { throw new RuntimeException(e); }
+                    }), PARALLEL_EXECUTOR);
             T result = merger.apply(f1.join(), f2.join());
             log.info("并行生成完成: 耗时={}ms", System.currentTimeMillis() - start);
             return result;
@@ -403,9 +407,10 @@ public abstract class AiGeneratorBase {
             java.util.concurrent.Callable<T>[] tasks = new java.util.concurrent.Callable[]{task1, task2, task3, task4};
             for (int i = 0; i < 4; i++) {
                 final java.util.concurrent.Callable<T> t = tasks[i];
-                futures[i] = CompletableFuture.supplyAsync(() -> {
-                    try { return t.call(); } catch (Exception e) { throw new RuntimeException(e); }
-                }, PARALLEL_EXECUTOR);
+                futures[i] = CompletableFuture.supplyAsync(
+                        ModelContextHolder.wrap(() -> {
+                            try { return t.call(); } catch (Exception e) { throw new RuntimeException(e); }
+                        }), PARALLEL_EXECUTOR);
             }
             java.util.List<T> results = new ArrayList<>(4);
             for (CompletableFuture<T> f : futures) results.add(f.join());

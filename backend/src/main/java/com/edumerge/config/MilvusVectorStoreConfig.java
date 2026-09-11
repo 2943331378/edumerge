@@ -27,6 +27,11 @@ import java.util.function.Function;
 /**
  * 向量存储及大模型配置类
  * 配置 EmbeddingModel、MilvusEmbeddingStore 和 ChatModel
+ *
+ * <p>注意：名称以 {@code platform*} 开头的 Bean 是<b>平台默认模型</b>，
+ * 作为模型路由的兜底实例使用。业务代码注入的 {@code contentChatModel} 等名称
+ * 由 {@link ModelRouterConfig} 注册的路由型代理提供，支持按用户切换模型；
+ * 未开启用户自选时，代理会直接透传到这里的平台默认实例，行为与改造前一致。
  */
 @Slf4j
 @Configuration
@@ -106,7 +111,7 @@ public class MilvusVectorStoreConfig {
     /**
      * Agent 路径专用 Chat 模型 (deepseek-v4-pro, 更强 tool calling 能力)
      */
-    @Bean("agentChatModel")
+    @Bean("platformAgentChatModel")
     public ChatModel agentChatModel(
             @Value("${app.ai.agent.model:deepseek-v4-pro}") String agentModel) {
         log.info("初始化 Agent 专用 Chat 模型: {} (baseUrl={})", agentModel, baseUrl);
@@ -122,7 +127,7 @@ public class MilvusVectorStoreConfig {
     /**
      * Agent 路径专用 Streaming 模型 (deepseek-v4-pro, 用于 final answer 流式输出)
      */
-    @Bean("agentStreamingChatModel")
+    @Bean("platformAgentStreamingChatModel")
     public StreamingChatModel agentStreamingChatModel(
             @Value("${app.ai.agent.model:deepseek-v4-pro}") String agentModel) {
         log.info("初始化 Agent 专用 Streaming 模型: {} (baseUrl={})", agentModel, baseUrl);
@@ -180,7 +185,7 @@ public class MilvusVectorStoreConfig {
     /**
      * 内容生成模型 (DeepSeek, 用于笔记/测验/思维导图)
      */
-    @Bean("contentChatModel")
+    @Bean("platformContentChatModel")
     public ChatModel contentChatModel(
             @Value("${app.ai.content.base-url:https://api.deepseek.com/v1}") String contentBaseUrl,
             @Value("${app.ai.content.model:deepseek-chat}") String contentModel) {
@@ -199,7 +204,7 @@ public class MilvusVectorStoreConfig {
     /**
      * 闪卡生成专用模型 (较高 temperature 激发情境构建创造性)
      */
-    @Bean("flashcardChatModel")
+    @Bean("platformFlashcardChatModel")
     public ChatModel flashcardChatModel(
             @Value("${app.ai.content.base-url:https://api.deepseek.com/v1}") String contentBaseUrl,
             @Value("${app.ai.content.model:deepseek-chat}") String contentModel) {
@@ -218,7 +223,7 @@ public class MilvusVectorStoreConfig {
     /**
      * 内容生成流式模型 (DeepSeek, 用于笔记/思维导图 SSE 流式输出)
      */
-    @Bean("streamingContentChatModel")
+    @Bean("platformStreamingContentChatModel")
     public StreamingChatModel streamingContentChatModel(
             @Value("${app.ai.content.base-url:https://api.deepseek.com/v1}") String contentBaseUrl,
             @Value("${app.ai.content.model:deepseek-chat}") String contentModel) {
@@ -237,7 +242,7 @@ public class MilvusVectorStoreConfig {
     /**
      * EXAM 模式内容生成模型 (低温度 0.15, 用于应试题目/卡片)
      */
-    @Bean("examChatModel")
+    @Bean("platformExamChatModel")
     public ChatModel examChatModel(
             @Value("${app.ai.content.base-url:https://api.deepseek.com/v1}") String contentBaseUrl,
             @Value("${app.ai.content.model:deepseek-chat}") String contentModel) {

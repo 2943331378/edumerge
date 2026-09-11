@@ -23,6 +23,7 @@ import { StatsDashboard } from "@/components/StatsDashboard";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { TodayActionCard } from "@/components/TodayActionCard";
 import { ShortcutsHelp } from "@/components/ShortcutsHelp";
+import { ModelSettingsDialog } from "@/components/ModelSettingsDialog";
 import { OnboardingTour, isOnboardingDone } from "@/components/OnboardingTour";
 import { StepHint, isStepHintDismissed, dismissStepHint } from "@/components/StepHint";
 import { useAuth } from "@/lib/auth-context";
@@ -37,7 +38,7 @@ import {
   Upload, NotebookText, GitFork, Layers, HelpCircle,
   MessageSquare, ChevronLeft, ChevronRight,
   FileText, Loader2, X, Menu, Search, LogOut, User, BookOpen,
-  CheckCircle2, Folder, PanelLeftClose, Sparkles,
+  CheckCircle2, Folder, PanelLeftClose, Sparkles, SlidersHorizontal,
 } from "lucide-react";
 import { LectureGenerateModal, LectureViewModal } from "@/components/lecture/LectureGenerateModal";
 import { LectureListModal } from "@/components/lecture/LectureListModal";
@@ -232,6 +233,7 @@ export default function HomePage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [chatContext, setChatContext] = useState("");
   const [tutorPinned, setTutorPinned] = useState(() =>
     typeof window !== "undefined" && localStorage.getItem("tutor_docked") === "1"
@@ -1130,6 +1132,16 @@ export default function HomePage() {
             >
               <MessageSquare className="h-4 w-4" />
             </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 rounded-lg"
+              onClick={() => setModelSettingsOpen(true)}
+              title="AI 模型设置"
+              aria-label="AI 模型设置"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+            </Button>
             <ThemeToggle />
 
             {/* User menu → 学习概况 */}
@@ -1405,6 +1417,7 @@ export default function HomePage() {
 
       {/* Keyboard shortcuts help overlay */}
       <ShortcutsHelp open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <ModelSettingsDialog open={modelSettingsOpen} onOpenChange={setModelSettingsOpen} />
 
       {/* Folder suggestion toast after upload */}
       {folderSuggestion && folders.length > 0 && (() => {
