@@ -71,14 +71,14 @@ class ModelResolverTest {
     @Test
     void resolveModel_fallsBackToUserGlobalDefaultWhenTaskNotOverridden() {
         givenEnabled();
-        ResolvedModel globalDefault = model("deepseek-chat", Set.of(AiCapability.CHAT), true);
+        ResolvedModel globalDefault = model("deepseek-flash-fast", Set.of(AiCapability.CHAT), true);
         when(routingService.findModelKey(USER_ID, AiTaskType.CONTENT)).thenReturn(Optional.empty());
-        when(routingService.findModelKey(USER_ID, AiTaskType.DEFAULT)).thenReturn(Optional.of("deepseek-chat"));
-        when(registry.find("deepseek-chat")).thenReturn(Optional.of(globalDefault));
+        when(routingService.findModelKey(USER_ID, AiTaskType.DEFAULT)).thenReturn(Optional.of("deepseek-flash-fast"));
+        when(registry.find("deepseek-flash-fast")).thenReturn(Optional.of(globalDefault));
 
         Optional<ResolvedModel> result = resolver.resolveModel(USER_ID, AiTaskType.CONTENT);
 
-        assertEquals("deepseek-chat", result.orElseThrow().modelKey());
+        assertEquals("deepseek-flash-fast", result.orElseThrow().modelKey());
     }
 
     // ===== 降级 =====
@@ -90,20 +90,20 @@ class ModelResolverTest {
         when(routingService.findModelKey(USER_ID, AiTaskType.CONTENT)).thenReturn(Optional.of("retired-model"));
         when(registry.find("retired-model")).thenReturn(Optional.of(offline));
         when(routingService.findModelKey(USER_ID, AiTaskType.DEFAULT)).thenReturn(Optional.empty());
-        ResolvedModel platform = model("deepseek-chat", Set.of(AiCapability.CHAT), true);
+        ResolvedModel platform = model("deepseek-flash-fast", Set.of(AiCapability.CHAT), true);
         when(registry.findPlatformDefault(AiTaskType.CONTENT)).thenReturn(Optional.of(platform));
 
         Optional<ResolvedModel> result = resolver.resolveModel(USER_ID, AiTaskType.CONTENT);
 
-        assertEquals("deepseek-chat", result.orElseThrow().modelKey());
+        assertEquals("deepseek-flash-fast", result.orElseThrow().modelKey());
     }
 
     @Test
     void resolveModel_skipsUserChoiceMissingRequiredCapability() {
         givenEnabled();
-        ResolvedModel noTools = model("deepseek-chat", Set.of(AiCapability.CHAT), true);
-        when(routingService.findModelKey(USER_ID, AiTaskType.AGENT)).thenReturn(Optional.of("deepseek-chat"));
-        when(registry.find("deepseek-chat")).thenReturn(Optional.of(noTools));
+        ResolvedModel noTools = model("deepseek-flash-fast", Set.of(AiCapability.CHAT), true);
+        when(routingService.findModelKey(USER_ID, AiTaskType.AGENT)).thenReturn(Optional.of("deepseek-flash-fast"));
+        when(registry.find("deepseek-flash-fast")).thenReturn(Optional.of(noTools));
         when(routingService.findModelKey(USER_ID, AiTaskType.DEFAULT)).thenReturn(Optional.empty());
         ResolvedModel withTools = model("deepseek-v4-pro", Set.of(AiCapability.CHAT, AiCapability.TOOLS), true);
         when(registry.findPlatformDefault(AiTaskType.AGENT)).thenReturn(Optional.of(withTools));
@@ -119,19 +119,19 @@ class ModelResolverTest {
         when(routingService.findModelKey(USER_ID, AiTaskType.CONTENT)).thenReturn(Optional.of("ghost"));
         when(registry.find("ghost")).thenReturn(Optional.empty());
         when(routingService.findModelKey(USER_ID, AiTaskType.DEFAULT)).thenReturn(Optional.empty());
-        ResolvedModel platform = model("deepseek-chat", Set.of(AiCapability.CHAT), true);
+        ResolvedModel platform = model("deepseek-flash-fast", Set.of(AiCapability.CHAT), true);
         when(registry.findPlatformDefault(AiTaskType.CONTENT)).thenReturn(Optional.of(platform));
 
-        assertEquals("deepseek-chat", resolver.resolveModel(USER_ID, AiTaskType.CONTENT).orElseThrow().modelKey());
+        assertEquals("deepseek-flash-fast", resolver.resolveModel(USER_ID, AiTaskType.CONTENT).orElseThrow().modelKey());
     }
 
     @Test
     void resolveModel_fallsBackToPlatformDefaultForAnonymousUser() {
         givenEnabled();
-        ResolvedModel platform = model("deepseek-v4-flash", Set.of(AiCapability.CHAT), true);
+        ResolvedModel platform = model("deepseek-flash-think", Set.of(AiCapability.CHAT), true);
         when(registry.findPlatformDefault(AiTaskType.OUTLINE)).thenReturn(Optional.of(platform));
 
-        assertEquals("deepseek-v4-flash",
+        assertEquals("deepseek-flash-think",
                 resolver.resolveModel(null, AiTaskType.OUTLINE).orElseThrow().modelKey());
         verifyNoInteractions(routingService);
     }

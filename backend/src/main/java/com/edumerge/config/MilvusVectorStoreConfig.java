@@ -45,7 +45,7 @@ public class MilvusVectorStoreConfig {
     @Value("${langchain4j.openai.base-url:https://api.deepseek.com/v1}")
     private String baseUrl;
 
-    @Value("${langchain4j.openai.model:deepseek-chat}")
+    @Value("${langchain4j.openai.model:deepseek-flash}")
     private String chatModelName;
 
     // Embedding 可单独配置 (因 DeepSeek 不支持 embeddings API)
@@ -141,18 +141,18 @@ public class MilvusVectorStoreConfig {
     }
 
     /**
-     * 大纲生成专用快速模型 (deepseek-v4-flash, 用于大纲/学科分类等轻量任务)
+     * 大纲生成专用快速模型 (deepseek-flash, 用于大纲/学科分类等轻量任务)
      * thinking 开启(质量优先) + budget_tokens 256 提示推理量: 否则推理无上限,
      * 与 maxTokens 叠加时思维链耗尽预算 → content 为空(2026-08-07 线上事故根因)。
      * 实测 budget_tokens 仅为提示(实际推理可达 20000+ 字符), maxTokens 兜底才是关键。
      */
     @Bean("outlineChatModel")
     public ChatModel outlineChatModel() {
-        log.info("初始化大纲生成专用模型: deepseek-v4-flash (baseUrl={}, thinking=budget256, maxTokens=16384)", baseUrl);
+        log.info("初始化大纲生成专用模型: deepseek-flash (baseUrl={}, thinking=budget256, maxTokens=16384)", baseUrl);
         return OpenAiChatModel.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
-                .modelName("deepseek-v4-flash")
+                .modelName("deepseek-flash")
                 .temperature(0.2)
                 .maxTokens(16384)
                 .timeout(Duration.ofSeconds(180))
@@ -161,7 +161,7 @@ public class MilvusVectorStoreConfig {
     }
 
     /**
-     * 演示文稿页生成专用快速模型 (deepseek-v4-flash, temp 0.3, maxTokens 32768)
+     * 演示文稿页生成专用快速模型 (deepseek-flash, temp 0.3, maxTokens 32768)
      * thinking 开启 + budget_tokens 256: 推理保证结构/内容质量。
      * 注意 max_tokens 是推理+输出总预算(实测模型真实推理可达 23000+ 字符, budget_tokens
      * 只是提示非硬限) — 16384 在复杂页(如 TCP 报文段格式)仍被吃空致 content 为空(线上失败根因),
@@ -170,11 +170,11 @@ public class MilvusVectorStoreConfig {
      */
     @Bean("slideChatModel")
     public ChatModel slideChatModel() {
-        log.info("初始化演示文稿页生成模型: deepseek-v4-flash (baseUrl={}, maxTokens=32768, thinking=budget256)", baseUrl);
+        log.info("初始化演示文稿页生成模型: deepseek-flash (baseUrl={}, maxTokens=32768, thinking=budget256)", baseUrl);
         return OpenAiChatModel.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
-                .modelName("deepseek-v4-flash")
+                .modelName("deepseek-flash")
                 .temperature(0.3)
                 .maxTokens(32768)
                 .timeout(Duration.ofSeconds(240))
@@ -188,7 +188,7 @@ public class MilvusVectorStoreConfig {
     @Bean("platformContentChatModel")
     public ChatModel contentChatModel(
             @Value("${app.ai.content.base-url:https://api.deepseek.com/v1}") String contentBaseUrl,
-            @Value("${app.ai.content.model:deepseek-chat}") String contentModel) {
+            @Value("${app.ai.content.model:deepseek-flash}") String contentModel) {
         log.info("初始化内容生成模型: {} (baseUrl={}, maxTokens=8192)", contentModel, contentBaseUrl);
         return OpenAiChatModel.builder()
                 .baseUrl(contentBaseUrl)
@@ -207,7 +207,7 @@ public class MilvusVectorStoreConfig {
     @Bean("platformFlashcardChatModel")
     public ChatModel flashcardChatModel(
             @Value("${app.ai.content.base-url:https://api.deepseek.com/v1}") String contentBaseUrl,
-            @Value("${app.ai.content.model:deepseek-chat}") String contentModel) {
+            @Value("${app.ai.content.model:deepseek-flash}") String contentModel) {
         log.info("初始化闪卡生成模型: {} (baseUrl={}, temperature=0.6)", contentModel, contentBaseUrl);
         return OpenAiChatModel.builder()
                 .baseUrl(contentBaseUrl)
@@ -226,7 +226,7 @@ public class MilvusVectorStoreConfig {
     @Bean("platformStreamingContentChatModel")
     public StreamingChatModel streamingContentChatModel(
             @Value("${app.ai.content.base-url:https://api.deepseek.com/v1}") String contentBaseUrl,
-            @Value("${app.ai.content.model:deepseek-chat}") String contentModel) {
+            @Value("${app.ai.content.model:deepseek-flash}") String contentModel) {
         log.info("初始化内容生成流式模型: {} (baseUrl={}, maxTokens=8192)", contentModel, contentBaseUrl);
         return OpenAiStreamingChatModel.builder()
                 .baseUrl(contentBaseUrl)
@@ -245,7 +245,7 @@ public class MilvusVectorStoreConfig {
     @Bean("platformExamChatModel")
     public ChatModel examChatModel(
             @Value("${app.ai.content.base-url:https://api.deepseek.com/v1}") String contentBaseUrl,
-            @Value("${app.ai.content.model:deepseek-chat}") String contentModel) {
+            @Value("${app.ai.content.model:deepseek-flash}") String contentModel) {
         log.info("初始化 EXAM 模式生成模型: {} (baseUrl={}, temperature=0.15)", contentModel, contentBaseUrl);
         return OpenAiChatModel.builder()
                 .baseUrl(contentBaseUrl)

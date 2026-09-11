@@ -27,12 +27,12 @@ import java.util.function.Consumer;
 @Service
 public class AiSlideGenerator extends AiGeneratorBase {
 
-    /** 页生成主模型(deepseek-v4-flash, temp 0.3 — P2 提速, 单页耗时约减半) */
+    /** 页生成主模型(deepseek-flash, temp 0.3 — P2 提速, 单页耗时约减半) */
     @Autowired
     @Qualifier("slideChatModel")
     private ChatModel contentModel;
 
-    /** 降级模型(deepseek-v4-flash, temp 0.2) */
+    /** 降级模型(deepseek-flash, temp 0.2) */
     @Autowired
     @Qualifier("outlineChatModel")
     private ChatModel outlineModel;
@@ -289,7 +289,7 @@ public class AiSlideGenerator extends AiGeneratorBase {
                     text != null ? text.length() : 0);
             if (text == null || text.isBlank()) {
                 // 空输出多为模型开启 thinking 且 maxTokens 被思维链耗尽, content 无余量
-                // (deepseek-v4-flash 默认推理, 见 MilvusVectorStoreConfig slideChatModel 注释)
+                // (deepseek-flash 默认推理, 见 MilvusVectorStoreConfig slideChatModel 注释)
                 log.warn("单页 LLM 返回空 content: page={}, title={}, 模型={}, 耗时={}ms — " +
                         "检查模型是否开启 thinking 或 maxTokens 是否被推理消耗", pageNo, pageTitle, modelNameOf(model), cost);
             }
