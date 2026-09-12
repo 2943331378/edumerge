@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 200" role="img" aria-label="EduMerge 智融 Logo 手绘方案F：纸飞机">
+  <title>EduMerge 智融 · 手绘方案F 纸飞机</title>
+  <g transform="translate(34,26) scale(1.55)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 手绘纸飞机（把知识递到你手上） -->
+    <path d="M20 59 C38 50 60 41 78 32" stroke="#3E2B21" stroke-width="3.5"/>
+    <path d="M20 59 C29 60 38 59.5 46.5 57" stroke="#3E2B21" stroke-width="3.5"/>
+    <path d="M46.5 57 C47.5 61.5 48.5 66 49 70" stroke="#3E2B21" stroke-width="3"/>
+    <path d="M46.5 57 C56 49 67 40 78 32 C68 41 58 51 49 70 C48.5 66 47.5 61.5 46.5 57 Z" fill="#F3E0D2" stroke="#3E2B21" stroke-width="2.6"/>
+    <!-- 虚线航迹 -->
+    <path d="M10 80 C18 77 25 74.5 31 71.5" stroke="#BE5A3F" stroke-width="2.8" stroke-dasharray="0.5 6"/>
+    <path d="M4 68 C7 67.2 10 66.4 13 65.4" stroke="#BE5A3F" stroke-width="2.4" stroke-dasharray="0.5 5.5" opacity=".7"/>
+    <!-- 亮星 -->
+    <path d="M86 15 C86.6 19.5 87.5 20.4 92 21 C87.5 21.6 86.6 22.5 86 27 C85.4 22.5 84.5 21.6 80 21 C84.5 20.4 85.4 19.5 86 15 Z" fill="#C99244" stroke="none"/>
+  </g>
+  <text x="216" y="102" font-family="'Ma Shan Zheng','KaiTi','STKaiti',cursive" font-size="66" letter-spacing="5" fill="#3E2B21">智融</text>
+  <text x="219" y="148" font-family="'Caveat','Segoe Print','Comic Sans MS',cursive" font-size="36" font-weight="600" letter-spacing="1" fill="#BE5A3F">EduMerge</text>
+  <path d="M222 158 C260 155 330 156 386 157" stroke="#C99244" stroke-width="5" opacity=".45" fill="none" stroke-linecap="round"/>
+  <text x="221" y="182" font-family="'Ma Shan Zheng','KaiTi','STKaiti',cursive" font-size="17" letter-spacing="2" fill="#8A7365">会思考的学习平台</text>
+</svg>

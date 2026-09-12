@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 170" role="img" aria-label="手绘 AI 生成中动效">
+  <title>手绘 AI 生成中 · 手绘书 + 云朵泡三点跳动，纸面轻微晃动</title>
+  <style>
+    .sg1-dot{animation:sg1-b 1.15s ease-in-out infinite}
+    .sg1-d2{animation-delay:.15s}
+    .sg1-d3{animation-delay:.3s}
+    @keyframes sg1-b{0%,100%{transform:translateY(0)}40%{transform:translateY(-7px)}}
+    .sg1-cloud{transform-box:fill-box;transform-origin:center;animation:sg1-w 3s ease-in-out infinite}
+    @keyframes sg1-w{0%,100%{transform:rotate(-1.4deg)}50%{transform:rotate(1.4deg)}}
+    .sg1-tail{animation:sg1-t 1.15s ease-in-out infinite}
+    .sg1-t2{animation-delay:.15s}
+    @keyframes sg1-t{0%,100%{opacity:.9}50%{opacity:.3}}
+    .sg1-shadow{transform-box:fill-box;transform-origin:center;animation:sg1-s 1.15s ease-in-out infinite}
+    @keyframes sg1-s{0%,100%{opacity:.5;transform:scaleX(1)}40%{opacity:.35;transform:scaleX(.94)}}
+    .sg1-spark{animation:sg1-k 2.4s ease-in-out infinite}
+    @keyframes sg1-k{0%,100%{opacity:.25}50%{opacity:1}}
+  </style>
+  <ellipse class="sg1-shadow" cx="110" cy="132" rx="38" ry="5" fill="#E2D3BE"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M110 78 C103 71 91 69 78 72 L77.5 95 C91 92 103 95 109.5 101" stroke="#3E2B21" stroke-width="3.5"/>
+    <path d="M110 78 C117 71 129 69 142 72 L142.5 95 C129 92 117 95 110.5 101" stroke="#3E2B21" stroke-width="3.5"/>
+    <path d="M74 100 C88 109 102 110 110 105 C118 110 132 109 146 100" stroke="#3E2B21" stroke-width="3"/>
+    <path d="M88 80 C95 79 101 79.5 106 81" stroke="#BE5A3F" stroke-width="2.5"/>
+    <path d="M114 80 C120 79 126 79.5 131 81" stroke="#3E2B21" stroke-width="2" opacity=".5"/>
+  </g>
+  <circle class="sg1-tail" cx="104" cy="52" r="3" fill="none" stroke="#3E2B21" stroke-width="2.2"/>
+  <circle class="sg1-tail sg1-t2" cx="109" cy="60" r="2" fill="none" stroke="#3E2B21" stroke-width="2"/>
+  <g class="sg1-cloud">
+    <path d="M93 33 C91 25 97 17 105 17 C107 11 118 10 121 15 C128 14 132 21 128 26 C133 31 127 38 120 37 C116 42 105 43 101 37 C95 39 90 37 93 33 Z" fill="#FDF8F0" stroke="#3E2B21" stroke-width="3" stroke-linejoin="round"/>
+    <circle class="sg1-dot" cx="101" cy="27" r="4.6" fill="#BE5A3F"/>
+    <circle class="sg1-dot sg1-d2" cx="110" cy="27.5" r="4.6" fill="#C99244"/>
+    <circle class="sg1-dot sg1-d3" cx="119" cy="27" r="4.6" fill="#2F8C7F"/>
+  </g>
+  <path class="sg1-spark" d="M152 44 C152.6 48.5 153.5 49.4 158 50 C153.5 50.6 152.6 51.5 152 56 C151.4 51.5 150.5 50.6 146 50 C150.5 49.4 151.4 48.5 152 44 Z" fill="#C99244"/>
+</svg>

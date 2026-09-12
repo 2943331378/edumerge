@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="模考倒计时动效">
+  <title>模考倒计时 · 进度环递减，数字分段变色（棕 → 琥珀 → 红）</title>
+  <style>
+    .et-prog{animation:et-ring 9s linear infinite}
+    @keyframes et-ring{from{stroke-dashoffset:0}to{stroke-dashoffset:452.4}}
+    .et-n1{animation:et-o1 9s linear infinite}
+    .et-n2{animation:et-o2 9s linear infinite}
+    .et-n3{animation:et-o3 9s linear infinite}
+    @keyframes et-o1{0%{opacity:1}29%{opacity:1}33%{opacity:0}100%{opacity:0}}
+    @keyframes et-o2{0%,29%{opacity:0}33%{opacity:1}63%{opacity:1}66%{opacity:0}100%{opacity:0}}
+    @keyframes et-o3{0%,63%{opacity:0}67%{opacity:1}96%{opacity:1}100%{opacity:0}}
+  </style>
+  <defs>
+    <linearGradient id="et-g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C86F4E"/>
+      <stop offset="1" stop-color="#C99244"/>
+    </linearGradient>
+  </defs>
+  <circle cx="100" cy="100" r="72" fill="none" stroke="#EFE3D2" stroke-width="12"/>
+  <g transform="rotate(-90 100 100)">
+    <circle class="et-prog" cx="100" cy="100" r="72" fill="none" stroke="url(#et-g)"
+            stroke-width="12" stroke-linecap="round"
+            stroke-dasharray="452.4" stroke-dashoffset="0"/>
+  </g>
+  <text class="et-n1" x="100" y="113" text-anchor="middle" font-family="'Playfair Display',Georgia,serif" font-size="42" font-weight="700" fill="#5C3428">60</text>
+  <text class="et-n2" x="100" y="113" text-anchor="middle" font-family="'Playfair Display',Georgia,serif" font-size="42" font-weight="700" fill="#C99244">30</text>
+  <text class="et-n3" x="100" y="113" text-anchor="middle" font-family="'Playfair Display',Georgia,serif" font-size="42" font-weight="700" fill="#C2413B">05</text>
+  <text x="100" y="134" text-anchor="middle" font-family="'Microsoft YaHei',system-ui,sans-serif" font-size="11" letter-spacing="2" fill="#B3A08F">MIN</text>
+</svg>

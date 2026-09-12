@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 200" role="img" aria-label="EduMerge 智融 Logo 方案D：融合字标">
+  <title>EduMerge 智融 · 方案D 融合字标</title>
+  <!-- 标志：Edu 与 Merge 两圆融合，交集即「学」 -->
+  <g>
+    <circle cx="46" cy="78" r="30" fill="#BE5A3F"/>
+    <circle cx="82" cy="78" r="30" fill="#2F8C7F"/>
+    <path d="M64 54 A30 30 0 0 1 64 102 A30 30 0 0 1 64 54 Z" fill="#4A3A2C"/>
+  </g>
+  <!-- 字标 -->
+  <text x="136" y="100" font-family="'Noto Serif SC','Source Han Serif SC','STZhongsong','SimSun',serif" font-size="66" font-weight="700" letter-spacing="6" fill="#3E2B21">智融</text>
+  <text x="139" y="144" font-family="'Playfair Display',Georgia,'Times New Roman',serif" font-size="26" font-weight="600" letter-spacing="1.5" fill="#BE5A3F">EduMerge</text>
+  <text x="140" y="172" font-family="'Microsoft YaHei',system-ui,sans-serif" font-size="14" letter-spacing="3" fill="#8A7365">会思考的学习平台</text>
+</svg>

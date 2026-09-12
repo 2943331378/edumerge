@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 180" role="img" aria-label="答题对错反馈动效">
+  <title>答题反馈 · 左：答对打勾描边（青柠）；右：答错打叉描边 + 摇头（赤红）</title>
+  <style>
+    .af-ring{transform-box:fill-box;transform-origin:center;animation:af-r 3.2s ease-out infinite}
+    @keyframes af-r{0%{transform:scale(.55);opacity:.7}22%,100%{transform:scale(1.2);opacity:0}}
+    .af-pop{transform-box:fill-box;transform-origin:center;animation:af-p 3.2s ease-out infinite}
+    @keyframes af-p{0%{transform:scale(.7)}18%{transform:scale(1.05)}24%,92%{transform:scale(1)}100%{transform:scale(1);opacity:0}}
+    .af-check{stroke-dasharray:60;animation:af-d 3.2s ease-in-out infinite}
+    .af-cross{stroke-dasharray:50;animation:af-d 3.2s ease-in-out infinite}
+    @keyframes af-d{0%{stroke-dashoffset:60;opacity:0}6%{opacity:1}22%{stroke-dashoffset:0}80%{stroke-dashoffset:0;opacity:1}94%,100%{stroke-dashoffset:0;opacity:0}}
+    .af-shake{animation:af-sh 3.2s ease-in-out infinite}
+    @keyframes af-sh{0%,32%{transform:translateX(0)}36%{transform:translateX(-4px)}40%{transform:translateX(4px)}44%{transform:translateX(-3px)}48%,100%{transform:translateX(0)}}
+  </style>
+  <!-- 左：答对 -->
+  <circle class="af-pop" cx="95" cy="90" r="46" fill="#F6FBEE" stroke="#84CC16" stroke-width="5"/>
+  <circle class="af-ring" cx="95" cy="90" r="50" fill="none" stroke="#84CC16" stroke-width="3"/>
+  <path class="af-check" d="M75 91 L89 105 L116 77" fill="none" stroke="#84CC16" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 右：答错 -->
+  <circle class="af-pop" cx="245" cy="90" r="46" fill="#FBEEEC" stroke="#C2413B" stroke-width="5"/>
+  <g class="af-shake">
+    <path class="af-cross" d="M228 73 L262 107" fill="none" stroke="#C2413B" stroke-width="9" stroke-linecap="round"/>
+    <path class="af-cross" d="M262 73 L228 107" fill="none" stroke="#C2413B" stroke-width="9" stroke-linecap="round"/>
+  </g>
+</svg>

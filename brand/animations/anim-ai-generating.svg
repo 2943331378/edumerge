@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 170" role="img" aria-label="AI 生成中动效">
+  <title>AI 生成中 · 书本上方思考气泡，三点依次跳动（对应读懂/记住/沉淀三阶段配色）</title>
+  <style>
+    .ag-dot{animation:ag-b 1.15s ease-in-out infinite}
+    .ag-d2{animation-delay:.15s}
+    .ag-d3{animation-delay:.3s}
+    @keyframes ag-b{0%,100%{transform:translateY(0)}40%{transform:translateY(-7px)}}
+    .ag-bubble{transform-box:fill-box;transform-origin:center;animation:ag-p 2.8s ease-in-out infinite}
+    @keyframes ag-p{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+    .ag-tail{animation:ag-t 1.15s ease-in-out infinite}
+    .ag-t2{animation-delay:.15s}
+    @keyframes ag-t{0%,100%{opacity:.9}50%{opacity:.35}}
+    .ag-shadow{transform-box:fill-box;transform-origin:center;animation:ag-s 1.15s ease-in-out infinite}
+    @keyframes ag-s{0%,100%{opacity:.55;transform:scaleX(1)}40%{opacity:.4;transform:scaleX(.94)}}
+  </style>
+  <defs>
+    <linearGradient id="ag-g1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C86F4E"/>
+      <stop offset="1" stop-color="#8F4A33"/>
+    </linearGradient>
+    <linearGradient id="ag-g2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8F4A33"/>
+      <stop offset="1" stop-color="#6E3826"/>
+    </linearGradient>
+  </defs>
+  <ellipse class="ag-shadow" cx="110" cy="132" rx="36" ry="5.5" fill="#E2D3BE"/>
+  <path d="M110 92 C104 85 93 83 81 85 L81 108 C93 106 104 108 110 114 Z" fill="url(#ag-g1)"/>
+  <path d="M110 92 C116 85 127 83 139 85 L139 108 C127 106 116 108 110 114 Z" fill="url(#ag-g2)"/>
+  <circle class="ag-tail" cx="104" cy="66" r="2.6" fill="#DCBFA4"/>
+  <circle class="ag-tail ag-t2" cx="109" cy="73" r="1.9" fill="#DCBFA4"/>
+  <g class="ag-bubble">
+    <rect x="76" y="14" width="68" height="42" rx="21" fill="#F3E7DA"/>
+    <circle class="ag-dot" cx="95" cy="35" r="5.2" fill="#BE5A3F"/>
+    <circle class="ag-dot ag-d2" cx="110" cy="35" r="5.2" fill="#C99244"/>
+    <circle class="ag-dot ag-d3" cx="125" cy="35" r="5.2" fill="#2F8C7F"/>
+  </g>
+</svg>

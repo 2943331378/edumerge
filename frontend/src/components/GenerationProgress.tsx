@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useRef, useCallback } from "react";
 import { cn } from "@/lib/utils";
-import { Loader2, XCircle, CheckCircle2, Sparkles } from "lucide-react";
+import { Loader2, XCircle, CheckCircle2 } from "lucide-react";
+import { ThinkingBookLoader } from "@/components/brand/ThinkingBookLoader";
 
 export interface GenerationPhase {
   key: string;
@@ -77,15 +78,8 @@ export function GenerationProgress({
       {/* 状态图标区 */}
       <div className="relative">
         {status === "running" && (
-          <div className="relative flex items-center justify-center">
-            {/* 轨道环 */}
-            <div className="absolute w-20 h-20 rounded-full border border-dashed border-primary/20 animate-[spin_12s_linear_infinite]" />
-            <div className="absolute w-14 h-14 rounded-full border border-dashed border-primary/15 animate-[spin_8s_linear_infinite_reverse]" />
-            {/* 中心图标 */}
-            <div className="relative z-10 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
-              <Sparkles className="h-7 w-7 text-primary animate-pulse" />
-            </div>
-          </div>
+          /* 品牌动效：手绘「思考的书」— 云朵泡三点跳动 + 墨线书 */
+          <ThinkingBookLoader className="h-[96px] w-auto" />
         )}
         {status === "success" && (
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-500/10">

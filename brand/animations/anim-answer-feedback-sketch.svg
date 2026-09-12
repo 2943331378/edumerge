@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 180" role="img" aria-label="手绘答题对错反馈动效">
+  <title>手绘答题反馈 · 对勾/错叉像被笔当场画出来（自绘动画）</title>
+  <style>
+    .sg5-circle{stroke-dasharray:100;animation:sg5-c 3.2s ease-out infinite}
+    @keyframes sg5-c{0%{stroke-dashoffset:100;opacity:0}5%{opacity:1}30%{stroke-dashoffset:0}84%{stroke-dashoffset:0;opacity:1}96%,100%{stroke-dashoffset:100;opacity:0}}
+    .sg5-check{stroke-dasharray:100;animation:sg5-d 3.2s ease-out infinite}
+    .sg5-cross{stroke-dasharray:100;animation:sg5-d 3.2s ease-out infinite}
+    @keyframes sg5-d{0%,16%{stroke-dashoffset:100}20%{opacity:1}44%{stroke-dashoffset:0}84%{stroke-dashoffset:0;opacity:1}96%,100%{stroke-dashoffset:100;opacity:0}}
+    .sg5-shake{animation:sg5-sh 3.2s ease-in-out infinite}
+    @keyframes sg5-sh{0%,50%{transform:translateX(0)}54%{transform:translateX(-4px)}58%{transform:translateX(4px)}62%{transform:translateX(-3px)}66%,100%{transform:translateX(0)}}
+    .sg5-spark{animation:sg5-k 3.2s ease-out infinite}
+    @keyframes sg5-k{0%,40%{opacity:0}50%{opacity:1}70%{opacity:1}84%,100%{opacity:0}}
+  </style>
+  <!-- 左：答对（青柠） -->
+  <path class="sg5-circle" d="M95 44 C121 44 141 64 141 90 C141 116 120 136 94 136 C68 136 49 115 49 89 C49 64 69 45 95 44"
+        pathLength="100" fill="none" stroke="#84CC16" stroke-width="5" stroke-linecap="round"/>
+  <path class="sg5-check" d="M73 93 C80 98 84 103 88 108 C96 96 106 84 118 74"
+        pathLength="100" fill="none" stroke="#84CC16" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity="0"/>
+  <path class="sg5-spark" d="M140 52 C140.6 56.5 141.5 57.4 146 58 C141.5 58.6 140.6 59.5 140 64 C139.4 59.5 138.5 58.6 134 58 C138.5 57.4 139.4 56.5 140 52 Z" fill="#84CC16" opacity="0"/>
+  <!-- 右：答错（赤红） -->
+  <g class="sg5-shake">
+    <path class="sg5-circle" d="M245 44 C271 44 291 64 291 90 C291 116 270 136 244 136 C218 136 199 115 199 89 C199 64 219 45 245 44"
+          pathLength="100" fill="none" stroke="#C2413B" stroke-width="5" stroke-linecap="round"/>
+    <g fill="none" stroke="#C2413B" stroke-width="9" stroke-linecap="round">
+      <path class="sg5-cross" d="M226 72 C240 84 250 96 264 108" pathLength="100" opacity="0"/>
+      <path class="sg5-cross" d="M264 72 C250 84 240 96 226 108" pathLength="100" opacity="0"/>
+    </g>
+  </g>
+</svg>

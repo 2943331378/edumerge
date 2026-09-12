@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 200" role="img" aria-label="EduMerge 智融 Logo 手绘方案A：思考的书">
+  <title>EduMerge 智融 · 手绘方案A 思考的书</title>
+  <!-- 墨线 + 纸面 + 赤陶点缀 -->
+  <g transform="translate(34,26) scale(1.55)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 云朵思考泡（手绘不闭合弧线） -->
+    <path d="M33 27 C31 20 36 13 43 13 C45 8 55 7 58 12 C64 11 68 17 65 22 C69 27 64 33 58 32 C55 37 45 38 42 33 C36 35 32 32 33 27 Z" stroke="#3E2B21" stroke-width="3"/>
+    <circle cx="41" cy="22.5" r="3" fill="#BE5A3F" stroke="none"/>
+    <circle cx="48.5" cy="23" r="3" fill="#C99244" stroke="none"/>
+    <circle cx="56" cy="22.5" r="3" fill="#2F8C7F" stroke="none"/>
+    <!-- 气泡尾巴小圆 -->
+    <path d="M42.6 42.6 C44 42.4 45.4 43.4 45.4 44.8 C45.4 46.2 44 47.2 42.7 47 C41.4 46.8 40.6 45.6 40.8 44.4" stroke="#3E2B21" stroke-width="2.2"/>
+    <path d="M46.4 49.4 C47.4 49.3 48.4 50 48.4 51 C48.4 52 47.5 52.7 46.5 52.6" stroke="#3E2B21" stroke-width="2"/>
+    <!-- 手绘打开的书（线条） -->
+    <path d="M48 58 C41 51 30 49 17 52 L16.5 73 C29 70 41 73 47.5 79" stroke="#3E2B21" stroke-width="3.5"/>
+    <path d="M48 58 C55 51 66 49 79 52 L79.5 73 C67 70 55 73 48.5 79" stroke="#3E2B21" stroke-width="3.5"/>
+    <path d="M14 78 C26 86 40 87 48 82 C56 87 70 86 82 78" stroke="#3E2B21" stroke-width="3"/>
+    <!-- 页线：赤陶 + 淡墨 -->
+    <path d="M25 60 C31 59 36 59.5 41 61" stroke="#BE5A3F" stroke-width="2.5"/>
+    <path d="M25 67 C31 66 36 66.5 41 68" stroke="#3E2B21" stroke-width="2" opacity=".5"/>
+    <!-- 亮星 doodle -->
+    <path d="M72 36 C72.5 40 73 40.5 77 41 C73 41.5 72.5 42 72 46 C71.5 42 71 41.5 67 41 C71 40.5 71.5 40 72 36 Z" fill="#C99244" stroke="none"/>
+  </g>
+  <text x="216" y="102" font-family="'Ma Shan Zheng','KaiTi','STKaiti',cursive" font-size="66" letter-spacing="5" fill="#3E2B21">智融</text>
+  <text x="219" y="148" font-family="'Caveat','Segoe Print','Comic Sans MS',cursive" font-size="36" font-weight="600" letter-spacing="1" fill="#BE5A3F">EduMerge</text>
+  <path d="M222 158 C260 155 330 156 386 157" stroke="#C99244" stroke-width="5" opacity=".45" fill="none" stroke-linecap="round"/>
+  <text x="221" y="182" font-family="'Ma Shan Zheng','KaiTi','STKaiti',cursive" font-size="17" letter-spacing="2" fill="#8A7365">会思考的学习平台</text>
+</svg>

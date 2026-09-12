@@ -7,7 +7,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "智融 EduMerge - AI 学习伴侣",
   description: "基于 RAG 的智能学习辅助平台",
-  icons: { icon: "/logo_converted.svg" },
+  icons: { icon: "/logo-mark.svg" },
 };
 
 export default function RootLayout({

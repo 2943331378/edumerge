@@ -917,7 +917,7 @@ export function AppSidebar({
           )}
         >
           <Image
-            src="/logo_converted.svg"
+            src="/logo-mark.svg"
             alt="EduMerge"
             width={116}
             height={117}

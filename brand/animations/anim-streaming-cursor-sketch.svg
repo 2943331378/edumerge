@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 170" role="img" aria-label="手绘流式输出动效">
+  <title>手绘流式输出 · 墨线逐条「写」出来 + 赤陶手绘光标闪烁</title>
+  <style>
+    .sg2-l3{stroke-dasharray:100;animation:sg2-draw 2.6s ease-in-out infinite}
+    @keyframes sg2-draw{0%{stroke-dashoffset:100;opacity:.2}18%{opacity:1}62%{stroke-dashoffset:0}86%{stroke-dashoffset:0;opacity:1}96%,100%{stroke-dashoffset:100;opacity:0}}
+    .sg2-cur{animation:sg2-blink 1.05s steps(2,start) infinite}
+    @keyframes sg2-blink{0%{opacity:1}50%{opacity:0}100%{opacity:1}}
+    .sg2-l1{animation:sg2-in .8s ease-out both}
+    .sg2-l2{animation:sg2-in .8s .25s ease-out both}
+    @keyframes sg2-in{from{opacity:0}to{opacity:1}}
+  </style>
+  <g fill="none" stroke-linecap="round">
+    <path class="sg2-l1" d="M30 44 C90 42.5 170 45 230 43.5" stroke="#3E2B21" stroke-width="4" opacity=".85"/>
+    <path class="sg2-l2" d="M30 68 C75 67 120 68.5 172 67" stroke="#8A7365" stroke-width="4" opacity=".7"/>
+    <path class="sg2-l3" d="M30 92 C90 90.5 170 93 230 91" pathLength="100" stroke="#BE5A3F" stroke-width="4.5"/>
+    <path class="sg2-cur" d="M240 82 C241 88 240.5 96 241 102" stroke="#BE5A3F" stroke-width="7"/>
+  </g>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 200" role="img" aria-label="EduMerge 智融 Logo 手绘方案G：铅笔对话">
+  <title>EduMerge 智融 · 手绘方案G 铅笔对话</title>
+  <g transform="translate(34,26) scale(1.55)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 手绘对话气泡 + 正在写字的铅笔（AI 导师感） -->
+    <path d="M21 21 C35 17.5 61 17.5 75 21 C77 31 77 43 75 51 C61 54.5 35 54.5 21 51 C19 43 19 31 21 21 Z" fill="#FDF8F0" stroke="#3E2B21" stroke-width="3"/>
+    <path d="M33 54.5 L29 63 L42 55" stroke="#3E2B21" stroke-width="3"/>
+    <!-- 铅笔 -->
+    <path d="M37 43 L60 21" stroke="#3E2B21" stroke-width="4"/>
+    <path d="M60 21 L67 15 L63.5 23.5 Z" fill="#BE5A3F" stroke="#BE5A3F" stroke-width="1.5"/>
+    <path d="M37 43 L31.5 48.5" stroke="#3E2B21" stroke-width="4"/>
+    <path d="M42 37.5 C44.5 36 46 36.5 47 38.5" stroke="#3E2B21" stroke-width="1.8" opacity=".5"/>
+    <!-- 气泡下思考三点 -->
+    <circle cx="34" cy="72" r="2.6" fill="#BE5A3F" stroke="none"/>
+    <circle cx="43" cy="72" r="2.6" fill="#C99244" stroke="none"/>
+    <circle cx="52" cy="72" r="2.6" fill="#2F8C7F" stroke="none"/>
+    <!-- 小火花 -->
+    <path d="M84 14 C84.6 18.5 85.5 19.4 90 20 C85.5 20.6 84.6 21.5 84 26 C83.4 21.5 82.5 20.6 78 20 C82.5 19.4 83.4 18.5 84 14 Z" fill="#C99244" stroke="none"/>
+  </g>
+  <text x="216" y="102" font-family="'Ma Shan Zheng','KaiTi','STKaiti',cursive" font-size="66" letter-spacing="5" fill="#3E2B21">智融</text>
+  <text x="219" y="148" font-family="'Caveat','Segoe Print','Comic Sans MS',cursive" font-size="36" font-weight="600" letter-spacing="1" fill="#BE5A3F">EduMerge</text>
+  <path d="M222 158 C260 155 330 156 386 157" stroke="#C99244" stroke-width="5" opacity=".45" fill="none" stroke-linecap="round"/>
+  <text x="221" y="182" font-family="'Ma Shan Zheng','KaiTi','STKaiti',cursive" font-size="17" letter-spacing="2" fill="#8A7365">会思考的学习平台</text>
+</svg>

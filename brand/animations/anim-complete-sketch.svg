@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="手绘完成庆祝动效">
+  <title>手绘完成庆祝 · 勋章圆圈被画出 + 白勾 + 手绘纸屑与光芒</title>
+  <style>
+    .sg6-ring{stroke-dasharray:100;animation:sg6-r 3s ease-out infinite}
+    @keyframes sg6-r{0%{stroke-dashoffset:100;opacity:0}4%{opacity:1}22%{stroke-dashoffset:0}90%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+    .sg6-check{stroke-dasharray:100;animation:sg6-c 3s ease-out infinite}
+    @keyframes sg6-c{0%,22%{stroke-dashoffset:100}40%{stroke-dashoffset:0}90%{stroke-dashoffset:0}100%{stroke-dashoffset:100}}
+    .sg6-fill{animation:sg6-f 3s ease-out infinite}
+    @keyframes sg6-f{0%,18%{opacity:0}30%,90%{opacity:1}100%{opacity:0}}
+    .sg6-ray{stroke-dasharray:100;animation:sg6-y 3s ease-out infinite}
+    .sg6-r2{animation-delay:.06s}.sg6-r3{animation-delay:.12s}.sg6-r4{animation-delay:.18s}
+    .sg6-r5{animation-delay:.24s}.sg6-r6{animation-delay:.3s}.sg6-r7{animation-delay:.36s}.sg6-r8{animation-delay:.42s}
+    @keyframes sg6-y{0%,30%{stroke-dashoffset:100;opacity:0}42%{opacity:1}55%{stroke-dashoffset:0}75%{opacity:1}88%,100%{stroke-dashoffset:0;opacity:0}}
+    .sg6-p{transform-box:fill-box;transform-origin:center;opacity:0;animation:sg6-fly 3s ease-out infinite}
+    @keyframes sg6-fly{
+      0%,38%{opacity:0;transform:translate(0,0) rotate(0deg)}
+      46%{opacity:1}
+      82%{opacity:.9}
+      100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(300deg)}
+    }
+  </style>
+  <!-- 勋章底色 -->
+  <circle class="sg6-fill" cx="120" cy="120" r="33" fill="#EDF6DA"/>
+  <!-- 手绘圆圈（自绘） -->
+  <path class="sg6-ring" d="M120 87 C138 86 153 100 153.5 119 C154 139 138 153.5 119 153.5 C100 153.5 86.5 138 86.5 119.5 C86.5 101 102 87.5 120 87"
+        pathLength="100" fill="none" stroke="#84CC16" stroke-width="5.5" stroke-linecap="round"/>
+  <!-- 白勾（自绘） -->
+  <path class="sg6-check" d="M106 121 C110 124 112 128 114 132 C120 122 128 112 136 104"
+        pathLength="100" fill="none" stroke="#84CC16" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 八向手绘光芒 -->
+  <g stroke="#C99244" stroke-width="3.5" stroke-linecap="round" fill="none">
+    <path class="sg6-ray"    d="M120 72 L120 60" pathLength="100"/>
+    <path class="sg6-ray sg6-r2" d="M145 79 L153 70" pathLength="100"/>
+    <path class="sg6-ray sg6-r3" d="M160 103 L172 100" pathLength="100"/>
+    <path class="sg6-ray sg6-r4" d="M156 132 L167 138" pathLength="100"/>
+    <path class="sg6-ray sg6-r5" d="M134 152 L138 164" pathLength="100"/>
+    <path class="sg6-ray sg6-r6" d="M104 154 L99 166" pathLength="100"/>
+    <path class="sg6-ray sg6-r7" d="M82 138 L71 144" pathLength="100"/>
+    <path class="sg6-ray sg6-r8" d="M76 108 L64 106" pathLength="100"/>
+  </g>
+  <!-- 手绘纸屑 -->
+  <rect class="sg6-p" style="--dx:78px;--dy:-38px" x="117" y="112" width="7" height="10" rx="2" fill="none" stroke="#BE5A3F" stroke-width="2.5"/>
+  <rect class="sg6-p" style="--dx:60px;--dy:58px" x="117" y="116" width="7" height="10" rx="2" fill="#C99244"/>
+  <rect class="sg6-p" style="--dx:-72px;--dy:-48px" x="117" y="112" width="7" height="10" rx="2" fill="none" stroke="#2F8C7F" stroke-width="2.5"/>
+  <rect class="sg6-p" style="--dx:-80px;--dy:14px" x="117" y="116" width="7" height="10" rx="2" fill="#C2413B"/>
+  <circle class="sg6-p" style="--dx:18px;--dy:-84px" cx="120" cy="116" r="4" fill="#C99244"/>
+  <circle class="sg6-p" style="--dx:-22px;--dy:80px" cx="120" cy="118" r="4" fill="none" stroke="#2F8C7F" stroke-width="2.5"/>
+  <path class="sg6-p" style="--dx:84px;--dy:4px" d="M116 114 L126 118" stroke="#8F4A33" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <path class="sg6-p" style="--dx:-8px;--dy:-88px" d="M118 122 L124 116" stroke="#BE5A3F" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <circle class="sg6-p" style="--dx:48px;--dy:72px" cx="120" cy="118" r="4" fill="none" stroke="#C99244" stroke-width="2.5"/>
+  <path class="sg6-p" style="--dx:-58px;--dy:64px" d="M115 116 L127 120" stroke="#2F8C7F" stroke-width="3" stroke-linecap="round" fill="none"/>
+</svg>

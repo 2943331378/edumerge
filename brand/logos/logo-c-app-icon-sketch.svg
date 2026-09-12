@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="EduMerge 智融 Logo 手绘方案C：涂鸦应用图标">
+  <title>EduMerge 智融 · 手绘方案C 应用图标</title>
+  <!-- 手绘不规则赤陶色块 -->
+  <path d="M30 44 C33 24 66 18 122 18 C176 17 208 26 210 52 C213 88 211 152 206 182 C201 205 162 210 118 209 C72 210 36 205 31 180 C25 148 27 78 30 44 Z" fill="#BE5A3F"/>
+  <!-- 色块边缘的回笔线（手绘补笔） -->
+  <path d="M31 176 C28 140 29 92 32 62" fill="none" stroke="#8F4A33" stroke-width="4" stroke-linecap="round" opacity=".6"/>
+  <!-- 白色手写 M -->
+  <path d="M94 156 C95 143 94.5 129 96 118 C99 110 106 112 110 119 C113 125 116 129 120 133 C124 129 127 125 130 119 C134 112 141 110 144 118 C145.5 129 145 143 146 156"
+        fill="none" stroke="#FFF8F1" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 琥珀亮星 + 白色小十字 -->
+  <path d="M120 80 C120.7 85.3 121.8 86.4 127 87 C121.8 87.6 120.7 88.7 120 94 C119.3 88.7 118.2 87.6 113 87 C118.2 86.4 119.3 85.3 120 80 Z" fill="#E8B45C"/>
+  <path d="M152 70 L152 78 M148 74 L156 74" stroke="#FFF8F1" stroke-width="2.5" stroke-linecap="round" opacity=".85"/>
+  <path d="M84 176 L84 183 M80.5 179.5 L87.5 179.5" stroke="#FFF8F1" stroke-width="2.2" stroke-linecap="round" opacity=".7"/>
+</svg>

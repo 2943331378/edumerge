@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 200" role="img" aria-label="EduMerge 智融 Logo 手绘方案B：手写融合M">
+  <title>EduMerge 智融 · 手绘方案B 手写融合M</title>
+  <g transform="translate(30,26) scale(1.55)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 一笔写出的 M（马克笔手写感） -->
+    <path d="M20 77 C21.5 63 21 46 22.5 34 C26 25.5 34 27.5 38.5 35 C42.5 42 45.5 47 48 52.5 C50.5 47 53.5 42 57.5 35 C62 27.5 70 25.5 73.5 34 C75 46 74.5 63 76 77" stroke="#3E2B21" stroke-width="4.5"/>
+    <!-- 中心 doodle 星 + 两侧小十字火花 -->
+    <path d="M48 8 C48.6 12.5 49.5 13.4 54 14 C49.5 14.6 48.6 15.5 48 20 C47.4 15.5 46.5 14.6 42 14 C46.5 13.4 47.4 12.5 48 8 Z" fill="#C99244" stroke="none"/>
+    <path d="M58 5.5 L58 10.5 M55.5 8 L60.5 8" stroke="#BE5A3F" stroke-width="2"/>
+    <path d="M37 3.5 L37 8 M34.75 5.75 L39.25 5.75" stroke="#BE5A3F" stroke-width="1.8"/>
+    <!-- M 起笔小圈（笔势） -->
+    <path d="M21.5 74.5 C19.8 72 20.6 69.5 22.8 69.8" stroke="#BE5A3F" stroke-width="2"/>
+  </g>
+  <text x="216" y="102" font-family="'Ma Shan Zheng','KaiTi','STKaiti',cursive" font-size="66" letter-spacing="5" fill="#3E2B21">智融</text>
+  <text x="219" y="148" font-family="'Caveat','Segoe Print','Comic Sans MS',cursive" font-size="36" font-weight="600" letter-spacing="1" fill="#BE5A3F">EduMerge</text>
+  <path d="M222 158 C260 155 330 156 386 157" stroke="#C99244" stroke-width="5" opacity=".45" fill="none" stroke-linecap="round"/>
+  <text x="221" y="182" font-family="'Ma Shan Zheng','KaiTi','STKaiti',cursive" font-size="17" letter-spacing="2" fill="#8A7365">会思考的学习平台</text>
+</svg>

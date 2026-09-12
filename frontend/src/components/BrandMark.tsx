@@ -42,7 +42,7 @@ export function BrandMark({
         isHero ? "h-10 w-10" : isCompact ? "h-7 w-7" : "h-8 w-8",
       )}>
         <Image
-          src="/logo_converted.svg"
+          src="/logo-mark.svg"
           alt="EduMerge"
           width={isHero ? 22 : isCompact ? 16 : logoSize}
           height={isHero ? 22 : isCompact ? 16 : logoSize}

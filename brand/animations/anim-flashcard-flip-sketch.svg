@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 190" role="img" aria-label="手绘闪卡翻转动效">
+  <title>手绘闪卡翻转 · 粗糙边框卡 Q/A 翻面，底部排线阴影</title>
+  <style>
+    .sg3-front{transform-box:fill-box;transform-origin:center;animation:sg3-f 4s ease-in-out infinite}
+    @keyframes sg3-f{
+      0%{transform:scaleX(1) translateY(0)}
+      30%{transform:scaleX(.05) translateY(-6px)}
+      56%{transform:scaleX(.05) translateY(-6px)}
+      86%{transform:scaleX(1) translateY(0)}
+      100%{transform:scaleX(1) translateY(0)}
+    }
+    .sg3-hatch{animation:sg3-h 4s ease-in-out infinite}
+    @keyframes sg3-h{0%,28%,88%,100%{opacity:.55}45%{opacity:.35}}
+  </style>
+  <g class="sg3-hatch" stroke="#D9C6AC" stroke-width="3" stroke-linecap="round" fill="none">
+    <path d="M78 158 L66 172"/>
+    <path d="M104 160 L92 174"/>
+    <path d="M130 158 L118 172"/>
+    <path d="M156 156 L144 170"/>
+  </g>
+  <g transform="translate(50,42)">
+    <!-- 背面 A -->
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 8 C50 6 96 7 132 8.5 C133 40 132 68 131 87 C90 89 48 88.5 9 87 C7.5 60 8 32 8 8 Z" fill="#FDFBF4" stroke="#3E2B21" stroke-width="3"/>
+      <path d="M10.5 11 C52 9.5 96 10 129 11.5" stroke="#3E2B21" stroke-width="1.6" opacity=".3"/>
+      <path d="M27 13 C22 20 20.5 29 24 36 C27.5 41.5 35 40.5 37.5 34 C40 27.5 36 21 30.5 21.5" stroke="#2F8C7F" stroke-width="3"/>
+      <text x="30" y="33" text-anchor="middle" font-family="'Caveat','Segoe Print',cursive" font-size="17" font-weight="700" fill="#2F8C7F">A</text>
+      <path d="M48 20 C70 18.5 96 19 116 20.5" stroke="#2F8C7F" stroke-width="2.5" opacity=".55"/>
+      <path d="M48 32 C68 31 88 31.5 104 32.5" stroke="#3E2B21" stroke-width="2" opacity=".35"/>
+      <path d="M22 58 C60 56.5 100 57.5 118 58.5" stroke="#3E2B21" stroke-width="2.2" opacity=".4"/>
+      <path d="M22 71 C52 70 82 70.5 100 71.5" stroke="#3E2B21" stroke-width="2.2" opacity=".4"/>
+    </g>
+    <!-- 正面 Q（翻转层） -->
+    <g class="sg3-front" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 8 C50 6 96 7 132 8.5 C133 40 132 68 131 87 C90 89 48 88.5 9 87 C7.5 60 8 32 8 8 Z" fill="#FFFDF8" stroke="#BE5A3F" stroke-width="3.2"/>
+      <path d="M9 84 C50 85.5 92 86 129.5 84.5" stroke="#BE5A3F" stroke-width="1.6" opacity=".3"/>
+      <path d="M27 13 C22 20 20.5 29 24 36 C27.5 41.5 35 40.5 37.5 34 C40 27.5 36 21 30.5 21.5" stroke="#BE5A3F" stroke-width="3"/>
+      <text x="30" y="33" text-anchor="middle" font-family="'Caveat','Segoe Print',cursive" font-size="17" font-weight="700" fill="#BE5A3F">Q</text>
+      <path d="M48 20 C70 18.5 96 19 116 20.5" stroke="#BE5A3F" stroke-width="2.5" opacity=".55"/>
+      <path d="M48 32 C68 31 88 31.5 104 32.5" stroke="#3E2B21" stroke-width="2" opacity=".35"/>
+      <path d="M22 58 C60 56.5 100 57.5 118 58.5" stroke="#3E2B21" stroke-width="2.2" opacity=".4"/>
+      <path d="M22 71 C52 70 82 70.5 100 71.5" stroke="#3E2B21" stroke-width="2.2" opacity=".4"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="完成庆祝动效">
+  <title>完成庆祝 · 勋章弹出 + 白勾描边 + 品牌色纸屑迸发</title>
+  <style>
+    .cp-ring{transform-box:fill-box;transform-origin:center;animation:cp-r 3s ease-out infinite}
+    @keyframes cp-r{0%{transform:scale(.5);opacity:.75}30%,100%{transform:scale(1.5);opacity:0}}
+    .cp-badge{transform-box:fill-box;transform-origin:center;animation:cp-b 3s cubic-bezier(.34,1.56,.64,1) infinite}
+    @keyframes cp-b{0%{transform:scale(.4)}14%{transform:scale(1.08)}22%,100%{transform:scale(1)}}
+    .cp-check{stroke-dasharray:50;animation:cp-c 3s ease-out infinite}
+    @keyframes cp-c{0%,10%{stroke-dashoffset:50}26%,100%{stroke-dashoffset:0}}
+    .cp-p{transform-box:fill-box;transform-origin:center;opacity:0;animation:cp-f 3s ease-out infinite}
+    @keyframes cp-f{
+      0%,16%{opacity:0;transform:translate(0,0) rotate(0deg)}
+      22%{opacity:1}
+      76%{opacity:.9}
+      100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(300deg)}
+    }
+  </style>
+  <circle class="cp-ring" cx="120" cy="120" r="42" fill="none" stroke="#84CC16" stroke-width="3"/>
+  <g class="cp-badge">
+    <circle cx="120" cy="120" r="34" fill="#84CC16"/>
+    <path class="cp-check" d="M104 121 L114 131 L136 105" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <!-- 纸屑 -->
+  <rect class="cp-p" style="--dx:78px;--dy:-38px"  x="117" y="112" width="6" height="10" rx="1.5" fill="#BE5A3F"/>
+  <rect class="cp-p" style="--dx:60px;--dy:58px"   x="117" y="116" width="6" height="10" rx="1.5" fill="#C99244"/>
+  <rect class="cp-p" style="--dx:-72px;--dy:-48px" x="117" y="112" width="6" height="10" rx="1.5" fill="#2F8C7F"/>
+  <rect class="cp-p" style="--dx:-80px;--dy:14px"  x="117" y="116" width="6" height="10" rx="1.5" fill="#C2413B"/>
+  <rect class="cp-p" style="--dx:18px;--dy:-84px"  x="117" y="112" width="6" height="10" rx="1.5" fill="#8F4A33"/>
+  <rect class="cp-p" style="--dx:-22px;--dy:80px"  x="117" y="116" width="6" height="10" rx="1.5" fill="#C99244"/>
+  <circle class="cp-p" style="--dx:84px;--dy:4px"   cx="120" cy="118" r="3.4" fill="#2F8C7F"/>
+  <circle class="cp-p" style="--dx:-8px;--dy:-88px" cx="120" cy="118" r="3.4" fill="#BE5A3F"/>
+  <circle class="cp-p" style="--dx:48px;--dy:72px"  cx="120" cy="118" r="3.4" fill="#8F4A33"/>
+  <circle class="cp-p" style="--dx:-58px;--dy:64px" cx="120" cy="118" r="3.4" fill="#C99244"/>
+</svg>

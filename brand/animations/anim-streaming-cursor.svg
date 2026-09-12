@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 170" role="img" aria-label="流式输出动效">
+  <title>SSE 流式输出 · 文本行高光扫过 + 赤陶光标闪烁</title>
+  <style>
+    .sc-shine{animation:sc-move 2.1s ease-in-out infinite}
+    @keyframes sc-move{0%{transform:translateX(-30px)}55%,100%{transform:translateX(230px)}}
+    .sc-cursor{animation:sc-blink 1.05s steps(2,start) infinite}
+    @keyframes sc-blink{0%{opacity:1}50%{opacity:0}100%{opacity:1}}
+    .sc-line{animation:sc-fade 2.1s ease-out infinite}
+    @keyframes sc-fade{0%{opacity:.4}35%,100%{opacity:1}}
+  </style>
+  <defs>
+    <clipPath id="sc-clip"><rect x="30" y="86" width="200" height="11" rx="5.5"/></clipPath>
+    <linearGradient id="sc-g" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#FFFDF8" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="30" y="38" width="200" height="11" rx="5.5" fill="#E7DCCB"/>
+  <rect x="30" y="62" width="148" height="11" rx="5.5" fill="#EFE5D6"/>
+  <rect class="sc-line" x="30" y="86" width="200" height="11" rx="5.5" fill="#DCC4A8"/>
+  <g clip-path="url(#sc-clip)">
+    <rect class="sc-shine" x="0" y="86" width="46" height="11" fill="url(#sc-g)"/>
+  </g>
+  <rect class="sc-cursor" x="236" y="82" width="5.5" height="19" rx="2.75" fill="#BE5A3F"/>
+</svg>

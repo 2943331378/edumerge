@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="EduMerge 智融 favicon">
+  <title>EduMerge 智融 · favicon（小尺寸填充版，16px 仍可辨认）</title>
+  <!-- 小尺寸可读性优先：填充书页 + 思考点，无细线 -->
+  <path d="M48 62 C40 55 29 53 18 55.5 L17.5 74 C29 71.5 40 74.5 47.5 80 Z" fill="#BE5A3F" stroke="#3E2B21" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M48 62 C56 55 67 53 78 55.5 L78.5 74 C67 71.5 56 74.5 48.5 80 Z" fill="#8F4A33" stroke="#3E2B21" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M15 79 C27 86.5 40 87.5 48 82.5 C56 87.5 69 86.5 81 79" fill="none" stroke="#3E2B21" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="41" cy="38" r="5" fill="#BE5A3F"/>
+  <circle cx="55" cy="38" r="5" fill="#C99244"/>
+  <circle cx="48" cy="24" r="6" fill="#C99244"/>
+</svg>

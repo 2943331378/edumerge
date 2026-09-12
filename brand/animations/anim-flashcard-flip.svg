@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 190" role="img" aria-label="闪卡翻转动效">
+  <title>闪卡翻转 · 正面问题 Q，背面答案 A，循环翻转</title>
+  <style>
+    .ff-shadow{transform-box:fill-box;transform-origin:center;animation:ff-sh 4s ease-in-out infinite}
+    @keyframes ff-sh{0%,28%,88%,100%{transform:scale(1);opacity:.6}40%{transform:scale(.86);opacity:.4}58%{transform:scale(.86);opacity:.4}}
+    .ff-front{transform-box:fill-box;transform-origin:center;animation:ff-f 4s ease-in-out infinite}
+    @keyframes ff-f{
+      0%{transform:scaleX(1) translateY(0)}
+      30%{transform:scaleX(.05) translateY(-6px)}
+      56%{transform:scaleX(.05) translateY(-6px)}
+      86%{transform:scaleX(1) translateY(0)}
+      100%{transform:scaleX(1) translateY(0)}
+    }
+  </style>
+  <ellipse class="ff-shadow" cx="120" cy="160" rx="56" ry="8" fill="#E4D7C4"/>
+  <g transform="translate(50,42)">
+    <!-- 背面 A（常驻底层，正面翻开时露出） -->
+    <g>
+      <rect x="0" y="0" width="140" height="95" rx="14" fill="#F6FBEE" stroke="#84CC16" stroke-width="2.5"/>
+      <circle cx="27" cy="25" r="12" fill="#84CC16"/>
+      <text x="27" y="30" text-anchor="middle" font-family="'Microsoft YaHei',system-ui,sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">A</text>
+      <rect x="47" y="18" width="72" height="9" rx="4.5" fill="#DCEBC6"/>
+      <rect x="47" y="36" width="52" height="9" rx="4.5" fill="#E4EFd3"/>
+      <rect x="22" y="60" width="96" height="7" rx="3.5" fill="#EAF3DB"/>
+      <rect x="22" y="74" width="70" height="7" rx="3.5" fill="#EAF3DB"/>
+    </g>
+    <!-- 正面 Q（翻转层） -->
+    <g class="ff-front">
+      <rect x="0" y="0" width="140" height="95" rx="14" fill="#FFFDF8" stroke="#BE5A3F" stroke-width="2.5"/>
+      <circle cx="27" cy="25" r="12" fill="#BE5A3F"/>
+      <text x="27" y="30" text-anchor="middle" font-family="'Microsoft YaHei',system-ui,sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">Q</text>
+      <rect x="47" y="18" width="72" height="9" rx="4.5" fill="#EAD9C6"/>
+      <rect x="47" y="36" width="52" height="9" rx="4.5" fill="#F0E2D2"/>
+      <rect x="22" y="60" width="96" height="7" rx="3.5" fill="#F3E9DA"/>
+      <rect x="22" y="74" width="70" height="7" rx="3.5" fill="#F3E9DA"/>
+    </g>
+  </g>
+</svg>
