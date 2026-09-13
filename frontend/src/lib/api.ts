@@ -224,9 +224,15 @@ export interface DocRecord {
   fileSize: number;
   fileType: string;
   status: string;
+  statusMessage?: string;
   chunkCount: number;
   vectorCount: number;
   archived?: number;
+  sourceType?: string; // UPLOAD / OFFICIAL / AI_GENERATED
+  visibility?: string; // PRIVATE / PUBLIC_PENDING / PUBLIC / REJECTED
+  yearLabel?: string;
+  category?: string;
+  ownerName?: string;
 }
 
 export async function listDocuments(): Promise<DocRecord[]> {
@@ -1076,6 +1082,79 @@ export async function removeSubjectDocument(id: number, docId: number): Promise<
 
 export async function reorderSubjectDocuments(id: number, documentIds: number[]): Promise<void> {
   return request<void>(`/subjects/${id}/documents/order`, { method: "PUT", body: JSON.stringify({ documentIds }) });
+}
+
+// ===== 资料广场 (Content Hub) =====
+
+export async function listHubDocuments(category?: string, keyword?: string): Promise<DocRecord[]> {
+  const params = new URLSearchParams();
+  if (category) params.set("category", category);
+  if (keyword) params.set("keyword", keyword);
+  const qs = params.toString();
+  return request<DocRecord[]>(`/hub/documents${qs ? `?${qs}` : ""}`);
+}
+
+export async function joinHubDocument(docId: number, subjectId: number): Promise<number> {
+  return request<number>(`/hub/documents/${docId}/join`, {
+    method: "POST",
+    body: JSON.stringify({ subjectId }),
+  });
+}
+
+export async function shareToHub(docId: number, category?: string, yearLabel?: string): Promise<void> {
+  return request<void>(`/hub/documents/${docId}/share`, {
+    method: "POST",
+    body: JSON.stringify({ category, yearLabel }),
+  });
+}
+
+export async function listMyShares(): Promise<DocRecord[]> {
+  return request<DocRecord[]>("/hub/my-shares");
+}
+
+// ===== AI 生成学习资料 =====
+
+export interface AiOutlineSection {
+  title: string;
+  summary: string;
+}
+
+export interface AiOutline {
+  title: string;
+  description: string;
+  sections: AiOutlineSection[];
+}
+
+export async function generateAiOutline(topic: string): Promise<AiOutline> {
+  return request<AiOutline>("/documents/ai-generate/outline", {
+    method: "POST",
+    body: JSON.stringify({ topic }),
+  });
+}
+
+/** 确认大纲并开始生成，返回占位文档 docId（轮询 status） */
+export async function confirmAiGeneration(topic: string, outline: AiOutline): Promise<{ docId: number; documentId: string; status: string }> {
+  return request<{ docId: number; documentId: string; status: string }>("/documents/ai-generate", {
+    method: "POST",
+    body: JSON.stringify({ topic, ...outline }),
+  });
+}
+
+export async function getAiGenerateStatus(docId: number): Promise<DocRecord> {
+  return request<DocRecord>(`/documents/ai-generate/${docId}/status`);
+}
+
+// ===== 广场审核（管理员） =====
+
+export async function listPendingHubDocuments(): Promise<DocRecord[]> {
+  return request<DocRecord[]>("/admin/hub/pending");
+}
+
+export async function reviewHubDocument(docId: number, approve: boolean, reason?: string): Promise<void> {
+  return request<void>(`/admin/hub/${docId}/review`, {
+    method: "POST",
+    body: JSON.stringify({ approve, reason }),
+  });
 }
 
 // ===== 数据资产看板 (Stats) =====

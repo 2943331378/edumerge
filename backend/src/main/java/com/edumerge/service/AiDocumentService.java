@@ -1,0 +1,141 @@
+package com.edumerge.service;
+
+import com.edumerge.ai.AiDocumentGenerator;
+import com.edumerge.entity.Document;
+import com.edumerge.mapper.DocumentMapper;
+import com.edumerge.mq.producer.EmbeddingProducer;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+
+/**
+ * AI 学习资料生成服务（P1 内容供给）。
+ * 流程：主题 → 大纲（用户可编辑确认）→ 异步分章并行生成 Markdown → 落盘 .md →
+ * 复用上传文档的既有处理管线（MQ → chunk → embed → outline），与上传文档完全同权。
+ */
+@Slf4j
+@Service
+public class AiDocumentService {
+
+    private final AiDocumentGenerator generator;
+    private final DocumentService documentService;
+    private final DocumentMapper documentMapper;
+    private final SessionService sessionService;
+    private final EmbeddingProducer embeddingProducer;
+    private final ExecutorService asyncExecutor;
+    private final String uploadDir;
+
+    @Autowired
+    public AiDocumentService(AiDocumentGenerator generator,
+                             DocumentService documentService,
+                             DocumentMapper documentMapper,
+                             SessionService sessionService,
+                             EmbeddingProducer embeddingProducer,
+                             @Qualifier("asyncExecutor") ExecutorService asyncExecutor,
+                             @Value("${app.document.upload-dir:./uploads}") String uploadDir) {
+        this.generator = generator;
+        this.documentService = documentService;
+        this.documentMapper = documentMapper;
+        this.sessionService = sessionService;
+        this.embeddingProducer = embeddingProducer;
+        this.asyncExecutor = asyncExecutor;
+        this.uploadDir = uploadDir;
+    }
+
+    /** 主题 → 大纲（同步，单次 LLM 调用，用户确认前可编辑） */
+    public Map<String, Object> generateOutline(String topic) {
+        AiDocumentGenerator.AiOutline outline = generator.generateOutline(topic);
+        List<Map<String, String>> sections = new ArrayList<>();
+        for (AiDocumentGenerator.Section s : outline.sections()) {
+            Map<String, String> m = new HashMap<>();
+            m.put("title", s.title());
+            m.put("summary", s.summary() == null ? "" : s.summary());
+            sections.add(m);
+        }
+        Map<String, Object> result = new HashMap<>();
+        result.put("title", outline.title());
+        result.put("description", outline.description() == null ? "" : outline.description());
+        result.put("sections", sections);
+        return result;
+    }
+
+    /**
+     * 创建生成任务：立即落库占位文档（status=AI_GENERATING），异步生成全文后走既有处理管线。
+     * 注意：异步线程内不得依赖 SecurityContext，userId 全程显式传递。
+     */
+    public Map<String, Object> createGenerationTask(Long userId, String topic, String title,
+                                                    String description, List<AiDocumentGenerator.Section> sections) {
+        AiDocumentGenerator.AiOutline outline = new AiDocumentGenerator.AiOutline(title, description, sections);
+
+        String uuid = UUID.randomUUID().toString().replace("-", "");
+        String fileName = sanitizeTitle(title) + ".md";
+        Document doc = Document.builder()
+                .userId(userId)
+                .documentId(uuid)
+                .title(title)
+                .description(description)
+                .fileName(fileName)
+                .fileType("md")
+                .status("AI_GENERATING")
+                .statusMessage("AI 正在生成讲义，约需 1-2 分钟")
+                .sourceType("AI_GENERATED")
+                .visibility("PRIVATE")
+                .build();
+        documentService.create(doc); // 事务内自动挂默认空间
+        log.info("AI 生成任务已创建: docId={}, userId={}, topic={}", doc.getId(), userId, topic);
+
+        final Long docId = doc.getId();
+        CompletableFuture.runAsync(() -> {
+            try {
+                String markdown = generator.generateFullMarkdown(topic, outline);
+
+                Path uploadPath = Path.of(uploadDir).toAbsolutePath().normalize();
+                Files.createDirectories(uploadPath);
+                Path filePath = uploadPath.resolve(uuid + ".md");
+                Files.writeString(filePath, markdown);
+
+                Document upd = new Document();
+                upd.setId(docId);
+                upd.setFilePath(filePath.toString());
+                upd.setFileSize(Files.size(filePath));
+                upd.setStatus("UPLOADING");
+                documentMapper.updateById(upd);
+
+                sessionService.create(userId, docId, title);
+                boolean sent = embeddingProducer.sendEmbeddingTask(uuid, filePath.toString(), fileName, userId);
+                if (!sent) {
+                    documentService.updateStatus(docId, "FAILED", null, null, "消息队列不可用，请稍后重试");
+                    log.error("AI 生成文档 MQ 发送失败: docId={}", docId);
+                    return;
+                }
+                log.info("AI 生成文档已进入处理管线: docId={}, 字数={}", docId, markdown.length());
+            } catch (Exception e) {
+                log.error("AI 生成文档失败: docId={}", docId, e);
+                documentService.updateStatus(docId, "FAILED", null, null, "AI 生成失败: " + e.getMessage());
+            }
+        }, asyncExecutor);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("docId", docId);
+        result.put("documentId", uuid);
+        result.put("status", "AI_GENERATING");
+        return result;
+    }
+
+    private String sanitizeTitle(String title) {
+        String cleaned = title.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "").trim();
+        return cleaned.isEmpty() ? "AI-generated" : cleaned;
+    }
+}

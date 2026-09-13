@@ -42,6 +42,15 @@ public class Document {
     private Long folderId;
     private Integer archived;
 
+    /** 来源: UPLOAD=用户上传 / OFFICIAL=官方资料 / AI_GENERATED=AI 生成 */
+    private String sourceType;
+    /** 可见性: PRIVATE / PUBLIC_PENDING / PUBLIC / REJECTED */
+    private String visibility;
+    /** 年份标签（考纲类资料版本化用） */
+    private String yearLabel;
+    /** 广场分类（如 408 / 数学二 / 公共课） */
+    private String category;
+
     @TableLogic
     private Integer deleted;
 

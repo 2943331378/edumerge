@@ -39,6 +39,7 @@ import {
   Archive,
   ArchiveRestore,
   GraduationCap,
+  Globe,
 } from "lucide-react";
 
 export interface UploadedDoc {
@@ -1041,6 +1042,17 @@ export function AppSidebar({
           >
             <GraduationCap className="h-4 w-4 text-primary" />
             学科空间
+            <ChevronRight className="h-3 w-3 ml-auto text-muted-foreground/50" />
+          </button>
+
+          {/* 资料广场入口 */}
+          <button
+            type="button"
+            onClick={() => { window.location.href = "/hub"; }}
+            className="mx-3 mt-2 shrink-0 flex items-center gap-2 rounded-xl border border-border/50 bg-muted/30 px-3 py-2 text-xs text-foreground/80 hover:bg-muted/50 hover:border-primary/30 transition-all"
+          >
+            <Globe className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+            资料广场
             <ChevronRight className="h-3 w-3 ml-auto text-muted-foreground/50" />
           </button>
 
