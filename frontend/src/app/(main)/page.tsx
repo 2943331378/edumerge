@@ -10,6 +10,8 @@ import { TutorWorkspace } from "@/components/chat/TutorWorkspace";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { ExamModeToggle, getTrackLabel } from "@/components/ExamModeToggle";
 import { AppSidebar, type UploadedDoc, type FolderInfo } from "@/components/app-sidebar";
+import { AppShell } from "@/components/shell/AppShell";
+import { useShell } from "@/components/shell/shell-context";
 import { listFolders, createFolder, deleteFolder, updateFolder, moveDocumentToFolder, updateStudyProfile, getStudyProfile, request } from "@/lib/api";
 import { LearningPath, type StepDef } from "@/components/learning-path";
 import { StudyNoteView } from "@/components/StudyNoteView";
@@ -230,7 +232,7 @@ export default function HomePage() {
     sessionsLoading,
   } = useSessionState(() => setCurrentStep(1));
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const { collapsed, toggleCollapsed } = useShell();
   const [chatOpen, setChatOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
@@ -1060,43 +1062,44 @@ export default function HomePage() {
   }
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <>
       {/* Skip to content — keyboard-only */}
       <a href="#main-content" className="skip-to-content">跳转到主内容</a>
-      <AppSidebar
-        documents={sidebarDocs}
-        folders={folders}
-        activeSessionId={activeSession?.id ?? null}
-        onSelectSession={handleSelectSession}
-        onUpload={handleUpload}
-        onDeleteDocument={handleDeleteDocument}
-        onRetryDocument={handleRetryDocument}
-        onRenameDocument={handleRenameDocument}
-        onCreateFolder={handleCreateFolder}
-        onDeleteFolder={handleDeleteFolder}
-        onRenameFolder={handleRenameFolder}
-        onUpdateFolderColor={handleUpdateFolderColor}
-        onMoveDocument={handleMoveDocument}
-        onReorderFolders={handleReorderFolders}
-        onArchiveDocument={handleArchiveDocument}
-        onStudyModeChange={handleStudyModeChange}
-        onExamTrackChange={handleExamTrackChange}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
-        loading={sessionsLoading}
-      />
-
-      <main id="main-content" role="main" className="flex-1 flex flex-col min-w-0">
+      <AppShell
+        sidebar={
+          <AppSidebar
+            documents={sidebarDocs}
+            folders={folders}
+            activeSessionId={activeSession?.id ?? null}
+            onSelectSession={handleSelectSession}
+            onUpload={handleUpload}
+            onDeleteDocument={handleDeleteDocument}
+            onRetryDocument={handleRetryDocument}
+            onRenameDocument={handleRenameDocument}
+            onCreateFolder={handleCreateFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onRenameFolder={handleRenameFolder}
+            onUpdateFolderColor={handleUpdateFolderColor}
+            onMoveDocument={handleMoveDocument}
+            onReorderFolders={handleReorderFolders}
+            onArchiveDocument={handleArchiveDocument}
+            onStudyModeChange={handleStudyModeChange}
+            onExamTrackChange={handleExamTrackChange}
+            loading={sessionsLoading}
+          />
+        }
+      >
+      <main id="main-content" role="main" className="flex-1 flex flex-col min-w-0 h-full">
         <header className="relative z-30 flex items-center justify-between px-3 md:px-4 py-2 border-b border-border/50 bg-background/50 backdrop-blur shrink-0">
           <div className="flex items-center gap-2 md:gap-3">
             <button
               type="button"
               className="md:hidden h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-muted transition-colors"
-              onClick={() => setSidebarCollapsed((v) => !v)}
+              onClick={toggleCollapsed}
               title="菜单"
-              aria-label={sidebarCollapsed ? "打开侧边栏菜单" : "关闭侧边栏菜单"}
+              aria-label={collapsed ? "打开侧边栏菜单" : "关闭侧边栏菜单"}
             >
-              {sidebarCollapsed ? <Menu className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+              {collapsed ? <Menu className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </button>
             <div className="hidden sm:block">
               <BrandMark variant="header" />
@@ -1477,6 +1480,7 @@ export default function HomePage() {
           </div>
         );
       })()}
-    </div>
+      </AppShell>
+    </>
   );
 }

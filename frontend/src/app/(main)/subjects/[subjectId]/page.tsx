@@ -12,6 +12,8 @@ import { QuizView } from "@/components/QuizView";
 import { FlashcardView } from "@/components/FlashcardView";
 import { SubjectChatPanel } from "@/components/SubjectChatPanel";
 import { Button } from "@/components/ui/button";
+import { AppShell } from "@/components/shell/AppShell";
+import { SubjectSidebarContent } from "@/components/shell/view-panels";
 import { toast } from "sonner";
 import {
   ArrowLeft, Loader2, FileText, Plus, X, ArrowUp, ArrowDown,
@@ -122,10 +124,11 @@ export default function SubjectDetailPage() {
   }
 
   return (
+    <AppShell sidebar={<SubjectSidebarContent activeId={subjectId} />}>
     <div className="flex flex-col h-full">
       <header className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-background/50 backdrop-blur shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg shrink-0" onClick={() => router.push("/subjects")}>
+          <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg shrink-0 md:hidden" onClick={() => router.push("/subjects")}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <span
@@ -188,6 +191,7 @@ export default function SubjectDetailPage() {
         )}
       </main>
     </div>
+    </AppShell>
   );
 }
 
