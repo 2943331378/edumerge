@@ -54,6 +54,26 @@ public class CardDeckService {
         return deck;
     }
 
+    /** 创建学科级卡片组（docId=NULL，跨文档） */
+    @Transactional
+    public CardDeck createForSubject(Long subjectId, String type, String title) {
+        CardDeck deck = CardDeck.builder()
+                .subjectId(subjectId).title(title).type(type).createdAt(LocalDateTime.now()).build();
+        cardDeckMapper.insert(deck);
+        log.info("学科级卡片组已创建: id={}, subjectId={}, type={}, title={}", deck.getId(), subjectId, type, deck.getTitle());
+        return deck;
+    }
+
+    /** 按学科和类型列出卡片组 */
+    @Transactional(readOnly = true)
+    public List<CardDeck> listBySubjectIdAndType(Long subjectId, String type) {
+        return cardDeckMapper.selectList(
+                new LambdaQueryWrapper<CardDeck>()
+                        .eq(CardDeck::getSubjectId, subjectId)
+                        .eq(type != null, CardDeck::getType, type)
+                        .orderByDesc(CardDeck::getCreatedAt));
+    }
+
     /** 按文档和类型列出卡片组 */
     @Transactional(readOnly = true)
     public List<CardDeck> listByDocIdAndType(Long docId, String type) {

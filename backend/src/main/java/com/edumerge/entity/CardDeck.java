@@ -19,6 +19,7 @@ public class CardDeck {
     private Long id;
 
     private Long docId;
+    private Long subjectId; // 学科级卡组有值（此时 docId 为 NULL）；单文档卡组为 NULL
     private String title;
     private String type; // FLASHCARD / QUIZ / MIND_MAP / NOTE
     private String sectionId;

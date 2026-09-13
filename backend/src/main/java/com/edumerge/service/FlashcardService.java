@@ -31,6 +31,9 @@ public class FlashcardService {
     private final DocumentService documentService;
     private final StatsService statsService;
     private final LearnerMemoryService learnerMemoryService;
+    private final SubjectService subjectService;
+    private final CardDeckService cardDeckService;
+    private final com.edumerge.mapper.CardDeckMapper cardDeckMapper;
 
     @Autowired
     public FlashcardService(FlashcardMapper flashcardMapper,
@@ -39,7 +42,10 @@ public class FlashcardService {
                             SessionService sessionService,
                             DocumentService documentService,
                             StatsService statsService,
-                            LearnerMemoryService learnerMemoryService) {
+                            LearnerMemoryService learnerMemoryService,
+                            SubjectService subjectService,
+                            CardDeckService cardDeckService,
+                            com.edumerge.mapper.CardDeckMapper cardDeckMapper) {
         this.flashcardMapper = flashcardMapper;
         this.reviewLogMapper = reviewLogMapper;
         this.aiFlashcardGenerator = aiFlashcardGenerator;
@@ -47,6 +53,9 @@ public class FlashcardService {
         this.documentService = documentService;
         this.statsService = statsService;
         this.learnerMemoryService = learnerMemoryService;
+        this.subjectService = subjectService;
+        this.cardDeckService = cardDeckService;
+        this.cardDeckMapper = cardDeckMapper;
     }
 
     // ═══════ CRUD ═══════
@@ -192,6 +201,61 @@ public class FlashcardService {
             throw new IllegalStateException("未检索到文档内容，生成失败");
         }
         return cards;
+    }
+
+    /**
+     * 学科级生成：创建一个跨文档学科卡组，逐文档扇出生成写入同一卡组。
+     * 卡片保留各自真实 docId（SM-2 复习日志链路不受影响），卡组挂 subjectId。
+     */
+    @Transactional
+    @CacheEvict(cacheNames = {"dashboard", "stats"}, allEntries = true)
+    public List<Flashcard> generateForSubject(Long subjectId) {
+        com.edumerge.entity.Subject subject = subjectService.verifyOwnership(subjectId);
+        Long userId = SecurityUtils.getCurrentUserId();
+        List<Document> docs = subjectService.listDocuments(subjectId).stream()
+                .filter(d -> "COMPLETED".equals(d.getStatus()))
+                .filter(d -> d.getDocumentId() != null && !d.getDocumentId().isBlank())
+                .toList();
+        if (docs.isEmpty()) {
+            throw new IllegalStateException("该学科下暂无可用文档（需至少一份处理完成的文档）");
+        }
+
+        String deckTitle = subject.getName() + " 综合闪卡 "
+                + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm"));
+        Long deckId = cardDeckService.createForSubject(subjectId, "FLASHCARD", deckTitle).getId();
+
+        // 去重：同学科历史卡组的所有卡片问题（跨文档）
+        List<com.edumerge.entity.CardDeck> decks = cardDeckMapper.selectList(
+                new LambdaQueryWrapper<com.edumerge.entity.CardDeck>()
+                        .eq(com.edumerge.entity.CardDeck::getSubjectId, subjectId)
+                        .eq(com.edumerge.entity.CardDeck::getType, "FLASHCARD"));
+        List<String> existingQuestions = new java.util.ArrayList<>();
+        if (!decks.isEmpty()) {
+            List<Long> deckIds = decks.stream().map(com.edumerge.entity.CardDeck::getId).toList();
+            existingQuestions.addAll(flashcardMapper.selectList(new LambdaQueryWrapper<Flashcard>()
+                            .in(Flashcard::getDeckId, deckIds)
+                            .orderByAsc(Flashcard::getId)
+                            .last("LIMIT 200"))
+                    .stream().map(Flashcard::getQuestion).filter(q -> q != null).toList());
+        }
+
+        List<Flashcard> all = new java.util.ArrayList<>();
+        for (Document doc : docs) {
+            try {
+                List<Flashcard> part = aiFlashcardGenerator.generateIntoDeck(
+                        doc.getId(), userId, doc.getDocumentId(), existingQuestions, deckId);
+                part.forEach(c -> existingQuestions.add(c.getQuestion()));
+                all.addAll(part);
+            } catch (Exception e) {
+                log.warn("学科扇出生成失败（跳过该文档）: subjectId={}, docId={}, err={}", subjectId, doc.getId(), e.getMessage());
+            }
+        }
+        if (all.isEmpty()) {
+            cardDeckService.delete(deckId);
+            throw new IllegalStateException("未检索到文档内容，生成失败");
+        }
+        log.info("学科级闪卡生成完成: subjectId={}, deckId={}, 文档数={}, 卡数={}", subjectId, deckId, docs.size(), all.size());
+        return all;
     }
 
     // ═══════ SM-2 间隔重复 ═══════

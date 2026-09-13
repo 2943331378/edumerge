@@ -29,6 +29,8 @@ interface Props {
   docId: number | null;
   docUuid: string | null;
   sessionId: number | null;
+  /** 学科空间 ID：有值时进入学科模式（跨文档卡组），docId 相关能力停用 */
+  subjectId?: number | null;
   onGenerated?: () => void;
   onContextChange?: (hint: string) => void;
   embedded?: boolean;
@@ -86,7 +88,7 @@ function splitAnswer(answer: string): { core: string; detail: string; isShort: b
   return { core: answer.slice(0, pos), detail: answer.slice(pos).trimStart(), isShort: false };
 }
 
-export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
+export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"decks" | "preview" | "cards">("decks");
   const [decks, setDecks] = useState<DeckRecord[]>([]);
@@ -351,10 +353,10 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
   }, [view, currentDeck, currentIdx, flipped, displayCards.length]);
 
   const reloadDecks = async () => {
-    if (!docId) return;
+    if (!docId && !subjectId) return;
     const seq = ++deckReqSeqRef.current;
     try {
-      const list = await listDecks(docId, "FLASHCARD");
+      const list = await listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined);
       if (seq !== deckReqSeqRef.current) return; // 竞态保护
       setDecks(list);
     } catch {
@@ -380,7 +382,7 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
     setShowResultCard(false);
     lastGenerateAtRef.current = 0; // 切换文档重置生成冷却
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docId]);
+  }, [docId, subjectId]);
 
   const enterDeck = async (deck: DeckRecord) => {
     const seq = ++deckReqSeqRef.current;
@@ -428,14 +430,14 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
   /** 生成后进入预览模式 */
   const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   const handleGenerate = async () => {
-    if (!sessionId || generating || generatingRef.current) return;
+    if ((!sessionId && !subjectId) || generating || generatingRef.current) return;
     const now = Date.now();
     if (now - lastGenerateAtRef.current < 30_000) {
       toast.info("生成过于频繁，请稍后再试");
       return;
     }
     lastGenerateAtRef.current = now;
-    if (!docId) { toast.error("文档尚未处理完成，请稍后再试"); return; }
+    if (!docId && !subjectId) { toast.error("文档尚未处理完成，请稍后再试"); return; }
     generatingRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -443,9 +445,13 @@ export function FlashcardView({ docId, docUuid, sessionId, onGenerated, onContex
     setIsGenerating(true);
     onGeneratingChange?.(true);
     try {
-      await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId, controller.signal, sectionContext || undefined, startChunk, endChunk);
+      if (subjectId) {
+        await generateApi(undefined, undefined, undefined, controller.signal, undefined, undefined, undefined, subjectId);
+      } else {
+        await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId ?? undefined, controller.signal, sectionContext || undefined, startChunk, endChunk);
+      }
       if (!mountedRef.current || abortRef.current !== controller) return;
-      const fresh = await listDecks(docId, "FLASHCARD");
+      const fresh = await listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined);
       if (!mountedRef.current || abortRef.current !== controller) return;
       setDecks(fresh);
       onGenerated?.();

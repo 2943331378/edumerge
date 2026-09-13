@@ -19,7 +19,7 @@ import { GenerationResultCard } from "@/components/GenerationResultCard";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { DeckRecord, QuizItem, QuizAttemptRecord, WeaknessItem } from "@/lib/api";
-import { listDecks, listQuizzesByDeck, generateQuizzes as generateApi, deleteDeck, saveQuizAttempt, listQuizAttempts, updateQuiz, deleteQuiz, listWeakness } from "@/lib/api";
+import { listDecks, listQuizzesByDeck, generateQuizzes as generateApi, deleteDeck, saveQuizAttempt, listQuizAttempts, updateQuiz, deleteQuiz, listWeakness, listWeaknessBySubject } from "@/lib/api";
 import { ErrorBookView } from "@/components/ErrorBookView";
 import { EssayView } from "@/components/EssayView";
 import { ExamSimulatorView } from "@/components/ExamSimulatorView";
@@ -34,6 +34,8 @@ interface Props {
   docId: number | null;
   docUuid: string | null;
   sessionId: number | null;
+  /** 学科空间 ID：有值时进入学科模式（跨文档卡组），docId 相关能力停用 */
+  subjectId?: number | null;
   onGenerated?: () => void;
   onContextChange?: (hint: string) => void;
   embedded?: boolean;
@@ -100,7 +102,7 @@ const TimerText = memo(function TimerText({ startTime }: { startTime: Date | nul
   return <>{formatElapsed(startTime ? sec : 0)}</>;
 });
 
-export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
+export function QuizView({ docId, docUuid, sessionId, subjectId = null, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"decks" | "quiz">("decks");
   const [decks, setDecks] = useState<DeckRecord[]>([]);
@@ -283,13 +285,15 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   }, [view, currentDeck, currentIdx, answers, selected, adaptive, adaptiveOrder, theta]);
 
   const reloadDecks = async () => {
-    if (!docId) return;
+    if (!docId && !subjectId) return;
     const seq = ++deckReqSeqRef.current;
     try {
       const [deckList, attemptList, weaknessData] = await Promise.all([
-        listDecks(docId, "QUIZ"),
-        listQuizAttempts(docId),
-        listWeakness(docId).catch(() => []),
+        listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined),
+        subjectId ? Promise.resolve([]) : listQuizAttempts(docId!),
+        subjectId
+          ? listWeaknessBySubject(subjectId).catch(() => [])
+          : listWeakness(docId!).catch(() => []),
       ]);
       if (seq !== deckReqSeqRef.current) return; // 已有更新的请求
       setDecks(deckList);
@@ -328,7 +332,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     lastGenerateAtRef.current = 0; // 切换文档重置生成冷却
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docId]);
+  }, [docId, subjectId]);
 
   /** 生成后自动加载列表并进入最新 Deck */
 
@@ -489,14 +493,14 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
   /** 生成后自动加载列表并进入最新 Deck */
   const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   const handleGenerate = async () => {
-    if (!sessionId || generating || generatingRef.current) return;
+    if ((!sessionId && !subjectId) || generating || generatingRef.current) return;
     const now = Date.now();
     if (now - lastGenerateAtRef.current < 30_000) {
       toast.info("生成过于频繁，请稍后再试");
       return;
     }
     lastGenerateAtRef.current = now;
-    if (!docId) { toast.error("文档尚未处理完成，请稍后再试"); return; }
+    if (!docId && !subjectId) { toast.error("文档尚未处理完成，请稍后再试"); return; }
     generatingRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -504,9 +508,13 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
     setIsGenerating(true);
     onGeneratingChange?.(true);
     try {
-      await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId, controller.signal, sectionContext || undefined, startChunk, endChunk);
+      if (subjectId) {
+        await generateApi(undefined, undefined, undefined, controller.signal, undefined, undefined, undefined, subjectId);
+      } else {
+        await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId ?? undefined, controller.signal, sectionContext || undefined, startChunk, endChunk);
+      }
       if (!mountedRef.current || abortRef.current !== controller) return;
-      const fresh = await listDecks(docId, "QUIZ");
+      const fresh = await listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined);
       if (!mountedRef.current || abortRef.current !== controller) return;
       setDecks(fresh);
       onGenerated?.();
@@ -609,7 +617,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
         const correctCount = newAnswers.filter((a) => a.correct).length;
         // 先保存成功再清进度 — 失败时保留 localStorage 供重试，避免数据丢失
         saveQuizAttempt({
-          docId: docId,
+          docId: docId ?? undefined, // 学科级卡组答题无 docId，后端按 deck 归属学科
           deckId: currentDeck!.id,
           totalQuestions: quizzes.length,
           correctCount,
@@ -906,7 +914,7 @@ export function QuizView({ docId, docUuid, sessionId, onGenerated, onContextChan
       if (reviewIdx >= wrongQuizzes.length - 1 && docId && currentDeck) {
         const correctCount = newReviewAnswers.filter((a) => a.correct).length;
         saveQuizAttempt({
-          docId,
+          docId: docId ?? undefined,
           deckId: currentDeck.id,
           totalQuestions: wrongQuizzes.length,
           correctCount,

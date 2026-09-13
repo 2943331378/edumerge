@@ -81,6 +81,27 @@ public class AiQuizGenerator extends AiGeneratorBase {
         return parseAndSave(llmResponse, docId, userId, deckId, m, conceptId);
     }
 
+    /**
+     * 学科空间扇出生成: 不新建卡组，把本文档生成的题目写入既有学科级卡组。
+     * 题目自身 docId 保持真实文档，deckId 指向学科卡组（跨文档混合出题）。
+     */
+    public List<Quiz> generateIntoDeck(Long docId, Long userId, String docUuid, List<String> existingQuestions, Long deckId) {
+        List<EmbeddingMatch<TextSegment>> matches = retrieveTopChunks(docUuid, 15,
+                "核心概念 定义 原理 方法 应用场景 实践案例 技术细节 关键要点 辨析 易错点 对比 条件边界 典型例题");
+        if (matches.isEmpty()) { log.warn("学科扇出: 未检索到文档块: docId={}", docId); return List.of(); }
+        String context = buildContext(matches);
+        String existingHint = buildExistingHint(existingQuestions);
+        String subjectRules = buildSubjectRules(getSubjectType(docId));
+
+        String llmResponse = parallelGenerate(
+                () -> callLLM(context, existingHint, null, subjectRules, 2, 1, 1, 1),
+                () -> callLLM(context, existingHint, null, subjectRules, 1, 1, 1, 1),
+                (r1, r2) -> mergeQuizResponses(r1, r2)
+        );
+        log.info("学科扇出 LLM 响应: docId={}, 长度={}", docId, llmResponse.length());
+        return parseAndSave(llmResponse, docId, userId, deckId, matches, null);
+    }
+
     private String buildExistingHint(List<String> existingQuestions) {
         if (existingQuestions == null || existingQuestions.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();

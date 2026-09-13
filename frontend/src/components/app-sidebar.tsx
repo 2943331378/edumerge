@@ -38,6 +38,7 @@ import {
   ArrowDown,
   Archive,
   ArchiveRestore,
+  GraduationCap,
 } from "lucide-react";
 
 export interface UploadedDoc {
@@ -944,6 +945,15 @@ export function AppSidebar({
           >
             <Upload className="h-4 w-4" />
           </button>
+          {/* 学科空间入口 */}
+          <button
+            type="button"
+            onClick={() => { window.location.href = "/subjects"; }}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/10 hover:text-foreground transition-all"
+            title="学科空间"
+          >
+            <GraduationCap className="h-4 w-4" />
+          </button>
           <div className="w-6 border-t border-white/10 my-1" />
 
           {/* Document icon list */}
@@ -1022,6 +1032,17 @@ export function AppSidebar({
               PDF / DOCX / PPTX / TXT / 图片 / Markdown / HTML / Excel / CSV
             </p>
           </div>
+
+          {/* 学科空间入口 */}
+          <button
+            type="button"
+            onClick={() => { window.location.href = "/subjects"; }}
+            className="mx-3 mt-2 shrink-0 flex items-center gap-2 rounded-xl border border-border/50 bg-muted/30 px-3 py-2 text-xs text-foreground/80 hover:bg-muted/50 hover:border-primary/30 transition-all"
+          >
+            <GraduationCap className="h-4 w-4 text-primary" />
+            学科空间
+            <ChevronRight className="h-3 w-3 ml-auto text-muted-foreground/50" />
+          </button>
 
           {/* Search + doc count + Create Folder */}
           <div className="px-3 pb-1 flex items-center gap-1.5 shrink-0">

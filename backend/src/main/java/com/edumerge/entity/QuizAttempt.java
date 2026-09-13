@@ -20,6 +20,7 @@ public class QuizAttempt {
 
     private Long userId;
     private Long docId;
+    private Long subjectId; // 学科级卡组的答题记录有值（此时 docId 为 NULL）
     private Long deckId;
 
     /** QUIZ=正式测验 | REVIEW=错题回顾 */

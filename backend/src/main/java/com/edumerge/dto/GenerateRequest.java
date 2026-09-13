@@ -33,4 +33,8 @@ public class GenerateRequest {
 
     /** 题型配额, 如 {"SINGLE":12,"MULTI":4,"FILL_BLANK":4}, 可空=服务端按 track 决定 */
     private java.util.Map<String, Integer> quota;
+
+    // ===== 学科空间扩展字段 =====
+    /** 学科空间 ID；有值时走学科级生成（跨文档扇出），docId/docUuid/sessionId 忽略 */
+    private Long subjectId;
 }

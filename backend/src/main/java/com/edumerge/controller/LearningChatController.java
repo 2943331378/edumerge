@@ -55,6 +55,7 @@ public class LearningChatController {
     private final DocumentOutlineService outlineService;
     private final FlashcardMapper flashcardMapper;
     private final LearnerMemoryService learnerMemoryService;
+    private final com.edumerge.service.SubjectService subjectService;
     private final ObjectMapper objectMapper;
     private final ExecutorService asyncExecutor;
 
@@ -63,6 +64,7 @@ public class LearningChatController {
                                   DocumentService documentService, QuizService quizService,
                                   DocumentOutlineService outlineService, FlashcardMapper flashcardMapper,
                                   LearnerMemoryService learnerMemoryService,
+                                  com.edumerge.service.SubjectService subjectService,
                                   ObjectMapper objectMapper,
                                   @Qualifier("asyncExecutor") ExecutorService asyncExecutor) {
         this.aiRagService = aiRagService;
@@ -72,6 +74,7 @@ public class LearningChatController {
         this.outlineService = outlineService;
         this.flashcardMapper = flashcardMapper;
         this.learnerMemoryService = learnerMemoryService;
+        this.subjectService = subjectService;
         this.objectMapper = objectMapper;
         this.asyncExecutor = asyncExecutor;
     }
@@ -97,6 +100,21 @@ public class LearningChatController {
         }
         if (docId != null) documentService.verifyOwnership(docId);
         final Long finalDocId2 = docId;
+
+        // 学科空间对话：检索范围=学科全部文档
+        Long subjectId = body.getSubjectId();
+        List<String> subjectDocUuids = null;
+        if (subjectId != null) {
+            subjectService.verifyOwnership(subjectId);
+            subjectDocUuids = subjectService.listDocumentUuids(subjectId);
+            if (subjectDocUuids.isEmpty()) {
+                SseEmitter err = new SseEmitter();
+                err.completeWithError(new IllegalStateException("该学科下暂无可用文档"));
+                return err;
+            }
+        }
+        final List<String> finalSubjectUuids = subjectDocUuids;
+        final Long finalSubjectId = subjectId;
 
         String resolvedDocId = documentId;
         if (sessionIdStr != null && !sessionIdStr.isBlank()) {
@@ -140,9 +158,7 @@ public class LearningChatController {
                         "kind", "retrieve", "title", "检索文档片段", "status", "running")));
 
                 AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesRef = new AtomicReference<>(List.of());
-                aiRagService.chatStream(message, finalDocId, finalSessionId,
-                        finalDocId2, finalActivityType, finalContextHint,
-                        new StreamingChatResponseHandler() {
+                StreamingChatResponseHandler streamHandler = new StreamingChatResponseHandler() {
                             @Override
                             public void onPartialResponse(String token) {
                                 if (!cancelled.get()) emit(emitter, cancelled, Map.of("token", token));
@@ -179,7 +195,16 @@ public class LearningChatController {
                                     sendDoneAndComplete(emitter, response, completed);
                                 }
                             }
-                        }, matchesRef, finalMode, finalSectionId);
+                };
+                if (finalSubjectUuids != null) {
+                    aiRagService.chatStreamForSubject(message, finalSubjectUuids, finalSubjectId,
+                            finalSessionId, finalActivityType, finalContextHint,
+                            streamHandler, matchesRef, finalMode);
+                } else {
+                    aiRagService.chatStream(message, finalDocId, finalSessionId,
+                            finalDocId2, finalActivityType, finalContextHint,
+                            streamHandler, matchesRef, finalMode, finalSectionId);
+                }
 
                 // Activity: 检索完成
                 if (!cancelled.get()) {
