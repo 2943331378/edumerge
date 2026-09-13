@@ -7,6 +7,8 @@ import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { StatsDashboard } from "@/components/StatsDashboard";
+import { AppShell } from "@/components/shell/AppShell";
+import { DashboardSidebarContent } from "@/components/shell/view-panels";
 import { useAuth } from "@/lib/auth-context";
 import { ArrowLeft, LogOut, User, Loader2 } from "lucide-react";
 
@@ -50,6 +52,7 @@ export default function DashboardPage() {
   };
 
   return (
+    <AppShell sidebar={<DashboardSidebarContent />}>
     <div className="flex flex-col h-full">
       {/* Header */}
       <header className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-background/50 backdrop-blur shrink-0">
@@ -57,7 +60,7 @@ export default function DashboardPage() {
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8 rounded-lg"
+            className="h-8 w-8 rounded-lg md:hidden"
             onClick={() => router.push("/")}
             title="返回学习"
           >
@@ -100,5 +103,6 @@ export default function DashboardPage() {
         className="hidden"
       />
     </div>
+    </AppShell>
   );
 }

@@ -9,6 +9,8 @@ import {
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AppShell } from "@/components/shell/AppShell";
+import { SubjectSidebarContent } from "@/components/shell/view-panels";
 import { toast } from "sonner";
 import {
   ArrowLeft, Plus, Loader2, BookOpen, Trash2, Pencil, Check, X, GraduationCap,
@@ -26,6 +28,16 @@ export default function SubjectsPage() {
   const [newColor, setNewColor] = useState(SUBJECT_COLORS[0]);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
+
+  // 侧栏「新建学科」快捷入口（sessionStorage pending action，跨导航可靠）
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("edumerge_subject_action") === "new") {
+        sessionStorage.removeItem("edumerge_subject_action");
+        setCreating(true);
+      }
+    } catch { /* ignore */ }
+  }, []);
 
   useEffect(() => {
     if (!auth.loading && !auth.token) router.replace("/login");
@@ -92,10 +104,11 @@ export default function SubjectsPage() {
   };
 
   return (
+    <AppShell sidebar={<SubjectSidebarContent />}>
     <div className="flex flex-col h-full">
       <header className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-background/50 backdrop-blur shrink-0">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg" onClick={() => router.push("/")}>
+          <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg md:hidden" onClick={() => router.push("/")}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <h1 className="font-brand-heading text-lg font-semibold">学科空间</h1>
@@ -202,5 +215,6 @@ export default function SubjectsPage() {
         )}
       </main>
     </div>
+    </AppShell>
   );
 }

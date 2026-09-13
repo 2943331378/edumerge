@@ -9,6 +9,8 @@ import {
   type DocRecord, type SubjectRecord, type AiOutline,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { AppShell } from "@/components/shell/AppShell";
+import { HubSidebarContent } from "@/components/shell/view-panels";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
@@ -36,6 +38,16 @@ export default function HubPage() {
   const router = useRouter();
   const [tab, setTab] = useState<TabKey>("hub");
 
+  // 侧栏「AI 生成」快捷入口（sessionStorage pending action，同路由内也生效）
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("edumerge_hub_tab") === "ai") {
+        sessionStorage.removeItem("edumerge_hub_tab");
+        setTab("ai");
+      }
+    } catch { /* ignore */ }
+  }, []);
+
   useEffect(() => {
     if (!auth.loading && !auth.token) router.replace("/login");
   }, [auth.loading, auth.token, router]);
@@ -49,10 +61,11 @@ export default function HubPage() {
   }
 
   return (
+    <AppShell sidebar={<HubSidebarContent />}>
     <div className="flex flex-col h-full">
       <header className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-background/50 backdrop-blur shrink-0 gap-2">
         <div className="flex items-center gap-3 min-w-0">
-          <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg shrink-0" onClick={() => router.push("/")}>
+          <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg shrink-0 md:hidden" onClick={() => router.push("/")}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <h1 className="font-brand-heading text-lg font-semibold shrink-0">资料广场</h1>
@@ -72,6 +85,7 @@ export default function HubPage() {
         {tab === "hub" ? <HubTab /> : tab === "ai" ? <AiTab /> : <MySharesTab />}
       </main>
     </div>
+    </AppShell>
   );
 }
 
@@ -420,13 +434,6 @@ function MySharesTab() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
-
-  const openShare = (docId: number) => {
-    setShareDocId(docId);
-    setCategory("");
-    setYearLabel("");
-    setShowShareForm(true);
-  };
 
   const handleShare = async () => {
     if (shareDocId == null) return;

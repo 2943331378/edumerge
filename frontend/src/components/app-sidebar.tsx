@@ -1,10 +1,8 @@
 "use client";
 
-import { useState, ChangeEvent, useRef, useCallback, useEffect, useMemo } from "react";
-import Image from "next/image";
+import { useState, ChangeEvent, useRef, useCallback, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -16,12 +14,19 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { ExamModeToggle } from "@/components/ExamModeToggle";
+import { NavRailSection, ShellFooter } from "@/components/shell/NavRail";
+import { useShell } from "@/components/shell/shell-context";
 import {
   Upload,
   FileText,
-  PanelLeftClose,
-  PanelLeft,
   X,
   Search,
   RotateCw,
@@ -30,6 +35,7 @@ import {
   FolderOpen,
   Plus,
   ChevronRight,
+  ChevronDown,
   GripVertical,
   Check,
   Clock,
@@ -38,8 +44,8 @@ import {
   ArrowDown,
   Archive,
   ArchiveRestore,
-  GraduationCap,
-  Globe,
+  MoreHorizontal,
+  FolderPlus,
 } from "lucide-react";
 
 export interface UploadedDoc {
@@ -83,8 +89,6 @@ interface AppSidebarProps {
   onArchiveDocument?: (sessionId: number) => Promise<void>;
   onStudyModeChange?: (sessionId: number, mode: string) => void;
   onExamTrackChange?: (sessionId: number, track: string) => void;
-  collapsed: boolean;
-  onToggleCollapse: () => void;
   loading?: boolean;
 }
 
@@ -133,14 +137,14 @@ export function AppSidebar({
   onArchiveDocument,
   onStudyModeChange,
   onExamTrackChange,
-  collapsed,
-  onToggleCollapse,
   loading = false,
 }: AppSidebarProps) {
+  const { collapsed, toggleCollapsed } = useShell();
   const [dragging, setDragging] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
+  const [foldersExpanded, setFoldersExpanded] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
 
@@ -350,20 +354,16 @@ export function AppSidebar({
   }, [documents, searchQuery]);
 
   // Group documents by folder
-  const { folderGroups, ungroupedDocs } = useMemo(() => {
+  const { folderGroups } = useMemo(() => {
     const groups = new Map<number, UploadedDoc[]>();
-    const ungrouped: UploadedDoc[] = [];
-
     for (const doc of filteredDocs) {
       if (doc.folderId != null) {
         const list = groups.get(doc.folderId) ?? [];
         list.push(doc);
         groups.set(doc.folderId, list);
-      } else {
-        ungrouped.push(doc);
       }
     }
-    return { folderGroups: groups, ungroupedDocs: ungrouped };
+    return { folderGroups: groups };
   }, [filteredDocs]);
 
   // Long-press handlers for documents (mobile move)
@@ -490,7 +490,11 @@ export function AppSidebar({
         {onMoveDocument && (
           <GripVertical
             className="h-3 w-3 shrink-0 text-muted-foreground/30 cursor-grab active:cursor-grabbing"
-            onPointerDown={(e) => handlePointerDown(e, doc)}
+            onPointerDown={(e) => {
+            // 拖拽归类时自动展开文件夹收纳组，保证可见投放目标
+            setFoldersExpanded(true);
+            handlePointerDown(e, doc);
+          }}
           />
         )}
         <FileText
@@ -566,6 +570,63 @@ export function AppSidebar({
             <RotateCw className="h-3 w-3" />
           </button>
         )}
+        {/* 桌面端：操作收纳进「···」菜单（重命名/归档/移动/删除） */}
+        {editingId !== doc.id && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              onClick={(e) => e.stopPropagation()}
+              className="hidden md:group-hover:flex shrink-0 h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-primary/10 hover:text-foreground transition-all cursor-pointer"
+              title="更多操作"
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+              {onRenameDocument && (
+                <DropdownMenuItem onClick={() => startRename(doc)}>
+                  <Pencil className="h-3.5 w-3.5" /> 重命名
+                </DropdownMenuItem>
+              )}
+              {onMoveDocument && (
+                <DropdownMenuItem onClick={() => setMoveTarget(doc)}>
+                  <GripVertical className="h-3.5 w-3.5" /> 移动到文件夹
+                </DropdownMenuItem>
+              )}
+              {onArchiveDocument && (
+                <DropdownMenuItem onClick={() => onArchiveDocument(doc.sessionId)}>
+                  {doc.archived === 1
+                    ? <><ArchiveRestore className="h-3.5 w-3.5" /> 取消归档</>
+                    : <><Archive className="h-3.5 w-3.5" /> 归档</>}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => {
+                  setConfirmState({
+                    open: true,
+                    title: `删除「${doc.name}」？`,
+                    description: "此操作将删除文档及所有关联的闪卡、测验、笔记等数据，不可恢复。",
+                    onConfirm: () => onDeleteDocument(doc.sessionId),
+                  });
+                }}
+              >
+                <X className="h-3.5 w-3.5" /> 删除文档
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {onStudyModeChange && onExamTrackChange && (
+          <span className="shrink-0 hidden md:flex items-center">
+            <ExamModeToggle
+              studyMode={doc.studyMode || "UNDERSTAND"}
+              examTrack={doc.examTrack || null}
+              onModeChange={(mode) => onStudyModeChange(doc.sessionId, mode)}
+              onTrackChange={(track) => onExamTrackChange(doc.sessionId, track)}
+              minimal
+            />
+          </span>
+        )}
+        {/* 移动端：保留常显操作（长按=移动） */}
         {onRenameDocument && editingId !== doc.id && (
           <button
             type="button"
@@ -573,7 +634,7 @@ export function AppSidebar({
               e.stopPropagation();
               startRename(doc);
             }}
-            className="hidden group-hover:flex max-md:flex shrink-0 min-w-[44px] min-h-[44px] items-center justify-center rounded active:bg-primary/10 hover:bg-primary/10 text-muted-foreground hover:text-primary transition-all"
+            className="md:hidden shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center rounded active:bg-primary/10 text-muted-foreground transition-all"
             title="重命名"
           >
             <Pencil className="h-3 w-3" />
@@ -586,7 +647,7 @@ export function AppSidebar({
               e.stopPropagation();
               onArchiveDocument(doc.sessionId);
             }}
-            className="hidden group-hover:flex max-md:flex shrink-0 min-w-[44px] min-h-[44px] items-center justify-center rounded hover:bg-amber-500/10 text-muted-foreground hover:text-amber-500 transition-all"
+            className="md:hidden shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center rounded hover:bg-amber-500/10 text-muted-foreground transition-all"
             title={doc.archived === 1 ? "取消归档" : "归档"}
           >
             {doc.archived === 1 ? (
@@ -595,17 +656,6 @@ export function AppSidebar({
               <Archive className="h-3 w-3" />
             )}
           </button>
-        )}
-        {onStudyModeChange && onExamTrackChange && (
-          <span className="shrink-0 flex items-center">
-            <ExamModeToggle
-              studyMode={doc.studyMode || "UNDERSTAND"}
-              examTrack={doc.examTrack || null}
-              onModeChange={(mode) => onStudyModeChange(doc.sessionId, mode)}
-              onTrackChange={(track) => onExamTrackChange(doc.sessionId, track)}
-              minimal
-            />
-          </span>
         )}
         <button
           type="button"
@@ -618,7 +668,7 @@ export function AppSidebar({
               onConfirm: () => onDeleteDocument(doc.sessionId),
             });
           }}
-          className="hidden group-hover:flex max-md:flex shrink-0 min-w-[44px] min-h-[44px] items-center justify-center rounded active:bg-destructive/10 hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all"
+          className="md:hidden shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center rounded active:bg-destructive/10 text-muted-foreground transition-all"
           title="删除文档"
         >
           <X className="h-3 w-3" />
@@ -821,19 +871,6 @@ export function AppSidebar({
     );
   };
 
-  // First-use gesture hint — SSR-safe
-  const [showGestureHint, setShowGestureHint] = useState(false);
-  useEffect(() => {
-    if (documents.length > 0 && !localStorage.getItem("edumerge_gesture_hint_dismissed")) {
-      setShowGestureHint(true);
-    }
-  }, [documents.length]);
-
-  const dismissGestureHint = useCallback(() => {
-    setShowGestureHint(false);
-    try { localStorage.setItem("edumerge_gesture_hint_dismissed", "1"); } catch { /* ignore */ }
-  }, []);
-
   const hasAnyFolders = folders.length > 0;
 
   return (
@@ -842,7 +879,7 @@ export function AppSidebar({
       {!collapsed && (
         <div
           className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm md:hidden"
-          onClick={onToggleCollapse}
+          onClick={toggleCollapsed}
         />
       )}
 
@@ -877,62 +914,16 @@ export function AppSidebar({
         onTouchEnd={(e) => {
           if (touchStartX.current != null) {
             const dx = e.changedTouches[0].clientX - touchStartX.current;
-            if (dx < -60) onToggleCollapse();
+            if (dx < -60) toggleCollapsed();
             touchStartX.current = null;
           }
         }}
       >
-      {/* 折叠按钮 */}
-      <button
-        type="button"
-        onClick={onToggleCollapse}
-        className={cn(
-          "absolute z-50 flex h-9 w-9 items-center justify-center rounded-full",
-          "bg-card dark:bg-card border border-border shadow-lg",
-          "hover:shadow-lg hover:scale-[1.03]",
-          "transition-all duration-300",
-          // Desktop: right edge, centered vertically
-          "-right-3.5 bottom-20 max-md:bottom-auto",
-          // Mobile: top-right corner
-          "max-md:right-2 max-md:top-2",
-        )}
-        title={collapsed ? "展开侧边栏" : "收起侧边栏"}
-      >
-        {collapsed ? (
-          <PanelLeft className="h-4 w-4" />
-        ) : (
-          <PanelLeftClose className="h-4 w-4" />
-        )}
-      </button>
-
-      {/* Logo 区域 */}
-      <div
-        className={cn(
-          "flex items-center gap-3 border-b border-white/10 transition-all duration-300",
-          collapsed ? "flex-col justify-center px-2 py-3" : "px-4 py-4",
-        )}
-      >
-        <div
-          className={cn(
-            "flex items-center justify-center rounded-2xl overflow-hidden shrink-0 logo-filter transition-all duration-300",
-            collapsed ? "h-10 w-10" : "h-16 w-16",
-          )}
-        >
-          <Image
-            src="/logo-mark.svg"
-            alt="EduMerge"
-            width={116}
-            height={117}
-            priority
-            className="h-full w-auto"
-          />
-        </div>
-        {!collapsed && (
-          <span className="text-base font-brand font-bold tracking-tight text-foreground/90 select-none">
-            EduMerge
-          </span>
-        )}
-      </div>
+      {/* 主导航区（Logo + 学习/学科/广场/看板） */}
+      <NavRailSection onNavigate={() => {
+        // 移动端抽屉：点导航跳转后自动收起
+        if (typeof window !== "undefined" && window.innerWidth < 768) toggleCollapsed();
+      }} />
 
       {/* ── Collapsed: icon quick-access bar ── */}
       {collapsed && (
@@ -941,21 +932,12 @@ export function AppSidebar({
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/10 hover:text-foreground transition-all"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-all"
             title="上传资料"
           >
             <Upload className="h-4 w-4" />
           </button>
-          {/* 学科空间入口 */}
-          <button
-            type="button"
-            onClick={() => { window.location.href = "/subjects"; }}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/10 hover:text-foreground transition-all"
-            title="学科空间"
-          >
-            <GraduationCap className="h-4 w-4" />
-          </button>
-          <div className="w-6 border-t border-white/10 my-1" />
+          <div className="w-6 border-t border-border/50 my-1" />
 
           {/* Document icon list */}
           {documents.map((doc) => {
@@ -995,69 +977,34 @@ export function AppSidebar({
         </div>
       )}
 
-      {/* ── Expanded: upload + search + doc list ── */}
+      {/* ── Expanded: search + upload + doc list ── */}
       {!collapsed && (
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-          <div className="px-3 pt-1 pb-2 shrink-0">
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                handleFile(e.dataTransfer.files[0] ?? null);
-              }}
-              onClick={() => fileRef.current?.click()}
-              className={cn(
-                "group flex items-center justify-center gap-2 rounded-xl border-2 border-dashed p-2.5 text-[11px] font-medium cursor-pointer transition-all",
-                "backdrop-blur-sm",
-                dragging
-                  ? "border-primary bg-primary/10 text-primary scale-[1.02]"
-                  : "border-white/20 text-muted-foreground hover:border-white/40 hover:text-foreground hover:bg-white/5",
-              )}
-            >
-              <Upload
-                className={cn(
-                  "h-3.5 w-3.5 transition-colors",
-                  dragging && "text-primary",
-                )}
-              />
-              上传资料
+        <div
+          className="flex-1 min-h-0 flex flex-col overflow-hidden relative"
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            handleFile(e.dataTransfer.files[0] ?? null);
+          }}
+        >
+          {/* 拖拽投递遮罩 — 拖文件到侧栏任意位置即可上传 */}
+          {dragging && (
+            <div className="absolute inset-0 z-40 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-primary/10 backdrop-blur-sm pointer-events-none">
+              <span className="text-sm font-medium text-primary flex items-center gap-2">
+                <Upload className="h-4 w-4" /> 松开以上传
+              </span>
             </div>
-            <p className="mt-1.5 text-center text-xs text-muted-foreground/40 leading-tight">
-              PDF / DOCX / PPTX / TXT / 图片 / Markdown / HTML / Excel / CSV
-            </p>
-          </div>
+          )}
 
-          {/* 学科空间入口 */}
-          <button
-            type="button"
-            onClick={() => { window.location.href = "/subjects"; }}
-            className="mx-3 mt-2 shrink-0 flex items-center gap-2 rounded-xl border border-border/50 bg-muted/30 px-3 py-2 text-xs text-foreground/80 hover:bg-muted/50 hover:border-primary/30 transition-all"
-          >
-            <GraduationCap className="h-4 w-4 text-primary" />
-            学科空间
-            <ChevronRight className="h-3 w-3 ml-auto text-muted-foreground/50" />
-          </button>
-
-          {/* 资料广场入口 */}
-          <button
-            type="button"
-            onClick={() => { window.location.href = "/hub"; }}
-            className="mx-3 mt-2 shrink-0 flex items-center gap-2 rounded-xl border border-border/50 bg-muted/30 px-3 py-2 text-xs text-foreground/80 hover:bg-muted/50 hover:border-primary/30 transition-all"
-          >
-            <Globe className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-            资料广场
-            <ChevronRight className="h-3 w-3 ml-auto text-muted-foreground/50" />
-          </button>
-
-          {/* Search + doc count + Create Folder */}
-          <div className="px-3 pb-1 flex items-center gap-1.5 shrink-0">
+          {/* Search + upload + doc count */}
+          <div className="px-3 pt-2 pb-1 flex items-center gap-1.5 shrink-0">
             <div className="relative flex-1">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground/40" />
               <input
@@ -1068,85 +1015,42 @@ export function AppSidebar({
                 className="w-full rounded-lg border border-border/50 bg-muted/30 pl-7 pr-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/40 outline-none focus:border-primary/30 focus:bg-muted/50 transition-all"
               />
             </div>
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-all shrink-0"
+              title="上传资料"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
             <span className="text-xs text-muted-foreground/60 tabular-nums shrink-0">
               {documents.length} 份
             </span>
-            {onCreateFolder && (
-              <button
-                type="button"
-                onClick={() => setShowCreateFolder(!showCreateFolder)}
-                className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-lg transition-all shrink-0",
-                  showCreateFolder
-                    ? "bg-primary/15 text-primary"
-                    : "text-muted-foreground hover:bg-white/10 hover:text-foreground",
-                )}
-                title="新建文件夹"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            )}
           </div>
 
-          {/* Create folder form */}
-          {showCreateFolder && onCreateFolder && (
-            <div className="px-3 pb-2 space-y-2 shrink-0">
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleCreateFolder();
-                    if (e.key === "Escape") setShowCreateFolder(false);
-                  }}
-                  placeholder="文件夹名称..."
-                  autoFocus
-                  className="flex-1 rounded-lg border border-border/50 bg-muted/30 px-2.5 py-1.5 text-[11px] text-foreground placeholder:text-muted-foreground/40 outline-none focus:border-primary/30 transition-all"
-                />
-                <button
-                  type="button"
-                  onClick={handleCreateFolder}
-                  disabled={!newFolderName.trim()}
-                  className="h-7 px-2.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-medium disabled:opacity-40 transition-all"
-                >
-                  创建
-                </button>
-              </div>
-              {/* Color picker */}
-              <div className="flex flex-wrap gap-1.5">
-                {FOLDER_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setNewFolderColor(c)}
-                    className={cn(
-                      "h-5 w-5 rounded-full ring-1 ring-white/20 hover:ring-primary/50 hover:scale-[1.05] transition-all",
-                      newFolderColor === c && "ring-2 ring-primary scale-[1.05]",
-                    )}
-                    style={{ backgroundColor: c }}
-                  />
-                ))}
+          {/* 空账号：保留大上传引导 */}
+          {documents.length === 0 && !loading && (
+            <div className="px-3 pb-2 shrink-0">
+              <div
+                onClick={() => fileRef.current?.click()}
+                className={cn(
+                  "group flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-5 text-xs font-medium cursor-pointer transition-all",
+                  "backdrop-blur-sm",
+                  dragging
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground hover:bg-muted/40",
+                )}
+              >
+                <FileUp className="h-6 w-6 text-muted-foreground/50" />
+                上传一份讲义，像读书一样开始学习
+                <span className="text-[10px] text-muted-foreground/50 font-normal leading-tight text-center">
+                  PDF / DOCX / PPTX / TXT / 图片 / Markdown / Excel / CSV
+                </span>
               </div>
             </div>
           )}
 
-          {/* First-use gesture hint */}
-          {showGestureHint && (
-            <div className="mx-3 mb-2 flex items-start gap-2 rounded-lg bg-primary/5 border border-primary/20 px-3 py-2 text-[11px] text-primary/80 shrink-0">
-              <span className="shrink-0 mt-0.5">💡</span>
-              <div className="flex-1 min-w-0">
-                <p>拖拽文档到文件夹可归类，长按文档可移动</p>
-              </div>
-              <button
-                type="button"
-                onClick={dismissGestureHint}
-                className="shrink-0 h-4 w-4 flex items-center justify-center rounded hover:bg-primary/10"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-          )}
+          {/* First-use gesture hint — 已移除（视觉降噪），拖拽/长按能力保留 */}
 
           {/* Document list with folders — fills remaining space and scrolls */}
           <ScrollArea className="flex-1 min-h-0">
@@ -1160,19 +1064,6 @@ export function AppSidebar({
                       <div className="flex-1 h-3 rounded bg-muted/50 animate-pulse" style={{ width: `${60 + i * 10}%` }} />
                     </div>
                   ))}
-                </div>
-              )}
-
-              {/* Empty state */}
-              {documents.length === 0 && !loading && (
-                <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted/50">
-                    <FileUp className="h-6 w-6 text-muted-foreground/40" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-foreground/70">上传一份讲义</p>
-                    <p className="text-xs text-muted-foreground/50 mt-0.5">像读书一样开始学习</p>
-                  </div>
                 </div>
               )}
 
@@ -1194,63 +1085,119 @@ export function AppSidebar({
                 </div>
               )}
 
-              {/* Folder sections */}
-              {hasAnyFolders && folders.map(renderFolderSection)}
+              {/* 文件夹收纳组 — 默认折叠，展开后可拖拽归类 */}
+              {hasAnyFolders && (
+                <div className="mb-0.5">
+                  <div
+                    onClick={() => setFoldersExpanded((v) => !v)}
+                    className="group flex items-center gap-1.5 px-3 py-1 rounded-lg cursor-pointer select-none text-muted-foreground hover:bg-muted/60 dark:hover:bg-muted/40 transition-all"
+                  >
+                    <ChevronDown
+                      className={cn("h-3 w-3 shrink-0 transition-transform duration-200", !foldersExpanded && "-rotate-90")}
+                    />
+                    <Folder className="h-3.5 w-3.5 shrink-0" />
+                    <span className="text-xs font-medium flex-1 min-w-0">文件夹</span>
+                    <span className="text-[11px] text-muted-foreground/60 tabular-nums">{folders.length}</span>
+                    {onCreateFolder && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFoldersExpanded(true);
+                          setShowCreateFolder(!showCreateFolder);
+                        }}
+                        className="shrink-0 h-6 w-6 flex items-center justify-center rounded-md hover:bg-primary/10 hover:text-primary transition-all"
+                        title="新建文件夹"
+                      >
+                        <FolderPlus className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
 
-              {/* Root-level drop zone (for removing from folder) */}
-              {hasAnyFolders && dragDocId && (
-                <div
-                  {...{ [FOLDER_HEADER_ATTR]: "root" }}
-                  className={cn(
-                    "flex items-center justify-center gap-2 rounded-lg border-2 border-dashed p-2 text-[11px] transition-all",
-                    dropFolderId === null
-                      ? "border-primary/50 bg-primary/5 text-primary"
-                      : "border-white/10 text-muted-foreground/40",
+                  {foldersExpanded && (
+                    <>
+                      {/* Create folder form */}
+                      {showCreateFolder && onCreateFolder && (
+                        <div className="px-3 py-1.5 space-y-2">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={newFolderName}
+                              onChange={(e) => setNewFolderName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") handleCreateFolder();
+                                if (e.key === "Escape") setShowCreateFolder(false);
+                              }}
+                              placeholder="文件夹名称..."
+                              autoFocus
+                              className="flex-1 rounded-lg border border-border/50 bg-muted/30 px-2.5 py-1.5 text-[11px] text-foreground placeholder:text-muted-foreground/40 outline-none focus:border-primary/30 transition-all"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleCreateFolder}
+                              disabled={!newFolderName.trim()}
+                              className="h-7 px-2.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-medium disabled:opacity-40 transition-all"
+                            >
+                              创建
+                            </button>
+                          </div>
+                          {/* Color picker */}
+                          <div className="flex flex-wrap gap-1.5">
+                            {FOLDER_COLORS.map((c) => (
+                              <button
+                                key={c}
+                                type="button"
+                                onClick={() => setNewFolderColor(c)}
+                                className={cn(
+                                  "h-5 w-5 rounded-full ring-1 ring-border hover:ring-primary/50 hover:scale-[1.05] transition-all",
+                                  newFolderColor === c && "ring-2 ring-primary scale-[1.05]",
+                                )}
+                                style={{ backgroundColor: c }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {folders.map(renderFolderSection)}
+
+                      {/* Root-level drop zone (for removing from folder) */}
+                      {dragDocId && (
+                        <div
+                          {...{ [FOLDER_HEADER_ATTR]: "root" }}
+                          className={cn(
+                            "flex items-center justify-center gap-2 rounded-lg border-2 border-dashed p-2 text-[11px] transition-all",
+                            dropFolderId === null
+                              ? "border-primary/50 bg-primary/5 text-primary"
+                              : "border-border/50 text-muted-foreground/40",
+                          )}
+                        >
+                          <Folder className="h-3 w-3" />
+                          移出文件夹
+                        </div>
+                      )}
+                    </>
                   )}
-                >
-                  <Folder className="h-3 w-3" />
-                  移出文件夹
                 </div>
               )}
 
-              {/* Uncategorized documents */}
-              {hasAnyFolders && ungroupedDocs.length > 0 && (
-                <>
-                  <div className="flex items-center gap-2 px-3 pt-2 pb-0.5">
-                    <span className="text-xs text-muted-foreground/60 font-medium uppercase tracking-wider">
-                      未分类
-                    </span>
-                    <span className="text-xs text-muted-foreground/50 tabular-nums">
-                      {ungroupedDocs.length}
-                    </span>
-                  </div>
-                  {ungroupedDocs.map(renderDocItem)}
-                </>
-              )}
-
-              {/* No folders: flat list (legacy behavior) */}
-              {!hasAnyFolders && filteredDocs.map(renderDocItem)}
+              {/* 全部文档 — 平铺（含文件夹内的文档，文件夹仅作收纳视角） */}
+              <div className="flex items-center gap-2 px-3 pt-1.5 pb-0.5">
+                <span className="text-xs text-muted-foreground/60 font-medium uppercase tracking-wider">
+                  全部文档
+                </span>
+                <span className="text-xs text-muted-foreground/50 tabular-nums">
+                  {filteredDocs.length}
+                </span>
+              </div>
+              {filteredDocs.map(renderDocItem)}
             </div>
           </ScrollArea>
         </div>
       )}
 
       {/* Footer */}
-      <div
-        className={cn(
-          "border-t border-white/10 p-2",
-          collapsed
-            ? "flex justify-center"
-            : "flex items-center justify-between px-3",
-        )}
-      >
-        {!collapsed && (
-          <span className="text-xs text-muted-foreground/60 tracking-wider font-brand">
-            EDUMERGE AI
-          </span>
-        )}
-        <ThemeToggle />
-      </div>
+      <ShellFooter />
     </aside>
 
     {/* Move document bottom sheet (mobile-friendly) */}
