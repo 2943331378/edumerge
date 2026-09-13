@@ -77,6 +77,26 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
         return parseAndSave(llmResponse, docId, userId, deckId, m);
     }
 
+    /**
+     * 学科空间扇出生成: 不新建卡组，把本文档生成的卡片写入既有学科级卡组。
+     */
+    public List<Flashcard> generateIntoDeck(Long docId, Long userId, String docUuid, List<String> existingQuestions, Long deckId) {
+        List<EmbeddingMatch<TextSegment>> matches = retrieveTopChunks(docUuid, 10,
+                "核心知识点 关键概念 重要内容 定义 原理 方法 辨析 易错点 对比 应用场景 典型例题 条件边界 例外情况");
+        if (matches.isEmpty()) { log.warn("学科扇出: 未检索到文档块: docId={}", docId); return List.of(); }
+        String context = buildContext(matches);
+        String existingHint = buildExistingHint(existingQuestions);
+        String subjectRules = buildSubjectRules(getSubjectType(docId));
+
+        String llmResponse = parallelGenerate(
+                () -> callLLM(context, existingHint, null, subjectRules, 3),
+                () -> callLLM(context, existingHint, null, subjectRules, 2),
+                (r1, r2) -> mergeCardResponses(r1, r2)
+        );
+        log.info("学科扇出 LLM 响应: docId={}, 长度={}", docId, llmResponse.length());
+        return parseAndSave(llmResponse, docId, userId, deckId, matches);
+    }
+
     private String buildExistingHint(List<String> existingQuestions) {
         if (existingQuestions == null || existingQuestions.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();

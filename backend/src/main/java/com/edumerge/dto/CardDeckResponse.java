@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 public class CardDeckResponse {
     private Long id;
     private Long docId;
+    private Long subjectId; // 学科级卡组有值（此时 docId 为 NULL）
     private String title;
     private String type;
     private LocalDateTime createdAt;

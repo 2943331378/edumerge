@@ -26,17 +26,25 @@ public class FlashcardController {
     private final FlashcardService flashcardService;
     private final DocumentService documentService;
     private final CardDeckService cardDeckService;
+    private final com.edumerge.service.SubjectService subjectService;
 
     @Autowired
     public FlashcardController(FlashcardService flashcardService, DocumentService documentService,
-                               CardDeckService cardDeckService) {
+                               CardDeckService cardDeckService,
+                               com.edumerge.service.SubjectService subjectService) {
         this.flashcardService = flashcardService;
         this.documentService = documentService;
         this.cardDeckService = cardDeckService;
+        this.subjectService = subjectService;
     }
 
     @PostMapping("/generate")
     public Result<List<FlashcardResponse>> generate(@RequestBody GenerateRequest body) {
+        // 学科级生成（跨文档扇出）
+        if (body.getSubjectId() != null) {
+            List<Flashcard> subjectCards = flashcardService.generateForSubject(body.getSubjectId());
+            return Result.success("学科综合闪卡生成成功", DtoMapper.toFlashcardResponseList(subjectCards));
+        }
         if (body.getDocId() == null || body.getDocId().isBlank()) {
             throw new IllegalArgumentException("docId 不能为空");
         }
@@ -57,7 +65,11 @@ public class FlashcardController {
         if (deckId != null) {
             CardDeck deck = cardDeckService.getById(deckId);
             if (deck == null) throw new IllegalArgumentException("卡片组不存在: " + deckId);
-            documentService.verifyOwnership(deck.getDocId());
+            if (deck.getSubjectId() != null) {
+                subjectService.verifyOwnership(deck.getSubjectId());
+            } else {
+                documentService.verifyOwnership(deck.getDocId());
+            }
             cards = Boolean.TRUE.equals(important)
                     ? flashcardService.listImportantByDeckId(deckId)
                     : flashcardService.listByDeckId(deckId);

@@ -386,15 +386,19 @@ export interface SourceRef {
   score: number;
 }
 
-export async function chatStream(message: string, documentId?: string, sessionId?: string, docId?: number, activityType?: string, contextHint?: string, signal?: AbortSignal, mode?: string, sectionId?: string): Promise<ReadableStream<Uint8Array>> {
+export async function chatStream(message: string, documentId?: string, sessionId?: string, docId?: number, activityType?: string, contextHint?: string, signal?: AbortSignal, mode?: string, sectionId?: string, subjectId?: number): Promise<ReadableStream<Uint8Array>> {
   const body: Record<string, unknown> = { message };
+  if (subjectId) {
+    body.subjectId = subjectId;
+  } else {
+    if (documentId) body.documentId = documentId;
+    if (docId != null) body.docId = docId;
+    if (sectionId) body.sectionId = sectionId;
+  }
   if (sessionId) body.sessionId = sessionId;
-  if (documentId) body.documentId = documentId;
-  if (docId != null) body.docId = docId;
   if (activityType) body.activityType = activityType;
   if (contextHint) body.contextHint = contextHint;
   if (mode) body.mode = mode;
-  if (sectionId) body.sectionId = sectionId;
   const res = await fetch(`${BASE}/chat/stream`, {
     method: "POST",
     headers: getAuthHeaders(),
@@ -732,15 +736,18 @@ export async function deleteStudyNote(id: number): Promise<void> {
 
 export interface DeckRecord {
   id: number;
-  docId: number;
+  docId: number | null;
+  /** 学科级卡组有值（此时 docId 为 null） */
+  subjectId?: number | null;
   title: string;
   type: "FLASHCARD" | "QUIZ" | "MIND_MAP" | "NOTE";
   createdAt: string;
 }
 
-export async function listDecks(docId?: number, type?: string): Promise<DeckRecord[]> {
+export async function listDecks(docId?: number, type?: string, subjectId?: number): Promise<DeckRecord[]> {
   const params = new URLSearchParams();
   if (docId) params.set("docId", String(docId));
+  if (subjectId) params.set("subjectId", String(subjectId));
   if (type) params.set("type", type);
   return request<DeckRecord[]>(`/decks?${params.toString()}`);
 }
@@ -771,14 +778,17 @@ export async function listFlashcardsByDeck(deckId: number, important?: boolean):
   return request<FlashcardItem[]>(`/flashcards?${params.toString()}`);
 }
 
-export async function generateFlashcards(docId?: number, docUuid?: string, sessionId?: number, signal?: AbortSignal, sectionContext?: string, startChunk?: number, endChunk?: number): Promise<FlashcardItem[]> {
+export async function generateFlashcards(docId?: number, docUuid?: string, sessionId?: number, signal?: AbortSignal, sectionContext?: string, startChunk?: number, endChunk?: number, subjectId?: number): Promise<FlashcardItem[]> {
   const body: Record<string, string> = {};
-  if (sessionId) body.sessionId = String(sessionId);
-  if (docId) body.docId = String(docId);
-  if (docUuid) body.docUuid = docUuid;
-  if (sectionContext) body.sectionContext = sectionContext;
-  if (startChunk != null) body.startChunk = String(startChunk);
-  if (endChunk != null) body.endChunk = String(endChunk);
+  if (subjectId) { body.subjectId = String(subjectId); }
+  else {
+    if (sessionId) body.sessionId = String(sessionId);
+    if (docId) body.docId = String(docId);
+    if (docUuid) body.docUuid = docUuid;
+    if (sectionContext) body.sectionContext = sectionContext;
+    if (startChunk != null) body.startChunk = String(startChunk);
+    if (endChunk != null) body.endChunk = String(endChunk);
+  }
   return request<FlashcardItem[]>("/flashcards/generate", {
     method: "POST",
     body: JSON.stringify(body),
@@ -875,7 +885,8 @@ export interface QuizAttemptRecord {
 }
 
 export async function saveQuizAttempt(attempt: {
-  docId: number;
+  /** 学科级卡组答题时为空（后端按 deckId 归属学科） */
+  docId?: number;
   deckId: number;
   totalQuestions: number;
   correctCount: number;
@@ -894,14 +905,17 @@ export async function listQuizAttempts(docId: number, limit = 50): Promise<QuizA
   return request<QuizAttemptRecord[]>(`/quizzes/attempts?docId=${docId}&limit=${limit}`);
 }
 
-export async function generateQuizzes(docId?: number, docUuid?: string, sessionId?: number, signal?: AbortSignal, sectionContext?: string, startChunk?: number, endChunk?: number): Promise<QuizItem[]> {
+export async function generateQuizzes(docId?: number, docUuid?: string, sessionId?: number, signal?: AbortSignal, sectionContext?: string, startChunk?: number, endChunk?: number, subjectId?: number): Promise<QuizItem[]> {
   const body: Record<string, string> = {};
-  if (sessionId) body.sessionId = String(sessionId);
-  if (docId) body.docId = String(docId);
-  if (docUuid) body.docUuid = docUuid;
-  if (sectionContext) body.sectionContext = sectionContext;
-  if (startChunk != null) body.startChunk = String(startChunk);
-  if (endChunk != null) body.endChunk = String(endChunk);
+  if (subjectId) { body.subjectId = String(subjectId); }
+  else {
+    if (sessionId) body.sessionId = String(sessionId);
+    if (docId) body.docId = String(docId);
+    if (docUuid) body.docUuid = docUuid;
+    if (sectionContext) body.sectionContext = sectionContext;
+    if (startChunk != null) body.startChunk = String(startChunk);
+    if (endChunk != null) body.endChunk = String(endChunk);
+  }
   return request<QuizItem[]>("/quizzes/generate", {
     method: "POST",
     body: JSON.stringify(body),
@@ -989,6 +1003,79 @@ export interface WeaknessItem {
 
 export async function listWeakness(docId: number): Promise<WeaknessItem[]> {
   return request<WeaknessItem[]>(`/quizzes/weakness?docId=${docId}`);
+}
+
+/** 学科级错题本 */
+export async function listErrorBookBySubject(subjectId: number, signal?: AbortSignal): Promise<ErrorBookItem[]> {
+  const raw = await request<ErrorBookItem[]>(`/quizzes/error-book?subjectId=${subjectId}`, { signal });
+  return raw.map((q) => {
+    let parsed: string[] = [];
+    try { parsed = typeof q.options === "string" ? JSON.parse(q.options) : (q.options as unknown as string[]); } catch { parsed = []; }
+    return {
+      ...q,
+      options: typeof q.options === "string" ? q.options : JSON.stringify(q.options),
+      answer: normalizeMultiAnswer(q.answer, parsed),
+    };
+  });
+}
+
+/** 学科级薄弱度热力 */
+export async function listWeaknessBySubject(subjectId: number): Promise<WeaknessItem[]> {
+  return request<WeaknessItem[]>(`/quizzes/weakness?subjectId=${subjectId}`);
+}
+
+// ===== 学科空间 (Subject Workspace) =====
+
+export interface SubjectRecord {
+  id: number;
+  name: string;
+  description?: string;
+  color?: string;
+  targetExamDate?: string;
+  status: string;
+  isDefault: boolean;
+  documentCount: number;
+  createdAt: string;
+}
+
+export interface SubjectUpsertPayload {
+  name?: string;
+  description?: string;
+  color?: string;
+  targetExamDate?: string;
+  status?: string;
+}
+
+export async function listSubjects(): Promise<SubjectRecord[]> {
+  return request<SubjectRecord[]>("/subjects");
+}
+
+export async function createSubject(payload: SubjectUpsertPayload): Promise<SubjectRecord> {
+  return request<SubjectRecord>("/subjects", { method: "POST", body: JSON.stringify(payload) });
+}
+
+export async function updateSubject(id: number, payload: SubjectUpsertPayload): Promise<SubjectRecord> {
+  return request<SubjectRecord>(`/subjects/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+}
+
+export async function deleteSubject(id: number): Promise<void> {
+  return request<void>(`/subjects/${id}`, { method: "DELETE" });
+}
+
+export async function listSubjectDocuments(id: number): Promise<DocRecord[]> {
+  return request<DocRecord[]>(`/subjects/${id}/documents`);
+}
+
+export async function addSubjectDocuments(id: number, documentIds: number[]): Promise<number> {
+  return request<number>(`/subjects/${id}/documents`, { method: "POST", body: JSON.stringify({ documentIds }) });
+}
+
+export async function removeSubjectDocument(id: number, docId: number): Promise<void> {
+  return request<void>(`/subjects/${id}/documents/${docId}`, { method: "DELETE" });
+}
+
+export async function reorderSubjectDocuments(id: number, documentIds: number[]): Promise<void> {
+  return request<void>(`/subjects/${id}/documents/order`, { method: "PUT", body: JSON.stringify({ documentIds }) });
 }
 
 // ===== 数据资产看板 (Stats) =====

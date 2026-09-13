@@ -55,6 +55,7 @@ public class DocumentService {
     private final CardDeckMapper cardDeckMapper;
     private final ConversationMapper conversationMapper;
     private final ChatHistoryMapper chatHistoryMapper;
+    private final SubjectService subjectService;
 
     @Autowired
     public DocumentService(DocumentMapper documentMapper, DocumentChunkMapper documentChunkMapper,
@@ -67,7 +68,8 @@ public class DocumentService {
                            QuizMapper quizMapper, QuizAttemptMapper quizAttemptMapper,
                            StudyNoteMapper studyNoteMapper, MindMapMapper mindMapMapper,
                            FlowNoteMapper flowNoteMapper, CardDeckMapper cardDeckMapper,
-                           ConversationMapper conversationMapper, ChatHistoryMapper chatHistoryMapper) {
+                           ConversationMapper conversationMapper, ChatHistoryMapper chatHistoryMapper,
+                           SubjectService subjectService) {
         this.documentMapper = documentMapper;
         this.documentChunkMapper = documentChunkMapper;
         this.sessionMapper = sessionMapper;
@@ -88,6 +90,7 @@ public class DocumentService {
         this.cardDeckMapper = cardDeckMapper;
         this.conversationMapper = conversationMapper;
         this.chatHistoryMapper = chatHistoryMapper;
+        this.subjectService = subjectService;
     }
 
     // ═══════ CRUD ═══════
@@ -95,6 +98,12 @@ public class DocumentService {
     @Transactional
     public Document create(Document doc) {
         documentMapper.insert(doc);
+        // 新文档自动挂载到用户默认空间（学科空间兼容层），失败不阻断主流程
+        try {
+            subjectService.attachToDefaultSpace(doc.getUserId(), doc.getId());
+        } catch (Exception e) {
+            log.warn("文档挂载默认空间失败（不影响上传）: docId={}, err={}", doc.getId(), e.getMessage());
+        }
         log.info("文档记录已创建: id={}, fileName={}", doc.getId(), doc.getFileName());
         return doc;
     }

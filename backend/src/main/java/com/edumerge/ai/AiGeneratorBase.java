@@ -74,6 +74,61 @@ public abstract class AiGeneratorBase {
         }
     }
 
+    /** 学科空间跨文档检索: 在多份文档的向量中统一取 top-K（无需改 Milvus schema，按 document_id IN 过滤） */
+    protected List<EmbeddingMatch<TextSegment>> retrieveTopChunksByDocUuids(List<String> docUuids, int topK, String semanticQuery) {
+        if (docUuids == null || docUuids.isEmpty()) return List.of();
+        if (docUuids.size() == 1) return retrieveTopChunks(docUuids.get(0), topK, semanticQuery);
+        try {
+            Embedding queryEmbedding = embeddingModel.embed(semanticQuery).content();
+            EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
+                    .queryEmbedding(queryEmbedding)
+                    .maxResults(topK)
+                    .minScore(0.0)
+                    .filter(new dev.langchain4j.store.embedding.filter.comparison.IsIn("document_id", docUuids))
+                    .build();
+            List<EmbeddingMatch<TextSegment>> matches = embeddingStore.search(request).matches();
+            if (matches.isEmpty()) {
+                log.warn("Milvus 跨文档检索为空, 尝试 MySQL 降级: docUuids={}", docUuids.size());
+                return retrieveTopChunksFromMysqlByDocUuids(docUuids, topK);
+            }
+            return matches;
+        } catch (Exception e) {
+            log.error("Milvus 跨文档检索失败, 尝试 MySQL 降级: docUuids={}, error={}", docUuids.size(), e.getMessage());
+            return retrieveTopChunksFromMysqlByDocUuids(docUuids, topK);
+        }
+    }
+
+    /** MySQL 降级兜底（跨文档）: 按文档顺序依次取各文档的前若干块，保证每份文档都有覆盖 */
+    private List<EmbeddingMatch<TextSegment>> retrieveTopChunksFromMysqlByDocUuids(List<String> docUuids, int topK) {
+        try {
+            List<Document> docs = documentMapper.selectList(
+                    new LambdaQueryWrapper<Document>().in(Document::getDocumentId, docUuids));
+            if (docs.isEmpty()) { log.warn("MySQL 降级(跨文档): 文档不存在"); return List.of(); }
+            // 每份文档至少取 3 块，剩余额度均分，保证跨文档覆盖
+            int perDoc = Math.max(3, topK / docs.size());
+            List<EmbeddingMatch<TextSegment>> result = new ArrayList<>();
+            for (Document doc : docs) {
+                List<DocumentChunk> chunks = documentChunkMapper.selectList(
+                        new LambdaQueryWrapper<DocumentChunk>()
+                                .eq(DocumentChunk::getDocumentId, doc.getId())
+                                .orderByAsc(DocumentChunk::getChunkIndex)
+                                .last("LIMIT " + perDoc));
+                for (int i = 0; i < chunks.size(); i++) {
+                    DocumentChunk chunk = chunks.get(i);
+                    TextSegment seg = TextSegment.from(chunk.getContent(),
+                            dev.langchain4j.data.document.Metadata.from("document_id", doc.getDocumentId())
+                                    .put("chunk_index", String.valueOf(chunk.getChunkIndex())));
+                    result.add(new EmbeddingMatch<>(1.0 - result.size() * 0.005, doc.getDocumentId() + "_" + i, null, seg));
+                }
+            }
+            log.info("MySQL 降级(跨文档)成功: 文档数={}, 取{}块", docs.size(), result.size());
+            return result;
+        } catch (Exception ex) {
+            log.error("MySQL 降级(跨文档)也失败: error={}", ex.getMessage(), ex);
+            return List.of();
+        }
+    }
+
     /**
      * MySQL 降级兜底: Embedding API 不可用时, 直接从 MySQL document_chunks 表取文档内容
      * 按 chunk_index 顺序取前 topK 块, 保持文档结构完整性

@@ -51,6 +51,36 @@ CREATE TABLE IF NOT EXISTS documents (
     INDEX idx_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='文档表';
 
+-- ===== 学科空间表 =====
+CREATE TABLE IF NOT EXISTS subjects (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '学科ID',
+    user_id BIGINT NOT NULL COMMENT '归属用户ID',
+    name VARCHAR(64) NOT NULL COMMENT '学科名称，如「408 计算机学科基础」',
+    description VARCHAR(512) COMMENT '学科描述',
+    color VARCHAR(16) COMMENT '空间标识色（前端展示用）',
+    target_exam_date DATE COMMENT '目标考试日期（学习计划倒排用）',
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / ARCHIVED',
+    is_default TINYINT NOT NULL DEFAULT 0 COMMENT '是否默认空间（兼容存量单文档模式）',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    INDEX idx_user (user_id, deleted),
+    INDEX idx_user_default (user_id, is_default, deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='学科空间表';
+
+-- ===== 学科-文档关联表（多对多，引用而非复制） =====
+CREATE TABLE IF NOT EXISTS subject_documents (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '主键',
+    subject_id BIGINT NOT NULL COMMENT '学科ID',
+    document_id BIGINT NOT NULL COMMENT '文档ID',
+    sort_order INT NOT NULL DEFAULT 0 COMMENT '学习路径排序，越小越靠前',
+    added_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '加入时间',
+    UNIQUE KEY uk_subject_doc (subject_id, document_id),
+    INDEX idx_document (document_id),
+    FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+    FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='学科-文档关联表';
+
 -- ===== 文档分块表 =====
 CREATE TABLE IF NOT EXISTS document_chunks (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '分块ID',
@@ -146,7 +176,8 @@ CREATE TABLE IF NOT EXISTS conversations (
 -- ===== 卡片组表 =====
 CREATE TABLE IF NOT EXISTS card_decks (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '卡片组ID',
-    doc_id BIGINT NOT NULL COMMENT '关联文档ID',
+    doc_id BIGINT NULL COMMENT '关联文档ID（学科级卡组为NULL）',
+    subject_id BIGINT NULL COMMENT '关联学科ID（单文档卡组为NULL）',
     title VARCHAR(200) NOT NULL COMMENT '组标题',
     type VARCHAR(20) NOT NULL COMMENT 'FLASHCARD / QUIZ / MIND_MAP / NOTE',
     deleted TINYINT DEFAULT 0 COMMENT '逻辑删除',
@@ -154,6 +185,7 @@ CREATE TABLE IF NOT EXISTS card_decks (
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE,
     INDEX idx_doc_id (doc_id),
+    INDEX idx_subject_id (subject_id),
     INDEX idx_type (type)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='卡片组表';
 
@@ -249,7 +281,8 @@ CREATE TABLE IF NOT EXISTS quiz_attempts (
     attempt_type VARCHAR(16) NOT NULL DEFAULT 'QUIZ' COMMENT 'QUIZ|REVIEW',
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '记录ID',
     user_id BIGINT NOT NULL COMMENT '用户ID',
-    doc_id BIGINT NOT NULL COMMENT '关联文档ID',
+    doc_id BIGINT NULL COMMENT '关联文档ID（学科级答题为NULL）',
+    subject_id BIGINT NULL COMMENT '关联学科ID（单文档答题为NULL）',
     deck_id BIGINT NOT NULL COMMENT '关联卡片组ID',
     total_questions INT NOT NULL COMMENT '总题数',
     correct_count INT NOT NULL COMMENT '正确数',
@@ -261,6 +294,7 @@ CREATE TABLE IF NOT EXISTS quiz_attempts (
     FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE,
     INDEX idx_user_id (user_id),
     INDEX idx_doc_id (doc_id),
+    INDEX idx_subject_id (subject_id),
     INDEX idx_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='测验答题记录表';
 

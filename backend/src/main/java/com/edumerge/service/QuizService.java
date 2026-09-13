@@ -34,11 +34,13 @@ public class QuizService {
     private final QuizAttemptMapper quizAttemptMapper;
     private final MasteredQuizMapper masteredQuizMapper;
     private final CardDeckMapper cardDeckMapper;
+    private final CardDeckService cardDeckService;
     private final AiQuizGenerator aiQuizGenerator;
     private final SessionService sessionService;
     private final DocumentService documentService;
     private final StatsService statsService;
     private final LearnerMemoryService learnerMemoryService;
+    private final SubjectService subjectService;
     private final ObjectMapper objectMapper;
 
     @Autowired
@@ -46,21 +48,25 @@ public class QuizService {
                        QuizAttemptMapper quizAttemptMapper,
                        MasteredQuizMapper masteredQuizMapper,
                        CardDeckMapper cardDeckMapper,
+                       CardDeckService cardDeckService,
                        AiQuizGenerator aiQuizGenerator,
                        SessionService sessionService,
                        DocumentService documentService,
                        StatsService statsService,
                        LearnerMemoryService learnerMemoryService,
+                       SubjectService subjectService,
                        ObjectMapper objectMapper) {
         this.quizMapper = quizMapper;
         this.quizAttemptMapper = quizAttemptMapper;
         this.masteredQuizMapper = masteredQuizMapper;
         this.cardDeckMapper = cardDeckMapper;
+        this.cardDeckService = cardDeckService;
         this.aiQuizGenerator = aiQuizGenerator;
         this.sessionService = sessionService;
         this.documentService = documentService;
         this.statsService = statsService;
         this.learnerMemoryService = learnerMemoryService;
+        this.subjectService = subjectService;
         this.objectMapper = objectMapper;
     }
 
@@ -225,6 +231,64 @@ public class QuizService {
         return quizzes;
     }
 
+    /**
+     * 学科级生成：创建一个跨文档学科卡组，逐文档扇出生成写入同一卡组。
+     * 题目保留各自真实 docId（可追溯），卡组挂 subjectId（混合出题/统计聚合）。
+     */
+    @Transactional
+    @CacheEvict(cacheNames = {"dashboard", "stats"}, allEntries = true)
+    public List<Quiz> generateForSubject(Long subjectId) {
+        com.edumerge.entity.Subject subject = subjectService.verifyOwnership(subjectId);
+        Long userId = SecurityUtils.getCurrentUserId();
+        List<Document> docs = subjectService.listDocuments(subjectId).stream()
+                .filter(d -> "COMPLETED".equals(d.getStatus()))
+                .filter(d -> d.getDocumentId() != null && !d.getDocumentId().isBlank())
+                .toList();
+        if (docs.isEmpty()) {
+            throw new IllegalStateException("该学科下暂无可用文档（需至少一份处理完成的文档）");
+        }
+
+        String deckTitle = subject.getName() + " 综合测验 "
+                + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm"));
+        Long deckId = cardDeckService.createForSubject(subjectId, "QUIZ", deckTitle).getId();
+
+        // 去重：同学科历史卡组的所有题目（跨文档）
+        List<String> existingQuestions = new ArrayList<>(listExistingQuestionsForSubject(subjectId));
+        List<Quiz> all = new ArrayList<>();
+        for (Document doc : docs) {
+            try {
+                List<Quiz> part = aiQuizGenerator.generateIntoDeck(
+                        doc.getId(), userId, doc.getDocumentId(), existingQuestions, deckId);
+                part.forEach(q -> existingQuestions.add(q.getQuestion()));
+                all.addAll(part);
+            } catch (Exception e) {
+                log.warn("学科扇出生成失败（跳过该文档）: subjectId={}, docId={}, err={}", subjectId, doc.getId(), e.getMessage());
+            }
+        }
+        if (all.isEmpty()) {
+            cardDeckService.delete(deckId);
+            throw new IllegalStateException("未检索到文档内容，生成失败");
+        }
+        log.info("学科级测验生成完成: subjectId={}, deckId={}, 文档数={}, 题数={}", subjectId, deckId, docs.size(), all.size());
+        return all;
+    }
+
+    /** 同学科全部历史卡组的题目（跨文档去重用） */
+    @Transactional(readOnly = true)
+    public List<String> listExistingQuestionsForSubject(Long subjectId) {
+        List<CardDeck> decks = cardDeckMapper.selectList(
+                new LambdaQueryWrapper<CardDeck>()
+                        .eq(CardDeck::getSubjectId, subjectId)
+                        .eq(CardDeck::getType, "QUIZ"));
+        if (decks.isEmpty()) return List.of();
+        List<Long> deckIds = decks.stream().map(CardDeck::getId).toList();
+        return quizMapper.selectList(new LambdaQueryWrapper<Quiz>()
+                        .in(Quiz::getDeckId, deckIds)
+                        .orderByAsc(Quiz::getId)
+                        .last("LIMIT 200"))
+                .stream().map(Quiz::getQuestion).filter(Objects::nonNull).toList();
+    }
+
     // ═══════ 答题记录 ═══════
 
     /** 保存答题记录 — 服务端按 answerDetails 重新判分，不信任客户端提交的成绩 */
@@ -239,11 +303,22 @@ public class QuizService {
             attempt.setAttemptType("QUIZ");
         }
 
-        // deckId 归属校验: deck 必须属于该 docId，防止伪造跨文档答题记录
-        if (attempt.getDeckId() != null && attempt.getDocId() != null) {
+        // deckId 归属校验: 单文档卡组 deck 必须属于该 docId；学科级卡组校验学科归属并回填 subjectId
+        if (attempt.getDeckId() != null) {
             CardDeck deck = cardDeckMapper.selectById(attempt.getDeckId());
-            if (deck == null || !deck.getDocId().equals(attempt.getDocId())) {
-                throw new IllegalArgumentException("卡片组与文档不匹配");
+            if (deck == null) {
+                throw new IllegalArgumentException("卡片组不存在: " + attempt.getDeckId());
+            }
+            if (deck.getSubjectId() != null) {
+                subjectService.verifyOwnership(deck.getSubjectId());
+                attempt.setSubjectId(deck.getSubjectId());
+                attempt.setDocId(null); // 学科级答题不归属单一文档
+            } else if (attempt.getDocId() != null) {
+                if (deck.getDocId() == null || !deck.getDocId().equals(attempt.getDocId())) {
+                    throw new IllegalArgumentException("卡片组与文档不匹配");
+                }
+            } else {
+                throw new IllegalArgumentException("docId 不能为空");
             }
         }
 
@@ -259,8 +334,9 @@ public class QuizService {
         quizAttemptMapper.insert(attempt);
         statsService.clearRecapCache(attempt.getUserId());
         log.info("测验记录已保存: id={}, docId={}, type={}, score={}%", attempt.getId(), attempt.getDocId(), attempt.getAttemptType(), attempt.getScorePercent());
-        // Phase 3: 错题写入 learner_memory（仅正式测验，REVIEW 不污染学习者记忆）
-        if ("QUIZ".equals(attempt.getAttemptType()) && attempt.getScorePercent() != null && attempt.getScorePercent() < 80) {
+        // Phase 3: 错题写入 learner_memory（仅正式测验，REVIEW 不污染学习者记忆；学科级答题暂按文档维度跳过）
+        if ("QUIZ".equals(attempt.getAttemptType()) && attempt.getDocId() != null
+                && attempt.getScorePercent() != null && attempt.getScorePercent() < 80) {
             try {
                 learnerMemoryService.onQuizAttempt(attempt);
             } catch (Exception e) {
@@ -375,13 +451,37 @@ public class QuizService {
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getErrorBook(Long docId) {
+        return buildErrorBook(listQuizAttemptsByDoc(docId));
+    }
+
+    /** 学科级错题本：同学科全部答题记录聚合（沿用 attemptType='QUIZ' 过滤约定） */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getErrorBookBySubject(Long subjectId) {
+        subjectService.verifyOwnership(subjectId);
+        return buildErrorBook(listQuizAttemptsBySubject(subjectId));
+    }
+
+    private List<QuizAttempt> listQuizAttemptsByDoc(Long docId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        List<QuizAttempt> attempts = quizAttemptMapper.selectList(
+        return quizAttemptMapper.selectList(
                 new LambdaQueryWrapper<QuizAttempt>()
                         .eq(QuizAttempt::getDocId, docId)
                         .eq(QuizAttempt::getUserId, userId)
                         .eq(QuizAttempt::getAttemptType, "QUIZ") // 排除错题回顾，避免统计污染
                         .orderByDesc(QuizAttempt::getCreatedAt));
+    }
+
+    private List<QuizAttempt> listQuizAttemptsBySubject(Long subjectId) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        return quizAttemptMapper.selectList(
+                new LambdaQueryWrapper<QuizAttempt>()
+                        .eq(QuizAttempt::getSubjectId, subjectId)
+                        .eq(QuizAttempt::getUserId, userId)
+                        .eq(QuizAttempt::getAttemptType, "QUIZ")
+                        .orderByDesc(QuizAttempt::getCreatedAt));
+    }
+
+    private List<Map<String, Object>> buildErrorBook(List<QuizAttempt> attempts) {
 
         // 统计每道题的错误次数
         Map<Long, int[]> errorMap = new LinkedHashMap<>();
@@ -440,12 +540,17 @@ public class QuizService {
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getWeakness(Long docId) {
-        Long userId = SecurityUtils.getCurrentUserId();
-        List<QuizAttempt> attempts = quizAttemptMapper.selectList(
-                new LambdaQueryWrapper<QuizAttempt>()
-                        .eq(QuizAttempt::getDocId, docId)
-                        .eq(QuizAttempt::getUserId, userId)
-                        .eq(QuizAttempt::getAttemptType, "QUIZ")); // 排除错题回顾
+        return buildWeakness(listQuizAttemptsByDoc(docId));
+    }
+
+    /** 学科级薄弱度热力：同学科全部答题记录按 deck 聚合（沿用 attemptType='QUIZ' 过滤约定） */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getWeaknessBySubject(Long subjectId) {
+        subjectService.verifyOwnership(subjectId);
+        return buildWeakness(listQuizAttemptsBySubject(subjectId));
+    }
+
+    private List<Map<String, Object>> buildWeakness(List<QuizAttempt> attempts) {
 
         // 批量收集所有涉及的 quizId，建立 id→deckId 映射（批量查询，修复 N+1）
         Set<Long> allQuizIds = new LinkedHashSet<>();

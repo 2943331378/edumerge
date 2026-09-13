@@ -456,6 +456,21 @@ public class MilvusEmbeddingStore implements EmbeddingStore<TextSegment> {
             }
             return eq.key() + " == " + value;
         }
+        // 学科空间跨文档检索: document_id in [...]
+        if (filter instanceof dev.langchain4j.store.embedding.filter.comparison.IsIn in) {
+            StringBuilder sb = new StringBuilder(in.key()).append(" in [");
+            boolean first = true;
+            for (Object v : in.comparisonValues()) {
+                if (!first) sb.append(", ");
+                first = false;
+                if (v instanceof String) {
+                    sb.append("\"").append(v).append("\"");
+                } else {
+                    sb.append(v);
+                }
+            }
+            return sb.append("]").toString();
+        }
         if (filter instanceof And and) {
             return "(" + toMilvusExpr(and.left()) + ") && (" + toMilvusExpr(and.right()) + ")";
         }

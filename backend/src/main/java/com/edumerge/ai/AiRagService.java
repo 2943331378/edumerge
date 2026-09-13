@@ -257,15 +257,43 @@ public class AiRagService {
                                                          StreamingChatResponseHandler handler,
                                                          AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesOut,
                                                          TutorMode mode, String sectionId) {
+        List<String> uuids = (documentId != null && !documentId.isBlank()) ? List.of(documentId) : null;
+        return chatStreamInternal(userMessage, uuids, documentId, sessionId, docId, activityType,
+                contextHint, handler, matchesOut, mode, sectionId);
+    }
+
+    /**
+     * 学科空间跨文档流式对话：检索范围=学科全部文档向量。
+     * 历史记录的 document_id 存 "subject:{id}" 标记，不归属单一文档。
+     */
+    public List<EmbeddingMatch<TextSegment>> chatStreamForSubject(String userMessage, List<String> docUuids,
+                                                         Long subjectId,
+                                                         String sessionId, String activityType,
+                                                         String contextHint,
+                                                         StreamingChatResponseHandler handler,
+                                                         AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesOut,
+                                                         TutorMode mode) {
+        return chatStreamInternal(userMessage, docUuids, "subject:" + subjectId, sessionId, null,
+                activityType, contextHint, handler, matchesOut, mode, null);
+    }
+
+    private List<EmbeddingMatch<TextSegment>> chatStreamInternal(String userMessage, List<String> docUuids,
+                                                         String historyDocumentId,
+                                                         String sessionId,
+                                                         Long docId, String activityType,
+                                                         String contextHint,
+                                                         StreamingChatResponseHandler handler,
+                                                         AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesOut,
+                                                         TutorMode mode, String sectionId) {
         List<EmbeddingMatch<TextSegment>> matches;
         try {
-            matches = retrieveMatches(userMessage, documentId, sectionId);
+            matches = retrieveMatchesByDocUuids(userMessage, docUuids, sectionId);
         } catch (Exception e) {
             log.error("流式 RAG 检索异常: {}", e.getMessage(), e);
             String errorMsg = "检索失败: " + e.getMessage();
             handler.onPartialResponse(errorMsg);
             handler.onCompleteResponse(null);
-            saveExchange(sessionId, documentId, docId, userMessage, errorMsg, activityType, 0, null,
+            saveExchange(sessionId, historyDocumentId, docId, userMessage, errorMsg, activityType, 0, null,
                     mode != null ? mode.name() : null, sectionId);
             return List.of();
         }
@@ -280,7 +308,7 @@ public class AiRagService {
             String fallback = "在该材料中未找到相关内容。";
             handler.onPartialResponse(fallback);
             handler.onCompleteResponse(null);
-            saveExchange(sessionId, documentId, docId, userMessage, fallback, activityType, 0, null,
+            saveExchange(sessionId, historyDocumentId, docId, userMessage, fallback, activityType, 0, null,
                     mode != null ? mode.name() : null, sectionId);
             return matches;
         }
@@ -288,7 +316,7 @@ public class AiRagService {
         List<ChatMessage> messages = buildMessagesWithMemory(userMessage, buildContext(matches), contextHint, memory, mode);
 
         // 流式 handler 包装
-        final String finalDocId = documentId;
+        final String finalDocId = historyDocumentId;
         final Long finalDocId2 = docId;
         final String finalActivityType = activityType;
         final int finalRetrievedCount = matches.size();
@@ -339,10 +367,17 @@ public class AiRagService {
 
     /** 从 Milvus 检索匹配的文本块 — 增强管线: 查询改写 → 多查询检索 → 相关性过滤 */
     public List<EmbeddingMatch<TextSegment>> retrieveMatches(String userMessage, String documentId, String sectionId) {
+        return retrieveMatchesByDocUuids(userMessage,
+                (documentId != null && !documentId.isBlank()) ? List.of(documentId) : null, sectionId);
+    }
+
+    /** 学科空间跨文档检索入口（多 document_id IN 过滤，与单文档共用同一管线） */
+    public List<EmbeddingMatch<TextSegment>> retrieveMatchesByDocUuids(String userMessage, List<String> docUuids, String sectionId) {
         long totalStart = System.currentTimeMillis();
 
-        // ── 检索缓存: 同 doc + 同 query → 秒回 ──
-        String cacheKey = "rag:cache:" + (documentId != null ? documentId : "global") + ":" + hashQuery(userMessage);
+        // ── 检索缓存: 同范围 + 同 query → 秒回 ──
+        String scopeKey = (docUuids != null && !docUuids.isEmpty()) ? String.join(",", docUuids) : "global";
+        String cacheKey = "rag:cache:" + scopeKey + ":" + hashQuery(userMessage);
         try {
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> cached = (List<Map<String, Object>>) redisCache.get(cacheKey);
@@ -360,7 +395,7 @@ public class AiRagService {
             log.debug("RAG cache read 失败 (忽略): {}", e.getMessage());
         }
 
-        final Filter finalFilter = buildCombinedFilter(documentId, sectionId);
+        final Filter finalFilter = buildCombinedFilter(docUuids, sectionId);
 
         // 步骤 1+2: 查询改写 + 变体生成 (合并为单次 LLM 调用减少延迟)
         long rewriteStart = System.currentTimeMillis();
@@ -751,8 +786,8 @@ public class AiRagService {
     }
 
     /** 组合文档过滤 + 章节过滤 */
-    private Filter buildCombinedFilter(String documentId, String sectionId) {
-        Filter docFilter = buildDocumentFilter(documentId);
+    private Filter buildCombinedFilter(List<String> docUuids, String sectionId) {
+        Filter docFilter = buildDocumentFilter(docUuids);
         Filter chunkFilter = buildSectionChunkFilter(sectionId);
         if (chunkFilter != null) {
             return docFilter != null ? new And(docFilter, chunkFilter) : chunkFilter;
@@ -786,9 +821,10 @@ public class AiRagService {
         return new EmbeddingMatch<>(score, id, null, segment);
     }
 
-    private Filter buildDocumentFilter(String documentId) {
-        if (documentId != null && !documentId.isBlank()) return new IsEqualTo("document_id", documentId);
-        return null;
+    private Filter buildDocumentFilter(List<String> docUuids) {
+        if (docUuids == null || docUuids.isEmpty()) return null;
+        if (docUuids.size() == 1) return new IsEqualTo("document_id", docUuids.get(0));
+        return new dev.langchain4j.store.embedding.filter.comparison.IsIn("document_id", docUuids);
     }
 
     /** 章节约束检索: 根据 sectionId 获取 chunk 范围，构造 Milvus 过滤表达式 */

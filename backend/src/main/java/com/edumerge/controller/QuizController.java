@@ -27,17 +27,25 @@ public class QuizController {
     private final QuizService quizService;
     private final DocumentService documentService;
     private final CardDeckService cardDeckService;
+    private final com.edumerge.service.SubjectService subjectService;
 
     @Autowired
     public QuizController(QuizService quizService, DocumentService documentService,
-                          CardDeckService cardDeckService) {
+                          CardDeckService cardDeckService,
+                          com.edumerge.service.SubjectService subjectService) {
         this.quizService = quizService;
         this.documentService = documentService;
         this.cardDeckService = cardDeckService;
+        this.subjectService = subjectService;
     }
 
     @PostMapping("/generate")
     public Result<List<QuizResponse>> generate(@RequestBody GenerateRequest body) {
+        // 学科级生成（跨文档扇出）
+        if (body.getSubjectId() != null) {
+            List<Quiz> subjectQuizzes = quizService.generateForSubject(body.getSubjectId());
+            return Result.success("学科综合测验生成成功", DtoMapper.toQuizResponseList(subjectQuizzes));
+        }
         if (body.getDocId() == null || body.getDocId().isBlank()) {
             throw new IllegalArgumentException("docId 不能为空");
         }
@@ -57,7 +65,11 @@ public class QuizController {
         if (deckId != null) {
             CardDeck deck = cardDeckService.getById(deckId);
             if (deck == null) throw new IllegalArgumentException("卡片组不存在: " + deckId);
-            documentService.verifyOwnership(deck.getDocId());
+            if (deck.getSubjectId() != null) {
+                subjectService.verifyOwnership(deck.getSubjectId());
+            } else {
+                documentService.verifyOwnership(deck.getDocId());
+            }
             quizzes = quizService.listByDeckId(deckId);
         }
         else {
@@ -70,7 +82,10 @@ public class QuizController {
 
     @PostMapping("/attempts")
     public Result<QuizAttemptResponse> saveAttempt(@RequestBody QuizAttempt attempt) {
-        documentService.verifyOwnership(attempt.getDocId());
+        // 学科级卡组答题 docId 为空，归属校验在 service 内按 deck 维度完成
+        if (attempt.getDocId() != null) {
+            documentService.verifyOwnership(attempt.getDocId());
+        }
         return Result.success("答题记录已保存", DtoMapper.toResponse(quizService.saveAttempt(attempt)));
     }
 
@@ -104,13 +119,23 @@ public class QuizController {
     }
 
     @GetMapping("/error-book")
-    public Result<List<Map<String, Object>>> listErrorBook(@RequestParam Long docId) {
+    public Result<List<Map<String, Object>>> listErrorBook(@RequestParam(required = false) Long docId,
+                                                           @RequestParam(required = false) Long subjectId) {
+        if (subjectId != null) {
+            return Result.success(quizService.getErrorBookBySubject(subjectId));
+        }
+        if (docId == null) throw new IllegalArgumentException("docId/subjectId 至少提供一个");
         documentService.verifyOwnership(docId);
         return Result.success(quizService.getErrorBook(docId));
     }
 
     @GetMapping("/weakness")
-    public Result<List<Map<String, Object>>> listWeakness(@RequestParam Long docId) {
+    public Result<List<Map<String, Object>>> listWeakness(@RequestParam(required = false) Long docId,
+                                                          @RequestParam(required = false) Long subjectId) {
+        if (subjectId != null) {
+            return Result.success(quizService.getWeaknessBySubject(subjectId));
+        }
+        if (docId == null) throw new IllegalArgumentException("docId/subjectId 至少提供一个");
         documentService.verifyOwnership(docId);
         return Result.success(quizService.getWeakness(docId));
     }

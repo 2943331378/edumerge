@@ -76,7 +76,7 @@ public final class DtoMapper {
     public static CardDeckResponse toResponse(CardDeck d) {
         if (d == null) return null;
         return CardDeckResponse.builder()
-                .id(d.getId()).docId(d.getDocId())
+                .id(d.getId()).docId(d.getDocId()).subjectId(d.getSubjectId())
                 .title(d.getTitle()).type(d.getType())
                 .createdAt(d.getCreatedAt())
                 .build();
