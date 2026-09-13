@@ -30,6 +30,8 @@ services:
       - AI_API_KEY=${AI_API_KEY}
       - GLM_API_KEY=${GLM_API_KEY}
       - JWT_SECRET=${JWT_SECRET:?请在 .env 中设置 JWT_SECRET（JWT 签名密钥，缺失拒绝启动）}
+      # 用户自选模型开关：默认 false（与 SLIDES_ENABLED 同款双保险），需 .env 显式开启
+      - AI_USER_SELECTION_ENABLED=${AI_USER_SELECTION_ENABLED:-false}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       - APP_UPLOAD_DIR=/data/uploads
       - JAVA_OPTS=-Xms256m -Xmx1024m -XX:+UseG1GC
