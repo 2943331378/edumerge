@@ -12,6 +12,7 @@ import {
   Menu,
   Sun,
   Moon,
+  Inbox,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 
@@ -30,6 +31,11 @@ const navItems = [
     href: "/admin/documents",
     label: "文档管理",
     icon: FileText,
+  },
+  {
+    href: "/admin/hub",
+    label: "广场审核",
+    icon: Inbox,
   },
   {
     href: "/admin/system",

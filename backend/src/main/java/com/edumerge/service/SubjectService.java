@@ -153,7 +153,10 @@ public class SubjectService {
         for (Long docId : new HashSet<>(documentIds)) {
             if (existing.contains(docId)) continue;
             Document doc = documentMapper.selectById(docId);
-            if (doc == null || !doc.getUserId().equals(userId)) {
+            // 本人文档可直接挂载；广场已上架文档（官方/共建审核通过）允许引用加入
+            boolean allowed = doc != null && (
+                    doc.getUserId().equals(userId) || "PUBLIC".equals(doc.getVisibility()));
+            if (doc == null || !allowed) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权挂载文档: " + docId);
             }
             subjectDocumentMapper.insert(SubjectDocument.builder()

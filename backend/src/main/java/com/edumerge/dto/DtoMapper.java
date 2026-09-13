@@ -21,6 +21,8 @@ public final class DtoMapper {
                 .status(d.getStatus()).statusMessage(d.getStatusMessage())
                 .chunkCount(d.getChunkCount()).vectorCount(d.getVectorCount())
                 .folderId(d.getFolderId()).archived(d.getArchived())
+                .sourceType(d.getSourceType()).visibility(d.getVisibility())
+                .yearLabel(d.getYearLabel()).category(d.getCategory())
                 .createdAt(d.getCreatedAt()).updatedAt(d.getUpdatedAt())
                 .build();
     }

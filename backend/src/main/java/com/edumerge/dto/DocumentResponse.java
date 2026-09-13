@@ -25,6 +25,12 @@ public class DocumentResponse {
     private Integer vectorCount;
     private Long folderId;
     private Integer archived;
+    private String sourceType;
+    private String visibility;
+    private String yearLabel;
+    private String category;
+    /** 分享者用户名（仅广场列表填充） */
+    private String ownerName;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

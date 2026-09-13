@@ -36,17 +36,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final ConcurrentHashMap<String, WindowCounter> counters = new ConcurrentHashMap<>();
 
     /** 端点限流配置（key 含 HTTP method，避免 GET 查询被 POST 限制误伤） */
-    private static final Map<String, RateLimit> ENDPOINT_LIMITS = Map.of(
-            "POST /auth/login", new RateLimit(10, 60_000),
-            "POST /auth/register", new RateLimit(5, 60_000),
-            "POST /auth/forgot-password", new RateLimit(5, 60_000),
-            "POST /auth/reset-password", new RateLimit(10, 60_000),
-            "POST /auth/send-register-code", new RateLimit(5, 60_000),
+    private static final Map<String, RateLimit> ENDPOINT_LIMITS = Map.ofEntries(
+            Map.entry("POST /auth/login", new RateLimit(10, 60_000)),
+            Map.entry("POST /auth/register", new RateLimit(5, 60_000)),
+            Map.entry("POST /auth/forgot-password", new RateLimit(5, 60_000)),
+            Map.entry("POST /auth/reset-password", new RateLimit(10, 60_000)),
+            Map.entry("POST /auth/send-register-code", new RateLimit(5, 60_000)),
             // L2: AI 生成类端点单独限流（消耗配额，防滥用/误用）
-            "POST /quizzes/generate", new RateLimit(10, 60_000),
-            "POST /flashcards/generate", new RateLimit(10, 60_000),
-            "POST /notes/generate", new RateLimit(10, 60_000),
-            "POST /exam/sessions", new RateLimit(10, 60_000)
+            Map.entry("POST /quizzes/generate", new RateLimit(10, 60_000)),
+            Map.entry("POST /flashcards/generate", new RateLimit(10, 60_000)),
+            Map.entry("POST /notes/generate", new RateLimit(10, 60_000)),
+            Map.entry("POST /exam/sessions", new RateLimit(10, 60_000)),
+            // AI 资料生成（前缀匹配同时覆盖 /outline 与确认接口；大纲+确认=一个任务 2 次请求，5 次/分钟=2 个任务余量）
+            Map.entry("POST /documents/ai-generate", new RateLimit(10, 60_000))
     );
 
     /** 全局默认限流 */
