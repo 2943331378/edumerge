@@ -15,6 +15,21 @@ import {
   UserRound,
 } from "lucide-react";
 
+/**
+ * SPA 导航焦点管理：路由切换后把焦点交给目标页主内容区。
+ * 否则旧页面持有焦点的元素被卸载后，浏览器会把焦点回退到文档开头，
+ * 令 skip-to-content 链接被动聚焦而闪现。
+ */
+function focusMainContent() {
+  const focus = () => {
+    const el = document.getElementById("main-content");
+    if (el) el.focus({ preventScroll: true });
+  };
+  // 双 rAF 等待 React 提交新页面 DOM；慢加载时由 timeout 兜底（重复聚焦幂等）
+  requestAnimationFrame(() => requestAnimationFrame(focus));
+  setTimeout(focus, 120);
+}
+
 /** 主导航项定义 */
 const NAV_ITEMS = [
   { href: "/", label: "学习", icon: BookOpen, match: (p: string) => p === "/" },
@@ -82,7 +97,10 @@ export function NavRailSection({ onNavigate }: { onNavigate?: () => void }) {
               key={item.href}
               type="button"
               onClick={() => {
-                if (!active) router.push(item.href);
+                if (!active) {
+                  router.push(item.href);
+                  focusMainContent();
+                }
                 onNavigate?.();
               }}
               title={collapsed ? item.label : undefined}

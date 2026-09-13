@@ -306,7 +306,9 @@
 .skip-to-content {
   @apply sr-only;
 }
-.skip-to-content:focus {
+/* 仅键盘 Tab 聚焦时显示（:focus-visible）——避免客户端路由切换后
+   浏览器被动移焦到该链接导致按钮闪现（鼠标流不可见） */
+.skip-to-content:focus-visible {
   @apply not-sr-only fixed top-2 left-2 z-[9999] px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium;
 }
 
