@@ -118,7 +118,7 @@ export default function SubjectsPage() {
         </Button>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+      <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 outline-none">
         {creating && (
           <div className="mb-6 rounded-2xl bg-card border border-border/50 shadow-sm p-4 flex flex-col gap-3 max-w-xl">
             <div className="text-sm font-medium">新建学科空间</div>
