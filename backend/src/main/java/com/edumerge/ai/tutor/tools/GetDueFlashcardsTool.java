@@ -33,6 +33,24 @@ public class GetDueFlashcardsTool implements TutorTool {
 
     @Override
     public String execute(ToolContext ctx, Map<String, Object> args) {
+        if (ctx.subjectId() != null) {
+            // 学科模式：学科内全部文档的到期闪卡
+            try {
+                List<Flashcard> dueCards = flashcardService.listDueCardsBySubject(ctx.subjectId());
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("dueCount", dueCards.size());
+                List<String> previews = new ArrayList<>();
+                int limit = Math.min(5, dueCards.size());
+                for (int i = 0; i < limit; i++) {
+                    String q = dueCards.get(i).getQuestion();
+                    previews.add(q.length() > 80 ? q.substring(0, 80) + "..." : q);
+                }
+                result.put("previews", previews);
+                return objectMapper.writeValueAsString(result);
+            } catch (Exception e) {
+                return "{\"error\":\"获取到期闪卡失败: " + e.getMessage() + "\"}";
+            }
+        }
         if (ctx.docId() == null) return "{\"error\":\"未指定文档\"}";
         try {
             List<Flashcard> dueCards = flashcardService.listDueCards(ctx.docId());

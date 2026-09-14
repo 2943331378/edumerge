@@ -31,9 +31,16 @@ public class DeckController {
     @GetMapping
     public Result<List<CardDeckResponse>> list(@RequestParam(required = false) Long docId,
                                                 @RequestParam(required = false) Long subjectId,
-                                                @RequestParam(required = false) String type) {
+                                                @RequestParam(required = false) String type,
+                                                @RequestParam(required = false, defaultValue = "false") boolean aggregated) {
         if (subjectId != null) {
             subjectService.verifyOwnership(subjectId);
+            if (aggregated) {
+                // 聚合视图：学科级卡组 + 学科内各文档的单文档卡组
+                List<Long> docIds = subjectService.listDocumentIds(subjectId);
+                return Result.success(DtoMapper.toDeckResponseList(
+                        cardDeckService.listBySubjectScope(subjectId, docIds, type)));
+            }
             return Result.success(DtoMapper.toDeckResponseList(cardDeckService.listBySubjectIdAndType(subjectId, type)));
         }
         if (docId != null) documentService.verifyOwnership(docId);

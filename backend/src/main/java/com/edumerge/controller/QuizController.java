@@ -90,8 +90,13 @@ public class QuizController {
     }
 
     @GetMapping("/attempts")
-    public Result<List<QuizAttemptResponse>> listAttempts(@RequestParam Long docId,
+    public Result<List<QuizAttemptResponse>> listAttempts(@RequestParam(required = false) Long docId,
+                                                          @RequestParam(required = false) Long subjectId,
                                                           @RequestParam(defaultValue = "50") int limit) {
+        if (subjectId != null) {
+            return Result.success(DtoMapper.toQuizAttemptResponseList(quizService.listAttemptsBySubject(subjectId, limit)));
+        }
+        if (docId == null) throw new IllegalArgumentException("docId/subjectId 至少提供一个");
         documentService.verifyOwnership(docId);
         // limit 上限保护，避免一次拉全量历史（#31 分页）
         int safeLimit = Math.min(Math.max(limit, 1), 100);

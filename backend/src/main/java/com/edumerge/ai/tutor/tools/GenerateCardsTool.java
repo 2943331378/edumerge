@@ -51,6 +51,7 @@ public class GenerateCardsTool implements TutorTool {
 
     @Override
     public String execute(ToolContext ctx, Map<String, Object> args) {
+        if (ctx.subjectId() != null) return "{\"error\":\"学科模式下暂不支持按章节生成闪卡，请进入具体文档使用\"}";
         String sectionId = (String) args.get("sectionId");
         int count = args.containsKey("count") ? ((Number) args.get("count")).intValue() : 15;
         if (ctx.docId() == null || ctx.userId() == null) return "{\"error\":\"缺少文档或用户信息\"}";

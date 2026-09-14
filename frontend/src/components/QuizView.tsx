@@ -36,6 +36,8 @@ interface Props {
   sessionId: number | null;
   /** 学科空间 ID：有值时进入学科模式（跨文档卡组），docId 相关能力停用 */
   subjectId?: number | null;
+  /** 学科模式下文档名映射（deck 分组标题用） */
+  docNameMap?: Record<number, string>;
   onGenerated?: () => void;
   onContextChange?: (hint: string) => void;
   embedded?: boolean;
@@ -102,7 +104,7 @@ const TimerText = memo(function TimerText({ startTime }: { startTime: Date | nul
   return <>{formatElapsed(startTime ? sec : 0)}</>;
 });
 
-export function QuizView({ docId, docUuid, sessionId, subjectId = null, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
+export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameMap, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"decks" | "quiz">("decks");
   const [decks, setDecks] = useState<DeckRecord[]>([]);
@@ -289,8 +291,8 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, onGenera
     const seq = ++deckReqSeqRef.current;
     try {
       const [deckList, attemptList, weaknessData] = await Promise.all([
-        listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined),
-        subjectId ? Promise.resolve([]) : listQuizAttempts(docId!),
+        listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined, !!subjectId),
+        listQuizAttempts(docId ?? 0, 50, subjectId ?? undefined),
         subjectId
           ? listWeaknessBySubject(subjectId).catch(() => [])
           : listWeakness(docId!).catch(() => []),
@@ -514,7 +516,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, onGenera
         await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId ?? undefined, controller.signal, sectionContext || undefined, startChunk, endChunk);
       }
       if (!mountedRef.current || abortRef.current !== controller) return;
-      const fresh = await listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined);
+      const fresh = await listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined, !!subjectId);
       if (!mountedRef.current || abortRef.current !== controller) return;
       setDecks(fresh);
       onGenerated?.();
@@ -720,7 +722,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, onGenera
                 取消生成
               </Button>
             ) : (
-              <Button size="sm" className="rounded-xl gap-1.5 h-8" onClick={handleGenerate} disabled={!sessionId}>
+              <Button size="sm" className="rounded-xl gap-1.5 h-8" onClick={handleGenerate} disabled={!sessionId && !subjectId}>
                 <Sparkles className="h-3.5 w-3.5" />
                 一键生成
               </Button>
@@ -766,9 +768,16 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, onGenera
                   onCancel={cancelGeneration}
                 />
               ) : (
-                <Button onClick={handleGenerate} disabled={!sessionId} className="rounded-xl gap-2 h-10">
-                  <Sparkles className="h-4 w-4" />一键生成学习任务
-                </Button>
+                <>
+                  <Button onClick={handleGenerate} disabled={!sessionId && !subjectId} className="rounded-xl gap-2 h-10">
+                    <Sparkles className="h-4 w-4" />一键生成学习任务
+                  </Button>
+                  {subjectId && (
+                    <p className="text-xs text-muted-foreground/60 max-w-xs text-center">
+                      将创建「学科综合测验」：从本学科全部文档中跨文档出题
+                    </p>
+                  )}
+                </>
               )}
             </div>
           ) : isGenerating ? (
@@ -780,8 +789,19 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, onGenera
             />
           ) : (
             <div className="space-y-6 max-w-5xl mx-auto">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {decks.map((deck) => (
+              {(() => {
+                // 学科模式：学科综合卡组在前，单文档卡组按文档分组在后
+                const subjectDecks = subjectId ? decks.filter((d) => d.subjectId) : decks;
+                const docDecks = subjectId ? decks.filter((d) => !d.subjectId) : [];
+                const docDecksByDoc = new Map<number, DeckRecord[]>();
+                for (const d of docDecks) {
+                  if (d.docId == null) continue;
+                  const list = docDecksByDoc.get(d.docId) ?? [];
+                  list.push(d);
+                  docDecksByDoc.set(d.docId, list);
+                }
+
+                const renderDeckCard = (deck: DeckRecord) => (
                   <Card
                     key={deck.id}
                     className="group relative cursor-pointer rounded-2xl border-border/60 shadow-sm hover:shadow-md hover:border-primary/30 transition-all"
@@ -828,8 +848,32 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, onGenera
                       </div>
                     </CardContent>
                   </Card>
-                ))}
-              </div>
+                );
+
+                const gridCls = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3";
+
+                return (
+                  <>
+                    {subjectId && subjectDecks.length > 0 && (
+                      <div>
+                        <p className="text-xs font-semibold text-foreground/70 mb-2 flex items-center gap-1.5 uppercase tracking-wider">
+                          <Sparkles className="h-3 w-3 text-primary" /> 学科综合（跨文档）
+                        </p>
+                        <div className={gridCls}>{subjectDecks.map(renderDeckCard)}</div>
+                      </div>
+                    )}
+                    {subjectId && Array.from(docDecksByDoc.entries()).map(([docIdKey, list]) => (
+                      <div key={docIdKey}>
+                        <p className="text-xs font-semibold text-foreground/70 mb-2 uppercase tracking-wider">
+                          {docNameMap?.[docIdKey] ?? `文档 #${docIdKey}`}
+                        </p>
+                        <div className={gridCls}>{list.map(renderDeckCard)}</div>
+                      </div>
+                    ))}
+                    {!subjectId && <div className={gridCls}>{decks.map(renderDeckCard)}</div>}
+                  </>
+                );
+              })()}
 
               {/* 答题历史 */}
               {attempts.length > 0 && (

@@ -334,8 +334,9 @@ public class QuizService {
         quizAttemptMapper.insert(attempt);
         statsService.clearRecapCache(attempt.getUserId());
         log.info("测验记录已保存: id={}, docId={}, type={}, score={}%", attempt.getId(), attempt.getDocId(), attempt.getAttemptType(), attempt.getScorePercent());
-        // Phase 3: 错题写入 learner_memory（仅正式测验，REVIEW 不污染学习者记忆；学科级答题暂按文档维度跳过）
-        if ("QUIZ".equals(attempt.getAttemptType()) && attempt.getDocId() != null
+        // Phase 3: 错题写入 learner_memory（仅正式测验，REVIEW 不污染学习者记忆；学科级答题同样写入）
+        if ("QUIZ".equals(attempt.getAttemptType())
+                && (attempt.getDocId() != null || attempt.getSubjectId() != null)
                 && attempt.getScorePercent() != null && attempt.getScorePercent() < 80) {
             try {
                 learnerMemoryService.onQuizAttempt(attempt);
@@ -437,6 +438,19 @@ public class QuizService {
         return quizAttemptMapper.selectList(
                 new LambdaQueryWrapper<QuizAttempt>()
                         .eq(QuizAttempt::getDocId, docId)
+                        .eq(QuizAttempt::getUserId, userId)
+                        .orderByDesc(QuizAttempt::getCreatedAt)
+                        .last("LIMIT " + Math.min(Math.max(limit, 1), 100)));
+    }
+
+    /** 学科级答题历史（subject_id 维度，沿用 attemptType 过滤约定在调用方处理） */
+    @Transactional(readOnly = true)
+    public List<QuizAttempt> listAttemptsBySubject(Long subjectId, int limit) {
+        subjectService.verifyOwnership(subjectId);
+        Long userId = SecurityUtils.getCurrentUserId();
+        return quizAttemptMapper.selectList(
+                new LambdaQueryWrapper<QuizAttempt>()
+                        .eq(QuizAttempt::getSubjectId, subjectId)
                         .eq(QuizAttempt::getUserId, userId)
                         .orderByDesc(QuizAttempt::getCreatedAt)
                         .last("LIMIT " + Math.min(Math.max(limit, 1), 100)));

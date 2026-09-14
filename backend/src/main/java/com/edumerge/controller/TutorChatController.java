@@ -47,6 +47,7 @@ public class TutorChatController {
     private final ToolRegistry toolRegistry;
     private final QuizService quizService;
     private final FlashcardService flashcardService;
+    private final com.edumerge.service.SubjectService subjectService;
     private final ObjectMapper objectMapper;
     private final ExecutorService asyncExecutor;
 
@@ -55,6 +56,7 @@ public class TutorChatController {
                                DocumentService documentService, PendingActionStore pendingActionStore,
                                ToolRegistry toolRegistry, QuizService quizService,
                                FlashcardService flashcardService,
+                               com.edumerge.service.SubjectService subjectService,
                                ObjectMapper objectMapper,
                                @Qualifier("asyncExecutor") ExecutorService asyncExecutor) {
         this.tutorRuntime = tutorRuntime;
@@ -64,6 +66,7 @@ public class TutorChatController {
         this.toolRegistry = toolRegistry;
         this.quizService = quizService;
         this.flashcardService = flashcardService;
+        this.subjectService = subjectService;
         this.objectMapper = objectMapper;
         this.asyncExecutor = asyncExecutor;
     }
@@ -122,13 +125,34 @@ public class TutorChatController {
         final TutorMode finalMode = mode;
         final String finalSectionId = sectionId;
 
+        // 学科空间对话：检索/工具作用域 = 学科全部文档
+        Long subjectId = body.getSubjectId();
+        List<String> subjectDocUuids = null;
+        if (subjectId != null) {
+            subjectService.verifyOwnership(subjectId);
+            subjectDocUuids = subjectService.listDocumentUuids(subjectId);
+            if (subjectDocUuids.isEmpty()) {
+                SseEmitter err = new SseEmitter();
+                err.completeWithError(new IllegalStateException("该学科下暂无可用文档"));
+                return err;
+            }
+        }
+        final List<String> finalSubjectUuids = subjectDocUuids;
+        final Long finalSubjectId = subjectId;
+
         CompletableFuture.runAsync(() -> {
             SecurityContextHolder.setContext(securityContext);
             SseEventWriter writer = new SseEventWriter(emitter, cancelled, objectMapper);
             try {
-                tutorRuntime.handle(finalMessage, finalDocUuid, finalSessionId, finalDocId,
-                        finalActivityType, finalContextHint, finalMode, finalSectionId,
-                        writer, cancelled, securityContext);
+                if (finalSubjectUuids != null) {
+                    tutorRuntime.handleSubject(finalMessage, finalSubjectId, finalSubjectUuids,
+                            finalSessionId, finalActivityType, finalContextHint, finalMode,
+                            writer, cancelled, securityContext, subjectService);
+                } else {
+                    tutorRuntime.handle(finalMessage, finalDocUuid, finalSessionId, finalDocId,
+                            finalActivityType, finalContextHint, finalMode, finalSectionId,
+                            writer, cancelled, securityContext);
+                }
             } catch (Exception e) {
                 log.error("Tutor v2 异常: {}", e.getMessage(), e);
                 if (!writer.isCancelled()) {
@@ -187,7 +211,7 @@ public class TutorChatController {
                 String displayName = toolRegistry.displayName(action.toolName());
                 writer.writeActivity("tool", displayName, "running", null);
 
-                ToolContext ctx = new ToolContext(action.userId(), action.docId(),
+                ToolContext ctx = ToolContext.ofDoc(action.userId(), action.docId(),
                         action.docUuid(), action.sessionId(), TutorMode.EXPLAIN);
                 String argsJson = objectMapper.writeValueAsString(action.args());
                 String result = toolRegistry.execute(action.toolName(), argsJson, ctx);

@@ -129,9 +129,12 @@ export interface ConversationRecord {
   createdAt: string;
 }
 
-export async function listConversations(docId?: number): Promise<ConversationRecord[]> {
-  const params = docId != null ? `?docId=${docId}` : "";
-  return request<ConversationRecord[]>(`/conversations${params}`);
+export async function listConversations(docId?: number, subjectId?: number): Promise<ConversationRecord[]> {
+  const params = new URLSearchParams();
+  if (docId != null) params.set("docId", String(docId));
+  if (subjectId != null) params.set("subjectId", String(subjectId));
+  const qs = params.toString();
+  return request<ConversationRecord[]>(`/conversations${qs ? `?${qs}` : ""}`);
 }
 
 export async function renameConversation(sessionId: string, title: string): Promise<void> {
@@ -433,15 +436,19 @@ export async function chatStream(message: string, documentId?: string, sessionId
   return res.body;
 }
 
-export async function chatStreamV2(message: string, documentId?: string, sessionId?: string, docId?: number, activityType?: string, contextHint?: string, signal?: AbortSignal, mode?: string, sectionId?: string): Promise<ReadableStream<Uint8Array>> {
+export async function chatStreamV2(message: string, documentId?: string, sessionId?: string, docId?: number, activityType?: string, contextHint?: string, signal?: AbortSignal, mode?: string, sectionId?: string, subjectId?: number): Promise<ReadableStream<Uint8Array>> {
   const body: Record<string, unknown> = { message };
+  if (subjectId) {
+    body.subjectId = subjectId;
+  } else {
+    if (documentId) body.documentId = documentId;
+    if (docId != null) body.docId = docId;
+    if (sectionId) body.sectionId = sectionId;
+  }
   if (sessionId) body.sessionId = sessionId;
-  if (documentId) body.documentId = documentId;
-  if (docId != null) body.docId = docId;
   if (activityType) body.activityType = activityType;
   if (contextHint) body.contextHint = contextHint;
   if (mode) body.mode = mode;
-  if (sectionId) body.sectionId = sectionId;
   const url = `${BASE}/chat/v2/stream`;
   const res = await fetch(url, {
     method: "POST",
@@ -750,11 +757,12 @@ export interface DeckRecord {
   createdAt: string;
 }
 
-export async function listDecks(docId?: number, type?: string, subjectId?: number): Promise<DeckRecord[]> {
+export async function listDecks(docId?: number, type?: string, subjectId?: number, aggregated?: boolean): Promise<DeckRecord[]> {
   const params = new URLSearchParams();
   if (docId) params.set("docId", String(docId));
   if (subjectId) params.set("subjectId", String(subjectId));
   if (type) params.set("type", type);
+  if (aggregated) params.set("aggregated", "true");
   return request<DeckRecord[]>(`/decks?${params.toString()}`);
 }
 
@@ -818,7 +826,10 @@ export async function reviewFlashcard(id: number, quality: number): Promise<Flas
 }
 
 /** 查询到期需复习的卡片 */
-export async function listDueFlashcards(docId: number): Promise<FlashcardItem[]> {
+export async function listDueFlashcards(docId: number, subjectId?: number): Promise<FlashcardItem[]> {
+  if (subjectId) {
+    return request<FlashcardItem[]>(`/flashcards/due?subjectId=${subjectId}`);
+  }
   return request<FlashcardItem[]>(`/flashcards/due?docId=${docId}`);
 }
 
@@ -907,7 +918,10 @@ export async function saveQuizAttempt(attempt: {
   });
 }
 
-export async function listQuizAttempts(docId: number, limit = 50): Promise<QuizAttemptRecord[]> {
+export async function listQuizAttempts(docId: number, limit = 50, subjectId?: number): Promise<QuizAttemptRecord[]> {
+  if (subjectId) {
+    return request<QuizAttemptRecord[]>(`/quizzes/attempts?subjectId=${subjectId}&limit=${limit}`);
+  }
   return request<QuizAttemptRecord[]>(`/quizzes/attempts?docId=${docId}&limit=${limit}`);
 }
 

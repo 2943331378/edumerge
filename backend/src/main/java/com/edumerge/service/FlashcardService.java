@@ -352,4 +352,24 @@ public class FlashcardService {
                         )
                         .orderByAsc(Flashcard::getNextReviewAt));
     }
+
+    /** 学科级到期卡片：学科内全部文档的到期闪卡合并（SM-2 复习链路不受影响） */
+    public List<Flashcard> listDueCardsBySubject(Long subjectId) {
+        subjectService.verifyOwnership(subjectId);
+        List<Long> docIds = subjectService.listDocumentIds(subjectId);
+        if (docIds.isEmpty()) return List.of();
+
+        LocalDateTime now = LocalDateTime.now();
+        return flashcardMapper.selectList(
+                new LambdaQueryWrapper<Flashcard>()
+                        .in(Flashcard::getDocId, docIds)
+                        .eq(Flashcard::getStatus, "ACTIVE")
+                        .and(w -> w
+                                .le(Flashcard::getNextReviewAt, now)
+                                .or()
+                                .isNull(Flashcard::getNextReviewAt)
+                        )
+                        .orderByAsc(Flashcard::getNextReviewAt)
+                        .last("LIMIT 200"));
+    }
 }

@@ -6,11 +6,14 @@ import { useAuth } from "@/lib/auth-context";
 import {
   listSubjects, listSubjectDocuments, addSubjectDocuments, removeSubjectDocument,
   reorderSubjectDocuments, listDocuments, listErrorBookBySubject, listWeaknessBySubject,
+  saveQuizAttempt,
   type SubjectRecord, type DocRecord, type ErrorBookItem, type WeaknessItem,
 } from "@/lib/api";
 import { QuizView } from "@/components/QuizView";
 import { FlashcardView } from "@/components/FlashcardView";
-import { SubjectChatPanel } from "@/components/SubjectChatPanel";
+import { ChatRoom } from "@/components/chat/ChatRoom";
+import { isAnsweredCorrect } from "@/lib/answerJudge";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/AppShell";
 import { SubjectSidebarContent } from "@/components/shell/view-panels";
@@ -176,15 +179,27 @@ export default function SubjectDetailPage() {
           />
         ) : tab === "quiz" ? (
           <div className="flex-1 min-h-0">
-            <QuizView docId={null} docUuid={null} sessionId={null} subjectId={subjectId} />
+            <QuizView
+              docId={null}
+              docUuid={null}
+              sessionId={null}
+              subjectId={subjectId}
+              docNameMap={Object.fromEntries(docs.map((d) => [d.id, d.fileName.replace(/\.[^.]+$/, "")]))}
+            />
           </div>
         ) : tab === "flashcard" ? (
           <div className="flex-1 min-h-0">
-            <FlashcardView docId={null} docUuid={null} sessionId={null} subjectId={subjectId} />
+            <FlashcardView
+              docId={null}
+              docUuid={null}
+              sessionId={null}
+              subjectId={subjectId}
+              docNameMap={Object.fromEntries(docs.map((d) => [d.id, d.fileName.replace(/\.[^.]+$/, "")]))}
+            />
           </div>
         ) : tab === "chat" ? (
           <div className="flex-1 min-h-0">
-            <SubjectChatPanel subjectId={subjectId} subjectName={subject?.name ?? ""} />
+            <ChatRoom docUuid={null} docId={null} subjectId={subjectId} activityType="SUBJECT_CHAT" contextHint={null} />
           </div>
         ) : (
           <StatsTab subjectId={subjectId} />
@@ -283,6 +298,11 @@ function StatsTab({ subjectId }: { subjectId: number }) {
   const [errorBook, setErrorBook] = useState<ErrorBookItem[]>([]);
   const [weakness, setWeakness] = useState<WeaknessItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [practicing, setPracticing] = useState(false);
+
+  const loadErrorBook = useCallback(() => {
+    listErrorBookBySubject(subjectId).then((eb) => setErrorBook(eb)).catch(() => {});
+  }, [subjectId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -298,6 +318,8 @@ function StatsTab({ subjectId }: { subjectId: number }) {
     });
     return () => { cancelled = true; };
   }, [subjectId]);
+
+  const startPractice = () => setPracticing(true);
 
   if (loading) {
     return (
@@ -333,9 +355,21 @@ function StatsTab({ subjectId }: { subjectId: number }) {
         </section>
 
         <section>
-          <h2 className="text-sm font-medium mb-3">学科错题本（{errorBook.length}）</h2>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-medium">学科错题本（{errorBook.length}）</h2>
+            {errorBook.length > 0 && !practicing && (
+              <Button size="sm" className="rounded-xl gap-1.5" onClick={() => startPractice()}>
+                <ListChecks className="h-3.5 w-3.5" /> 回顾练习
+              </Button>
+            )}
+          </div>
           {errorBook.length === 0 ? (
             <p className="text-xs text-muted-foreground">暂无错题。做错的题目会按错误次数聚合在这里。</p>
+          ) : practicing ? (
+            <ErrorPractice
+              items={errorBook}
+              onExit={() => { setPracticing(false); loadErrorBook(); }}
+            />
           ) : (
             <div className="flex flex-col gap-2">
               {errorBook.map((q) => (
@@ -353,6 +387,134 @@ function StatsTab({ subjectId }: { subjectId: number }) {
             </div>
           )}
         </section>
+      </div>
+    </div>
+  );
+}
+
+// ═══════ 错题回顾练习（学科级，REVIEW 口径不污染统计） ═══════
+
+function ErrorPractice({ items, onExit }: { items: ErrorBookItem[]; onExit: () => void }) {
+  const [idx, setIdx] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const [results, setResults] = useState<{ quizId: number; selectedAnswer: string; correct: boolean }[]>([]);
+  const [finished, setFinished] = useState(false);
+
+  const q = items[idx];
+  const options = useMemo<string[]>(() => {
+    if (!q) return [];
+    try {
+      const parsed = JSON.parse(q.options);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  }, [q]);
+
+  const isMulti = q?.quizType === "MULTI";
+  const answered = selected != null && selected.trim() !== "";
+
+  const toggleOption = (opt: string) => {
+    if (submitted) return;
+    if (!isMulti) { setSelected(opt); return; }
+    // 多选：toggle 集合（逗号分隔）
+    setSelected((prev) => {
+      const set = new Set((prev ?? "").split(",").filter(Boolean));
+      if (set.has(opt)) set.delete(opt); else set.add(opt);
+      return Array.from(set).sort().join(",");
+    });
+  };
+
+  const handleSubmit = async () => {
+    if (!q || !answered || submitted) return;
+    setSubmitted(true);
+    const correct = isAnsweredCorrect(q.quizType ?? "SINGLE", q.answer, selected ?? "");
+    setResults((prev) => [...prev, { quizId: q.quizId, selectedAnswer: selected ?? "", correct }]);
+    // 逐题提交 REVIEW 记录（错题回顾口径，不污染统计；deckId 取错题原卡组）
+    try {
+      await saveQuizAttempt({
+        deckId: q.deckId,
+        totalQuestions: 1,
+        correctCount: correct ? 1 : 0,
+        scorePercent: correct ? 100 : 0,
+        answerDetails: JSON.stringify([{ quizId: q.quizId, selectedAnswer: selected, correct }]),
+        attemptType: "REVIEW",
+      });
+    } catch { /* 记录失败不阻塞练习 */ }
+  };
+
+  const handleNext = () => {
+    if (idx < items.length - 1) {
+      setIdx((i) => i + 1);
+      setSelected(null);
+      setSubmitted(false);
+    } else {
+      setFinished(true);
+    }
+  };
+
+  if (finished) {
+    const correctCount = results.filter((r) => r.correct).length;
+    return (
+      <div className="rounded-xl bg-card border border-border/50 shadow-sm p-6 flex flex-col items-center gap-3 text-center">
+        <p className="font-brand-heading text-lg font-semibold">回顾完成</p>
+        <p className="text-sm text-muted-foreground">
+          {items.length} 题回顾完毕，本次答对 {correctCount} 题。回顾记录不计入统计。
+        </p>
+        <Button size="sm" className="rounded-xl" onClick={onExit}>返回错题本</Button>
+      </div>
+    );
+  }
+
+  if (!q) return null;
+
+  return (
+    <div className="rounded-xl bg-card border border-border/50 shadow-sm p-5 flex flex-col gap-4">
+      <div className="flex items-center justify-between text-xs text-muted-foreground">
+        <span>第 {idx + 1} / {items.length} 题 · 错 {q.errorCount} 次</span>
+        <button className="hover:text-foreground transition-colors" onClick={onExit}>退出练习</button>
+      </div>
+      <p className="text-sm font-medium text-foreground/90 whitespace-pre-wrap">{q.question}</p>
+      <div className="flex flex-col gap-2">
+        {options.map((opt) => {
+          const isSelected = selected?.split(",").includes(opt) ?? false;
+          const isCorrectOpt = q.answer.split(",").map((a) => a.trim()).includes(opt.trim());
+          return (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => toggleOption(opt)}
+              className={cn(
+                "text-left text-sm rounded-xl border px-3.5 py-2.5 transition-all",
+                !submitted && isSelected
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "border-border/50 hover:border-primary/30 hover:bg-muted/40",
+                submitted && isCorrectOpt && "border-lime-500 bg-lime-500/10",
+                submitted && isSelected && !isCorrectOpt && "border-red-400 bg-red-500/10",
+                submitted && !isSelected && !isCorrectOpt && "opacity-60",
+              )}
+            >
+              {opt}
+              {submitted && isCorrectOpt && <span className="text-lime-600 text-xs ml-2">✓ 正确答案</span>}
+              {submitted && isSelected && !isCorrectOpt && <span className="text-red-500 text-xs ml-2">✗ 你的选择</span>}
+            </button>
+          );
+        })}
+      </div>
+      {submitted && q.explanation && (
+        <div className="rounded-lg bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground whitespace-pre-wrap">
+          <span className="font-medium text-foreground">解析：</span>{q.explanation}
+        </div>
+      )}
+      <div className="flex justify-end gap-2">
+        {!submitted ? (
+          <Button size="sm" className="rounded-xl" onClick={handleSubmit} disabled={!answered}>
+            提交答案
+          </Button>
+        ) : (
+          <Button size="sm" className="rounded-xl" onClick={handleNext}>
+            {idx < items.length - 1 ? "下一题" : "完成回顾"}
+          </Button>
+        )}
       </div>
     </div>
   );

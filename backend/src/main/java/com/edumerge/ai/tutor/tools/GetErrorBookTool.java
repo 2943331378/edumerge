@@ -32,6 +32,30 @@ public class GetErrorBookTool implements TutorTool {
 
     @Override
     public String execute(ToolContext ctx, Map<String, Object> args) {
+        if (ctx.subjectId() != null) {
+            // 学科模式：跨文档错题聚合
+            try {
+                List<Map<String, Object>> errors = quizService.getErrorBookBySubject(ctx.subjectId());
+                if (errors.isEmpty()) {
+                    return "{\"errors\":[],\"message\":\"暂无错题记录\"}";
+                }
+                List<Map<String, Object>> result = new ArrayList<>();
+                int limit = Math.min(5, errors.size());
+                for (int i = 0; i < limit; i++) {
+                    Map<String, Object> e = errors.get(i);
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put("quizId", e.get("quizId"));
+                    String question = String.valueOf(e.getOrDefault("question", ""));
+                    entry.put("question", question.length() > 100 ? question.substring(0, 100) + "..." : question);
+                    entry.put("errorCount", e.getOrDefault("errorCount", 0));
+                    entry.put("lastErrorAt", e.get("lastErrorAt"));
+                    result.add(entry);
+                }
+                return objectMapper.writeValueAsString(Map.of("errors", result, "total", errors.size()));
+            } catch (Exception e) {
+                return "{\"error\":\"获取错题本失败: " + e.getMessage() + "\"}";
+            }
+        }
         if (ctx.docId() == null) return "{\"error\":\"未指定文档\"}";
         try {
             List<Map<String, Object>> errors = quizService.getErrorBook(ctx.docId());

@@ -33,6 +33,7 @@ public class GetOutlineSectionsTool implements TutorTool {
 
     @Override
     public String execute(ToolContext ctx, Map<String, Object> args) {
+        if (ctx.subjectId() != null) return "{\"error\":\"学科模式下暂不支持查看章节大纲，请进入具体文档使用\"}";
         if (ctx.docId() == null) return "{\"error\":\"未指定文档\"}";
         try {
             DocumentOutline outline = outlineService.getByDocId(ctx.docId());
