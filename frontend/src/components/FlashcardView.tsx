@@ -31,6 +31,8 @@ interface Props {
   sessionId: number | null;
   /** 学科空间 ID：有值时进入学科模式（跨文档卡组），docId 相关能力停用 */
   subjectId?: number | null;
+  /** 学科模式下文档名映射（deck 分组标题用） */
+  docNameMap?: Record<number, string>;
   onGenerated?: () => void;
   onContextChange?: (hint: string) => void;
   embedded?: boolean;
@@ -88,7 +90,7 @@ function splitAnswer(answer: string): { core: string; detail: string; isShort: b
   return { core: answer.slice(0, pos), detail: answer.slice(pos).trimStart(), isShort: false };
 }
 
-export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
+export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, docNameMap, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"decks" | "preview" | "cards">("decks");
   const [decks, setDecks] = useState<DeckRecord[]>([]);
@@ -272,11 +274,11 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, onG
     }
   };
 
-  // 加载到期复习数量
+  // 加载到期复习数量（学科模式 = 学科内全部文档合并）
   useEffect(() => {
-    if (!docId || view !== "decks") return;
-    listDueFlashcards(docId).then((due) => setDueCount(due.length)).catch(() => {});
-  }, [docId, view]);
+    if ((!docId && !subjectId) || view !== "decks") return;
+    listDueFlashcards(docId ?? 0, subjectId ?? undefined).then((due) => setDueCount(due.length)).catch(() => {});
+  }, [docId, subjectId, view]);
 
   const goTo = useCallback((i: number) => {
     setFlipped(false);
@@ -356,7 +358,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, onG
     if (!docId && !subjectId) return;
     const seq = ++deckReqSeqRef.current;
     try {
-      const list = await listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined);
+      const list = await listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined, !!subjectId);
       if (seq !== deckReqSeqRef.current) return; // 竞态保护
       setDecks(list);
     } catch {
@@ -451,7 +453,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, onG
         await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId ?? undefined, controller.signal, sectionContext || undefined, startChunk, endChunk);
       }
       if (!mountedRef.current || abortRef.current !== controller) return;
-      const fresh = await listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined);
+      const fresh = await listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined, !!subjectId);
       if (!mountedRef.current || abortRef.current !== controller) return;
       setDecks(fresh);
       onGenerated?.();
@@ -520,15 +522,15 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, onG
           <div className="flex items-center gap-1.5 sm:gap-2">
             {dueCount > 0 && (
               <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30" onClick={async () => {
-                if (!docId) return;
+                if (!docId && !subjectId) return;
                 try {
-                  const due = await listDueFlashcards(docId);
+                  const due = await listDueFlashcards(docId ?? 0, subjectId ?? undefined);
                   if (due.length === 0) { toast.info("暂无到期卡片"); return; }
                   setCards(due);
                   setCurrentIdx(0);
                   setFlipped(false);
                   setSelfAssessed(false);
-                  setCurrentDeck({ id: -1, docId, title: "到期复习", type: "FLASHCARD", createdAt: new Date().toISOString() });
+                  setCurrentDeck({ id: -1, docId: docId ?? null, subjectId: subjectId ?? null, title: subjectId ? "学科到期复习" : "到期复习", type: "FLASHCARD", createdAt: new Date().toISOString() });
                   setView("cards");
                 } catch { toast.error("加载失败"); }
               }}>
@@ -557,7 +559,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, onG
                 取消生成
               </Button>
             ) : (
-              <Button size="sm" className="rounded-xl gap-1.5 h-8" onClick={handleGenerate} disabled={!sessionId}>
+              <Button size="sm" className="rounded-xl gap-1.5 h-8" onClick={handleGenerate} disabled={!sessionId && !subjectId}>
                 <Sparkles className="h-3.5 w-3.5" />
                 一键生成
               </Button>
@@ -608,9 +610,16 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, onG
                   onCancel={cancelGeneration}
                 />
               ) : (
-                <Button onClick={handleGenerate} disabled={!sessionId} className="rounded-xl gap-2 h-10">
-                  <Sparkles className="h-4 w-4" />一键生成学习任务
-                </Button>
+                <>
+                  <Button onClick={handleGenerate} disabled={!sessionId && !subjectId} className="rounded-xl gap-2 h-10">
+                    <Sparkles className="h-4 w-4" />一键生成学习任务
+                  </Button>
+                  {subjectId && (
+                    <p className="text-xs text-muted-foreground/60 max-w-xs text-center">
+                      将创建「学科综合闪卡」：从本学科全部文档中跨文档提取知识点
+                    </p>
+                  )}
+                </>
               )}
             </div>
           ) : isGenerating ? (
@@ -621,43 +630,79 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, onG
               onCancel={cancelGeneration}
             />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-w-5xl mx-auto">
-              {decks.map((deck) => (
-                <Card
-                  key={deck.id}
-                  className="group relative cursor-pointer rounded-2xl border-border/60 shadow-sm hover:shadow-md hover:border-primary/30 transition-all"
-                  onClick={() => enterDeck(deck)}
-                >
-                  {/* 删除按钮 — 悬停显示 */}
-                  <button
-                    onClick={(e) => handleDeleteDeck(e, deck.id)}
-                    className="absolute top-3 right-3 opacity-0 max-md:opacity-100 group-hover:opacity-60 hover:!opacity-100 hover:text-destructive rounded-md min-w-[44px] min-h-[44px] p-2 transition-opacity z-10"
-                    title="删除此卡片组"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+            <div className="space-y-6 max-w-5xl mx-auto">
+              {(() => {
+                const subjectDecks = subjectId ? decks.filter((d) => d.subjectId) : decks;
+                const docDecks = subjectId ? decks.filter((d) => !d.subjectId) : [];
+                const docDecksByDoc = new Map<number, DeckRecord[]>();
+                for (const d of docDecks) {
+                  if (d.docId == null) continue;
+                  const list = docDecksByDoc.get(d.docId) ?? [];
+                  list.push(d);
+                  docDecksByDoc.set(d.docId, list);
+                }
 
-                  <CardContent className="p-5 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
-                        <Layers className="h-4 w-4 text-primary" />
+                const renderDeckCard = (deck: DeckRecord) => (
+                  <Card
+                    key={deck.id}
+                    className="group relative cursor-pointer rounded-2xl border-border/60 shadow-sm hover:shadow-md hover:border-primary/30 transition-all"
+                    onClick={() => enterDeck(deck)}
+                  >
+                    {/* 删除按钮 — 悬停显示 */}
+                    <button
+                      onClick={(e) => handleDeleteDeck(e, deck.id)}
+                      className="absolute top-3 right-3 opacity-0 max-md:opacity-100 group-hover:opacity-60 hover:!opacity-100 hover:text-destructive rounded-md min-w-[44px] min-h-[44px] p-2 transition-opacity z-10"
+                      title="删除此卡片组"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+
+                    <CardContent className="p-5 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                          <Layers className="h-4 w-4 text-primary" />
+                        </div>
+                        <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">FLASHCARD</span>
                       </div>
-                      <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">FLASHCARD</span>
-                    </div>
-                    <p className="text-sm font-medium text-foreground/85 leading-snug pr-6">{deck.title}</p>
-                    <div className="flex items-center gap-2">
-                      <p className="text-[11px] text-muted-foreground/50">{new Date(deck.createdAt).toLocaleString("zh-CN")}</p>
-                      {/* 24h 内新建标签 */}
-                      {isNewDeck(deck.createdAt) && (
-                        <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 rounded-md">
-                          <Sparkle className="h-2.5 w-2.5" />
-                          New
-                        </span>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+                      <p className="text-sm font-medium text-foreground/85 leading-snug pr-6">{deck.title}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-[11px] text-muted-foreground/50">{new Date(deck.createdAt).toLocaleString("zh-CN")}</p>
+                        {/* 24h 内新建标签 */}
+                        {isNewDeck(deck.createdAt) && (
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 rounded-md">
+                            <Sparkle className="h-2.5 w-2.5" />
+                            New
+                          </span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+
+                const gridCls = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3";
+
+                return (
+                  <>
+                    {subjectId && subjectDecks.length > 0 && (
+                      <div>
+                        <p className="text-xs font-semibold text-foreground/70 mb-2 flex items-center gap-1.5 uppercase tracking-wider">
+                          <Sparkles className="h-3 w-3 text-primary" /> 学科综合（跨文档）
+                        </p>
+                        <div className={gridCls}>{subjectDecks.map(renderDeckCard)}</div>
+                      </div>
+                    )}
+                    {subjectId && Array.from(docDecksByDoc.entries()).map(([docIdKey, list]) => (
+                      <div key={docIdKey}>
+                        <p className="text-xs font-semibold text-foreground/70 mb-2 uppercase tracking-wider">
+                          {docNameMap?.[docIdKey] ?? `文档 #${docIdKey}`}
+                        </p>
+                        <div className={gridCls}>{list.map(renderDeckCard)}</div>
+                      </div>
+                    ))}
+                    {!subjectId && <div className={gridCls}>{decks.map(renderDeckCard)}</div>}
+                  </>
+                );
+              })()}
             </div>
           )}
         </div>

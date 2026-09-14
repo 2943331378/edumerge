@@ -119,7 +119,12 @@ public class FlashcardController {
     }
 
     @GetMapping("/due")
-    public Result<List<FlashcardResponse>> listDue(@RequestParam Long docId) {
+    public Result<List<FlashcardResponse>> listDue(@RequestParam(required = false) Long docId,
+                                                    @RequestParam(required = false) Long subjectId) {
+        if (subjectId != null) {
+            return Result.success(DtoMapper.toFlashcardResponseList(flashcardService.listDueCardsBySubject(subjectId)));
+        }
+        if (docId == null) throw new IllegalArgumentException("docId/subjectId 至少提供一个");
         documentService.verifyOwnership(docId);
         return Result.success(DtoMapper.toFlashcardResponseList(flashcardService.listDueCards(docId)));
     }

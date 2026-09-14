@@ -68,7 +68,9 @@ public class LearnerMemoryService {
 
             double accuracy = total > 0 ? (double) (total - wrongCount) / total * 100 : 0;
             String content = String.format("测验正确率仅%.0f%%（%d/%d题答对）", accuracy, total - wrongCount, total);
-            if (attempt.getDeckId() != null) {
+            if (attempt.getSubjectId() != null) {
+                content += "（学科综合测验）";
+            } else if (attempt.getDeckId() != null) {
                 content += String.format("，知识单元 #%d", attempt.getDeckId());
             }
             upsertWeak(attempt.getUserId(), attempt.getDocId(), content,

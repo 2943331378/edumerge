@@ -64,7 +64,7 @@ public class CardDeckService {
         return deck;
     }
 
-    /** 按学科和类型列出卡片组 */
+    /** 按学科和类型列出卡片组（仅学科级卡组） */
     @Transactional(readOnly = true)
     public List<CardDeck> listBySubjectIdAndType(Long subjectId, String type) {
         return cardDeckMapper.selectList(
@@ -72,6 +72,23 @@ public class CardDeckService {
                         .eq(CardDeck::getSubjectId, subjectId)
                         .eq(type != null, CardDeck::getType, type)
                         .orderByDesc(CardDeck::getCreatedAt));
+    }
+
+    /**
+     * 学科视图聚合卡组：学科级卡组 + 学科内各文档的单文档卡组（一次查询）。
+     * 前端按 subjectId 有无分组展示（学科综合 / 单文档练习）。
+     */
+    @Transactional(readOnly = true)
+    public List<CardDeck> listBySubjectScope(Long subjectId, List<Long> docIds, String type) {
+        LambdaQueryWrapper<CardDeck> wrapper = new LambdaQueryWrapper<CardDeck>()
+                .eq(type != null, CardDeck::getType, type);
+        if (docIds == null || docIds.isEmpty()) {
+            wrapper.eq(CardDeck::getSubjectId, subjectId);
+        } else {
+            wrapper.and(w -> w.eq(CardDeck::getSubjectId, subjectId)
+                    .or().in(CardDeck::getDocId, docIds));
+        }
+        return cardDeckMapper.selectList(wrapper.orderByDesc(CardDeck::getCreatedAt));
     }
 
     /** 按文档和类型列出卡片组 */

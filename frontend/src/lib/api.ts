@@ -757,11 +757,12 @@ export interface DeckRecord {
   createdAt: string;
 }
 
-export async function listDecks(docId?: number, type?: string, subjectId?: number): Promise<DeckRecord[]> {
+export async function listDecks(docId?: number, type?: string, subjectId?: number, aggregated?: boolean): Promise<DeckRecord[]> {
   const params = new URLSearchParams();
   if (docId) params.set("docId", String(docId));
   if (subjectId) params.set("subjectId", String(subjectId));
   if (type) params.set("type", type);
+  if (aggregated) params.set("aggregated", "true");
   return request<DeckRecord[]>(`/decks?${params.toString()}`);
 }
 
@@ -825,7 +826,10 @@ export async function reviewFlashcard(id: number, quality: number): Promise<Flas
 }
 
 /** 查询到期需复习的卡片 */
-export async function listDueFlashcards(docId: number): Promise<FlashcardItem[]> {
+export async function listDueFlashcards(docId: number, subjectId?: number): Promise<FlashcardItem[]> {
+  if (subjectId) {
+    return request<FlashcardItem[]>(`/flashcards/due?subjectId=${subjectId}`);
+  }
   return request<FlashcardItem[]>(`/flashcards/due?docId=${docId}`);
 }
 
@@ -914,7 +918,10 @@ export async function saveQuizAttempt(attempt: {
   });
 }
 
-export async function listQuizAttempts(docId: number, limit = 50): Promise<QuizAttemptRecord[]> {
+export async function listQuizAttempts(docId: number, limit = 50, subjectId?: number): Promise<QuizAttemptRecord[]> {
+  if (subjectId) {
+    return request<QuizAttemptRecord[]>(`/quizzes/attempts?subjectId=${subjectId}&limit=${limit}`);
+  }
   return request<QuizAttemptRecord[]>(`/quizzes/attempts?docId=${docId}&limit=${limit}`);
 }
 

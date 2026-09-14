@@ -176,11 +176,23 @@ export default function SubjectDetailPage() {
           />
         ) : tab === "quiz" ? (
           <div className="flex-1 min-h-0">
-            <QuizView docId={null} docUuid={null} sessionId={null} subjectId={subjectId} />
+            <QuizView
+              docId={null}
+              docUuid={null}
+              sessionId={null}
+              subjectId={subjectId}
+              docNameMap={Object.fromEntries(docs.map((d) => [d.id, d.fileName.replace(/\.[^.]+$/, "")]))}
+            />
           </div>
         ) : tab === "flashcard" ? (
           <div className="flex-1 min-h-0">
-            <FlashcardView docId={null} docUuid={null} sessionId={null} subjectId={subjectId} />
+            <FlashcardView
+              docId={null}
+              docUuid={null}
+              sessionId={null}
+              subjectId={subjectId}
+              docNameMap={Object.fromEntries(docs.map((d) => [d.id, d.fileName.replace(/\.[^.]+$/, "")]))}
+            />
           </div>
         ) : tab === "chat" ? (
           <div className="flex-1 min-h-0">
