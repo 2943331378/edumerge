@@ -10,7 +10,7 @@ import {
 } from "@/lib/api";
 import { QuizView } from "@/components/QuizView";
 import { FlashcardView } from "@/components/FlashcardView";
-import { SubjectChatPanel } from "@/components/SubjectChatPanel";
+import { ChatRoom } from "@/components/chat/ChatRoom";
 import { Button } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/AppShell";
 import { SubjectSidebarContent } from "@/components/shell/view-panels";
@@ -184,7 +184,7 @@ export default function SubjectDetailPage() {
           </div>
         ) : tab === "chat" ? (
           <div className="flex-1 min-h-0">
-            <SubjectChatPanel subjectId={subjectId} subjectName={subject?.name ?? ""} />
+            <ChatRoom docUuid={null} docId={null} subjectId={subjectId} activityType="SUBJECT_CHAT" contextHint={null} />
           </div>
         ) : (
           <StatsTab subjectId={subjectId} />

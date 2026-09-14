@@ -43,11 +43,13 @@ interface Message extends MessageData {
 interface ChatRoomProps {
   docUuid: string | null;
   docId: number | null;
+  /** 学科空间模式：检索/工具作用域 = 学科全部文档，docUuid/docId 忽略 */
+  subjectId?: number | null;
   activityType: string | null;
   contextHint: string | null;
 }
 
-export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoomProps) {
+export function ChatRoom({ docUuid, docId, subjectId = null, activityType, contextHint }: ChatRoomProps) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -67,6 +69,8 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string>("");
+  // 学科模式会话恢复用独立 key，避免与文档模式串会话
+  const activeKey = subjectId ? `active_chat_id_subject_${subjectId}` : ACTIVE_KEY;
 
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -92,7 +96,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
     return conversations.filter((c) => c.title.toLowerCase().includes(q));
   }, [conversations, debouncedQuery]);
 
-  // 初始化 + docId 变化时从后端加载该文档的会话列表
+  // 初始化 + docId/subjectId 变化时从后端加载会话列表
   useEffect(() => {
     // 立即清空消息，防止旧文档对话残留
     setMessages([]);
@@ -100,7 +104,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
     let cancelled = false;
     (async () => {
       try {
-        const remote = await listConversations(docId ?? undefined);
+        const remote = await listConversations(docId ?? undefined, subjectId ?? undefined);
         if (cancelled) return;
         if (remote.length > 0) {
           const list: Conversation[] = remote.map((r) => ({
@@ -110,7 +114,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
           }));
           setConversations(list);
           // 恢复上次活跃会话，或选第一个
-          const saved = localStorage.getItem(ACTIVE_KEY);
+          const saved = localStorage.getItem(activeKey);
           const target = saved && list.some(c => c.id === saved) ? saved : list[0].id;
           setActiveId(target);
           return;
@@ -124,13 +128,13 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
       setActiveId(newId);
     })();
     return () => { cancelled = true; };
-  }, [docId]);
+  }, [docId, subjectId]);
 
   // 活跃会话变化 → 加载历史（带取消机制）
   useEffect(() => {
     if (!activeId) return;
     let cancelled = false;
-    localStorage.setItem(ACTIVE_KEY, activeId);
+    localStorage.setItem(activeKey, activeId);
     titledRef.current = false;
     setHistoryLoading(true);
     (async () => {
@@ -269,7 +273,7 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
     resetStreamTimeout();
 
     try {
-      const stream = await chatStreamV2(text, docUuid ?? undefined, convId, docId ?? undefined, activityType ?? undefined, contextHint ?? undefined, controller.signal, mode, sectionId ?? undefined);
+      const stream = await chatStreamV2(text, docUuid ?? undefined, convId, docId ?? undefined, activityType ?? undefined, contextHint ?? undefined, controller.signal, mode, sectionId ?? undefined, subjectId ?? undefined);
       if (!stream) {
         setMessages((prev) =>
           prev.map((m) =>
@@ -638,7 +642,14 @@ export function ChatRoom({ docUuid, docId, activityType, contextHint }: ChatRoom
               </div>
             </div>
           ) : messages.length === 0 ? (
-            docId ? (
+            subjectId ? (
+              <div className="flex flex-col items-center justify-center h-full text-center gap-2">
+                <p className="font-brand-heading text-xl font-semibold text-foreground">就这门学科，随便问</p>
+                <p className="text-sm text-muted-foreground max-w-sm">
+                  对话基于学科内全部文档跨文档检索。可以让我查薄弱点、想到期闪卡，或直接问知识点。
+                </p>
+              </div>
+            ) : docId ? (
               <div className="flex flex-col items-center justify-center h-full">
                 <ContextCard docId={docId} onSuggestionClick={(q) => { if (!loading) doSend(q); }} />
               </div>

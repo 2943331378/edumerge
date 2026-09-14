@@ -87,6 +87,147 @@ public class TutorRuntime {
         }
     }
 
+    /**
+     * 学科空间对话（v2）：检索与工具的作用域 = 学科内全部文档。
+     * FAST 路径走跨文档 RAG；AGENT 路径 ToolContext 携带 subjectId + 文档 UUID 列表，
+     * 检索/统计类工具按学科分支执行，生成类工具降级提示。
+     */
+    public void handleSubject(String message, Long subjectId, List<String> subjectDocUuids, String sessionId,
+                              String activityType, String contextHint, TutorMode mode,
+                              SseEventWriter writer, AtomicBoolean cancelled, SecurityContext securityContext,
+                              com.edumerge.service.SubjectService subjectService) {
+        long start = System.currentTimeMillis();
+        String runId = UUID.randomUUID().toString().substring(0, 8);
+        MDC.put("runId", runId);
+        try {
+            Long userId = null;
+            try { userId = SecurityUtils.getCurrentUserId(); } catch (Exception ignored) {}
+
+            com.edumerge.entity.Subject subject = null;
+            try { subject = subjectService.verifyOwnership(subjectId); } catch (Exception e) {
+                writer.writeError("无权访问此学科空间");
+                writer.writeDoneAndComplete("ERROR", System.currentTimeMillis() - start);
+                return;
+            }
+
+            if (isAmbiguous(message)) {
+                handleClarify(runId, message, null, userId, writer, start);
+                return;
+            }
+
+            // 学科模式视作「有上下文」：用 subject 标记占位，避免短消息被路由到 CLARIFY
+            IntentRouter.Intent intent = intentRouter.classify(message, "subject:" + subjectId, null);
+            log.info("学科对话路由: path={}, subjectId={}, msgLen={}", intent, subjectId, message.length());
+
+            switch (intent) {
+                case FAST -> handleSubjectFast(message, subjectId, subjectDocUuids, sessionId,
+                        activityType, contextHint, mode, writer, cancelled, start);
+                case AGENT -> handleSubjectAgent(message, subjectId, subjectDocUuids, sessionId,
+                        subject != null ? subject.getName() : null,
+                        activityType, contextHint, mode, writer, cancelled, securityContext, start);
+                case CLARIFY -> handleClarify(runId, message, null, userId, writer, start);
+            }
+        } finally {
+            MDC.remove("runId");
+        }
+    }
+
+    private void handleSubjectFast(String message, Long subjectId, List<String> docUuids, String sessionId,
+                                   String activityType, String contextHint, TutorMode mode,
+                                   SseEventWriter writer, AtomicBoolean cancelled, long start) {
+        writer.writeActivity("retrieve", "跨文档检索资料片段", "running", null);
+
+        AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesRef = new AtomicReference<>(List.of());
+        CountDownLatch streamDone = new CountDownLatch(1);
+        AtomicReference<Throwable> errorRef = new AtomicReference<>();
+
+        aiRagService.chatStreamForSubject(message, docUuids, subjectId, sessionId, activityType, contextHint,
+                new StreamingChatResponseHandler() {
+                    @Override
+                    public void onPartialResponse(String token) {
+                        writer.writeToken(token);
+                    }
+
+                    @Override
+                    public void onCompleteResponse(ChatResponse aiResponse) {
+                        try {
+                            writer.writeSources(buildSources(matchesRef.get()));
+                        } catch (Exception e) {
+                            log.error("学科 FAST sources 构建失败: {}", e.getMessage());
+                        } finally {
+                            streamDone.countDown();
+                        }
+                    }
+
+                    @Override
+                    public void onError(Throwable error) {
+                        errorRef.set(error);
+                        streamDone.countDown();
+                    }
+                }, matchesRef, mode);
+
+        if (!writer.isCancelled()) {
+            List<EmbeddingMatch<TextSegment>> matches = matchesRef.get();
+            double maxScore = matches.stream().mapToDouble(EmbeddingMatch::score).max().orElse(0);
+            AiRagService.RetrievalTiming timing = aiRagService.getLastRetrievalTiming();
+            String detail = "命中 " + matches.size() + " 段 · 最高相关 " + String.format("%.2f", maxScore);
+            if (timing != null) detail += " · 耗时 " + timing.totalMs() + "ms";
+            writer.writeActivity("retrieve", "跨文档检索完成", "done", detail);
+        }
+
+        try {
+            streamDone.await(600, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
+        if (errorRef.get() != null && !writer.isCancelled()) {
+            String errMsg = errorRef.get().getMessage();
+            writer.writeError(errMsg != null ? errMsg : "生成失败");
+        }
+
+        long totalMs = System.currentTimeMillis() - start;
+        log.info("学科对话完成: path=FAST, total_ms={}", totalMs);
+        writer.writeDoneAndComplete("FAST", totalMs);
+    }
+
+    private void handleSubjectAgent(String message, Long subjectId, List<String> docUuids, String sessionId,
+                                    String subjectName, String activityType, String contextHint, TutorMode mode,
+                                    SseEventWriter writer, AtomicBoolean cancelled, SecurityContext sc, long start) {
+        Long userId = null;
+        try { userId = SecurityUtils.getCurrentUserId(); } catch (Exception ignored) {}
+
+        ToolContext ctx = ToolContext.ofSubject(userId, subjectId, docUuids, sessionId, mode);
+        SecurityContextHolder.setContext(sc);
+        long agentStart = System.currentTimeMillis();
+        String answer = agentLoop.execute(ctx, message, subjectName, writer, cancelled, sc);
+        long agentMs = System.currentTimeMillis() - agentStart;
+
+        // 持久化：doc_uuid 存 "subject:{id}" 标记（与 v1 学科对话一致）
+        if (answer != null && sessionId != null && !sessionId.isBlank()) {
+            try {
+                String title = message.length() > 40 ? message.substring(0, 40) + "..." : message;
+                conversationService.ensure(sessionId, userId, title, null, "subject:" + subjectId);
+                ChatHistory record = ChatHistory.builder()
+                        .userId(userId).sessionId(sessionId)
+                        .query(message).response(answer)
+                        .retrievedDocuments(0).deleted(0)
+                        .activityType(activityType)
+                        .mode(mode != null ? mode.name() : null)
+                        .build();
+                chatHistoryMapper.insert(record);
+            } catch (Exception e) {
+                log.error("学科 Agent 对话持久化失败: {}", e.getMessage());
+            }
+        }
+
+        if (!writer.isCancelled()) {
+            long totalMs = System.currentTimeMillis() - start;
+            log.info("学科对话完成: path=AGENT, agent_ms={}, answer_len={}", agentMs, answer != null ? answer.length() : 0);
+            writer.writeDoneAndComplete("AGENT", totalMs);
+        }
+    }
+
     private void _handle(String runId, String message, String docUuid, String sessionId, Long docId,
                        String activityType, String contextHint, TutorMode mode, String sectionId,
                        SseEventWriter writer, AtomicBoolean cancelled, SecurityContext securityContext,
@@ -191,7 +332,7 @@ public class TutorRuntime {
         Long userId = null;
         try { userId = SecurityUtils.getCurrentUserId(); } catch (Exception ignored) {}
 
-        ToolContext ctx = new ToolContext(userId, docId, docUuid, sessionId, mode);
+        ToolContext ctx = ToolContext.ofDoc(userId, docId, docUuid, sessionId, mode);
         SecurityContextHolder.setContext(sc);
         long agentStart = System.currentTimeMillis();
         String answer = agentLoop.execute(ctx, message, docTitle, writer, cancelled, sc);

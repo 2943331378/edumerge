@@ -96,6 +96,16 @@ public class ConversationService {
                         .orderByDesc(Conversation::getCreatedAt));
     }
 
+    /** 按文档标记列出会话（学科空间会话 doc_uuid 存 "subject:{id}"） */
+    @Transactional(readOnly = true)
+    public List<Conversation> listByDocumentMarker(Long userId, String documentMarker) {
+        return conversationMapper.selectList(
+                new LambdaQueryWrapper<Conversation>()
+                        .eq(Conversation::getUserId, userId)
+                        .eq(Conversation::getDocUuid, documentMarker)
+                        .orderByDesc(Conversation::getCreatedAt));
+    }
+
     /** 按 sessionId 查找 */
     @Transactional(readOnly = true)
     public Conversation getBySessionId(String sessionId) {

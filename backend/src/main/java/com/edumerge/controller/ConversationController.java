@@ -26,11 +26,18 @@ public class ConversationController {
     }
 
     @GetMapping
-    public Result<List<ConversationResponse>> list(@RequestParam(required = false) Long docId) {
+    public Result<List<ConversationResponse>> list(@RequestParam(required = false) Long docId,
+                                                    @RequestParam(required = false) Long subjectId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        List<Conversation> list = docId != null
-                ? conversationService.listByDocId(userId, docId)
-                : conversationService.listByUserId(userId);
+        List<Conversation> list;
+        if (subjectId != null) {
+            // 学科空间会话（document_id 存 "subject:{id}" 标记）
+            list = conversationService.listByDocumentMarker(userId, "subject:" + subjectId);
+        } else if (docId != null) {
+            list = conversationService.listByDocId(userId, docId);
+        } else {
+            list = conversationService.listByUserId(userId);
+        }
         return Result.success(DtoMapper.toConversationResponseList(list));
     }
 

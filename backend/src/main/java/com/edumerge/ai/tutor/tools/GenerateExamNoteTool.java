@@ -37,6 +37,7 @@ public class GenerateExamNoteTool implements TutorTool {
 
     @Override
     public String execute(ToolContext ctx, Map<String, Object> args) {
+        if (ctx.subjectId() != null) return "{\"error\":\"学科模式下暂不支持生成考点笔记，请进入具体文档使用\"}";
         if (ctx.docId() == null || ctx.userId() == null || ctx.sessionId() == null) {
             return "{\"error\":\"缺少文档、用户或会话信息\"}";
         }

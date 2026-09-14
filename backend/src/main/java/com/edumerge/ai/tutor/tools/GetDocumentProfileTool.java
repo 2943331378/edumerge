@@ -27,6 +27,7 @@ public class GetDocumentProfileTool implements TutorTool {
 
     @Override
     public String execute(ToolContext ctx, Map<String, Object> args) {
+        if (ctx.subjectId() != null) return "{\"error\":\"学科模式下暂不支持查看单文档画像，请进入具体文档使用\"}";
         if (ctx.docId() == null) return "{\"error\":\"未指定文档\"}";
         Document doc = documentService.getById(ctx.docId());
         if (doc == null) return "{\"error\":\"文档不存在\"}";
