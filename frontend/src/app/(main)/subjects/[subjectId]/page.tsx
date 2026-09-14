@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/auth-context";
 import {
   listSubjects, listSubjectDocuments, addSubjectDocuments, removeSubjectDocument,
   reorderSubjectDocuments, listDocuments, listErrorBookBySubject, listWeaknessBySubject,
-  saveQuizAttempt,
+  saveQuizAttempt, updateSubject, getDocumentOutline,
   type SubjectRecord, type DocRecord, type ErrorBookItem, type WeaknessItem,
 } from "@/lib/api";
 import { QuizView } from "@/components/QuizView";
@@ -15,13 +15,20 @@ import { ChatRoom } from "@/components/chat/ChatRoom";
 import { isAnsweredCorrect } from "@/lib/answerJudge";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { AppShell } from "@/components/shell/AppShell";
 import { SubjectSidebarContent } from "@/components/shell/view-panels";
 import { toast } from "sonner";
 import {
   ArrowLeft, Loader2, FileText, Plus, X, ArrowUp, ArrowDown,
   Layers, ListChecks, MessagesSquare, BarChart3, BookOpen,
+  CalendarDays, Pencil, ChevronRight, CircleCheck, Circle,
 } from "lucide-react";
+
+const SUBJECT_COLORS = [
+  "#c2410c", "#0f766e", "#1d4ed8", "#7c3aed", "#be123c",
+  "#a16207", "#15803d", "#0e7490", "#9333ea", "#475569",
+];
 
 type TabKey = "docs" | "quiz" | "flashcard" | "chat" | "stats";
 
@@ -45,6 +52,7 @@ export default function SubjectDetailPage() {
   const [tab, setTab] = useState<TabKey>("docs");
   const [showAddPanel, setShowAddPanel] = useState(false);
   const [allDocs, setAllDocs] = useState<DocRecord[]>([]);
+  const [editingSubject, setEditingSubject] = useState(false);
 
   useEffect(() => {
     if (!auth.loading && !auth.token) router.replace("/login");
@@ -118,6 +126,14 @@ export default function SubjectDetailPage() {
     }
   };
 
+  // 进入学习：写 pending action 后回主页，主页自动打开该文档的学习流
+  const handleStudy = (docId: number) => {
+    try {
+      sessionStorage.setItem("edumerge_pending_action", JSON.stringify({ step: 1, docId }));
+    } catch { /* ignore */ }
+    router.push("/");
+  };
+
   if (auth.loading || !auth.token) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -144,6 +160,21 @@ export default function SubjectDetailPage() {
             {subject?.name ?? "学科空间"}
           </h1>
           <span className="text-xs text-muted-foreground shrink-0">{docs.length} 份文档</span>
+          {subject?.targetExamDate && (
+            <span className="hidden sm:inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 shrink-0">
+              <CalendarDays className="h-3 w-3" />
+              目标 {subject.targetExamDate}
+            </span>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+            title="编辑学科信息"
+            onClick={() => setEditingSubject(true)}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
         </div>
         <nav className="flex items-center gap-1">
           {TABS.map((t) => (
@@ -168,6 +199,7 @@ export default function SubjectDetailPage() {
           </div>
         ) : tab === "docs" ? (
           <DocsTab
+            subjectId={subjectId}
             docs={docs}
             showAddPanel={showAddPanel}
             addableDocs={addableDocs}
@@ -176,6 +208,7 @@ export default function SubjectDetailPage() {
             onAdd={handleAdd}
             onRemove={handleRemove}
             onMove={handleMove}
+            onStudy={handleStudy}
           />
         ) : tab === "quiz" ? (
           <div className="flex-1 min-h-0">
@@ -205,14 +238,116 @@ export default function SubjectDetailPage() {
           <StatsTab subjectId={subjectId} />
         )}
       </main>
+
+      {editingSubject && subject && (
+        <SubjectEditPanel
+          subject={subject}
+          onClose={() => setEditingSubject(false)}
+          onSaved={(s) => { setSubject(s); setEditingSubject(false); }}
+        />
+      )}
     </div>
     </AppShell>
+  );
+}
+
+// ═══════ 学科信息编辑面板 ═══════
+
+function SubjectEditPanel({
+  subject, onClose, onSaved,
+}: {
+  subject: SubjectRecord;
+  onClose: () => void;
+  onSaved: (s: SubjectRecord) => void;
+}) {
+  const [name, setName] = useState(subject.name);
+  const [description, setDescription] = useState(subject.description ?? "");
+  const [color, setColor] = useState(subject.color || "#c2410c");
+  const [targetExamDate, setTargetExamDate] = useState(subject.targetExamDate ?? "");
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (!name.trim()) { toast.error("学科名称不能为空"); return; }
+    setSaving(true);
+    try {
+      const updated = await updateSubject(subject.id, {
+        name: name.trim(),
+        description,
+        color,
+        targetExamDate,
+      });
+      toast.success("学科信息已更新");
+      onSaved(updated);
+    } catch {
+      toast.error("保存失败");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-sm" onClick={onClose} />
+      <div className="fixed z-[61] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(92vw,460px)] rounded-2xl bg-card border border-border shadow-lg p-5 flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-medium">编辑学科信息</p>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs text-muted-foreground">学科名称</label>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：408 计算机学科基础" />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs text-muted-foreground">简介</label>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={3}
+            placeholder="一句话描述这门学科的学习目标"
+            className="w-full rounded-lg border border-border/50 bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/40 outline-none focus:border-primary/30 transition-all resize-none"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs text-muted-foreground">标识色</label>
+          <div className="flex items-center gap-2">
+            {SUBJECT_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className="h-6 w-6 rounded-full border-2 transition-transform hover:scale-110"
+                style={{ backgroundColor: c, borderColor: color === c ? c : "transparent", outline: color === c ? `2px solid ${c}55` : "none" }}
+                onClick={() => setColor(c)}
+                aria-label={`颜色 ${c}`}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs text-muted-foreground">目标考试日期（可选）</label>
+          <Input type="date" value={targetExamDate} onChange={(e) => setTargetExamDate(e.target.value)} />
+        </div>
+
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" size="sm" onClick={onClose}>取消</Button>
+          <Button size="sm" onClick={handleSave} disabled={saving}>
+            {saving ? "保存中..." : "保存"}
+          </Button>
+        </div>
+      </div>
+    </>
   );
 }
 
 // ═══════ 文档管理 Tab ═══════
 
 function DocsTab(props: {
+  subjectId: number;
   docs: DocRecord[];
   showAddPanel: boolean;
   addableDocs: DocRecord[];
@@ -221,8 +356,9 @@ function DocsTab(props: {
   onAdd: (docId: number) => void;
   onRemove: (docId: number) => void;
   onMove: (index: number, dir: -1 | 1) => void;
+  onStudy: (docId: number) => void;
 }) {
-  const { docs, showAddPanel, addableDocs, onOpenAddPanel, onCloseAddPanel, onAdd, onRemove, onMove } = props;
+  const { subjectId, docs, showAddPanel, addableDocs, onOpenAddPanel, onCloseAddPanel, onAdd, onRemove, onMove, onStudy } = props;
   return (
     <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
       <div className="max-w-3xl mx-auto flex flex-col gap-3">
@@ -264,30 +400,164 @@ function DocsTab(props: {
         ) : (
           <div className="flex flex-col gap-2">
             {docs.map((d, i) => (
-              <div
+              <DocRow
                 key={d.id}
-                className="group flex items-center gap-2 rounded-xl bg-card border border-border/50 shadow-sm px-3 py-2.5"
-              >
-                <span className="text-xs text-muted-foreground w-5 text-center shrink-0">{i + 1}</span>
-                <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
-                <span className="text-sm truncate flex-1">{d.fileName}</span>
-                <span className="text-xs text-muted-foreground shrink-0">{d.status === "COMPLETED" ? "已处理" : d.status}</span>
-                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                  <Button variant="ghost" size="icon" className="h-7 w-7" disabled={i === 0} onClick={() => onMove(i, -1)}>
-                    <ArrowUp className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button variant="ghost" size="icon" className="h-7 w-7" disabled={i === docs.length - 1} onClick={() => onMove(i, 1)}>
-                    <ArrowDown className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => onRemove(d.id)}>
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
+                subjectId={subjectId}
+                doc={d}
+                index={i}
+                total={docs.length}
+                onMove={onMove}
+                onRemove={onRemove}
+                onStudy={onStudy}
+              />
             ))}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** 学科内文档行：点击进入学习 + 展开查看大纲章节 checklist（进度本地持久化） */
+function DocRow({
+  subjectId, doc, index, total, onMove, onRemove, onStudy,
+}: {
+  subjectId: number;
+  doc: DocRecord;
+  index: number;
+  total: number;
+  onMove: (index: number, dir: -1 | 1) => void;
+  onRemove: (docId: number) => void;
+  onStudy: (docId: number) => void;
+}) {
+  const storageKey = `edumerge_subject_checklist_${subjectId}_${doc.id}`;
+  const [expanded, setExpanded] = useState(false);
+  const [chapters, setChapters] = useState<{ id: string; title: string }[]>([]);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [loadingChapters, setLoadingChapters] = useState(false);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+
+  // 恢复本地勾选进度
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) setChecked(new Set(JSON.parse(raw) as string[]));
+    } catch { /* ignore */ }
+  }, [storageKey]);
+
+  const persist = (next: Set<string>) => {
+    setChecked(next);
+    try { localStorage.setItem(storageKey, JSON.stringify(Array.from(next))); } catch { /* ignore */ }
+  };
+
+  const handleToggleExpand = async () => {
+    const next = !expanded;
+    setExpanded(next);
+    if (next && !loadedOnce) {
+      setLoadingChapters(true);
+      try {
+        const outline = await getDocumentOutline(doc.id);
+        const sections = outline?.outline?.sections ?? [];
+        const flat: { id: string; title: string }[] = [];
+        for (const s of sections) {
+          if (s.title) flat.push({ id: s.id ?? s.title, title: s.title });
+          for (const c of s.children ?? []) {
+            if (c.title) flat.push({ id: c.id ?? c.title, title: `· ${c.title}` });
+          }
+        }
+        setChapters(flat);
+      } catch { /* 无大纲静默 */ }
+      setLoadingChapters(false);
+      setLoadedOnce(true);
+    }
+  };
+
+  const toggleChapter = (id: string) => {
+    const next = new Set(checked);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    persist(next);
+  };
+
+  const doneCount = chapters.filter((c) => checked.has(c.id)).length;
+
+  return (
+    <div className="rounded-xl bg-card border border-border/50 shadow-sm overflow-hidden">
+      <div className="group flex items-center gap-2 px-3 py-2.5">
+        <button
+          type="button"
+          onClick={handleToggleExpand}
+          className="shrink-0 h-6 w-6 flex items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-all"
+          title="展开章节进度"
+        >
+          <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-200", expanded && "rotate-90")} />
+        </button>
+        <span className="text-xs text-muted-foreground w-5 text-center shrink-0">{index + 1}</span>
+        <button
+          type="button"
+          onClick={() => onStudy(doc.id)}
+          className="flex items-center gap-2 flex-1 min-w-0 text-left group/name"
+          title="进入学习"
+        >
+          <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
+          <span className="text-sm truncate group-hover/name:text-primary transition-colors">{doc.fileName}</span>
+        </button>
+        {chapters.length > 0 && (
+          <span className={cn(
+            "text-[11px] tabular-nums shrink-0",
+            doneCount === chapters.length ? "text-lime-600 dark:text-lime-400" : "text-muted-foreground",
+          )}>
+            {doneCount}/{chapters.length}
+          </span>
+        )}
+        <span className="text-xs text-muted-foreground shrink-0">{doc.status === "COMPLETED" ? "已处理" : doc.status}</span>
+        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 max-md:opacity-100 transition-opacity shrink-0">
+          <Button variant="ghost" size="icon" className="h-7 w-7" title="进入学习" onClick={() => onStudy(doc.id)}>
+            <BookOpen className="h-3.5 w-3.5" />
+          </Button>
+          <Button variant="ghost" size="icon" className="h-7 w-7" disabled={index === 0} onClick={() => onMove(index, -1)}>
+            <ArrowUp className="h-3.5 w-3.5" />
+          </Button>
+          <Button variant="ghost" size="icon" className="h-7 w-7" disabled={index === total - 1} onClick={() => onMove(index, 1)}>
+            <ArrowDown className="h-3.5 w-3.5" />
+          </Button>
+          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => onRemove(doc.id)}>
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="border-t border-border/50 px-3 py-2.5 bg-muted/20">
+          {loadingChapters ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
+              <Loader2 className="h-3 w-3 animate-spin" /> 加载章节...
+            </div>
+          ) : chapters.length === 0 ? (
+            <p className="text-xs text-muted-foreground py-1">该文档暂无章节大纲（处理完成后自动生成）。</p>
+          ) : (
+            <div className="flex flex-col gap-0.5 max-h-64 overflow-y-auto">
+              {chapters.map((c) => {
+                const on = checked.has(c.id);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => toggleChapter(c.id)}
+                    className="flex items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-muted/60 transition-all"
+                  >
+                    {on
+                      ? <CircleCheck className="h-3.5 w-3.5 text-lime-600 dark:text-lime-400 shrink-0 mt-0.5" />
+                      : <Circle className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0 mt-0.5" />}
+                    <span className={cn("text-xs leading-relaxed", on ? "text-muted-foreground line-through" : "text-foreground/80")}>
+                      {c.title}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
