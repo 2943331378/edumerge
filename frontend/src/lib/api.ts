@@ -61,11 +61,20 @@ function clearAuthAndRedirect() {
   window.location.href = "/login";
 }
 
-export async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  // 统一请求超时（生成类等长任务已传入外部 signal，不叠加超时以免误杀）
+/**
+ * 统一请求封装。
+ * @param timeoutMs 超时（毫秒，默认 30s）。后端同步执行 LLM 的慢接口
+ *                  （知识图谱/思维导图/笔记生成等）必须显式放大，否则会被超时取消。
+ *                  调用方传了 signal 时不叠加超时，由调用方自行控制。
+ */
+export async function request<T>(url: string, options?: RequestInit, timeoutMs = 30_000): Promise<T> {
   const hasExternalSignal = !!options?.signal;
   const controller = new AbortController();
-  const timeoutId = hasExternalSignal ? undefined : setTimeout(() => controller.abort(), 30_000);
+  const timeoutId = hasExternalSignal ? undefined : setTimeout(
+    () => controller.abort(new DOMException(
+      `请求超时（${Math.round(timeoutMs / 1000)} 秒），任务可能仍在后台执行，请稍后重试`,
+      "TimeoutError")),
+    timeoutMs);
   const signal = hasExternalSignal ? options!.signal : controller.signal;
   try {
     const res = await fetch(`${BASE}${url}`, {
@@ -552,7 +561,8 @@ export interface MindMapRecord {
 }
 
 export async function getMindMap(docId: number, signal?: AbortSignal): Promise<MindMapRecord> {
-  return request<MindMapRecord>(`/mindmap?docId=${docId}`, { signal });
+  // 兼容旧接口：无导图时后端会同步生成（LLM），给足超时
+  return request<MindMapRecord>(`/mindmap?docId=${docId}`, { signal }, 300_000);
 }
 
 export async function listMindMaps(docId?: number, subjectId?: number): Promise<MindMapRecord[]> {
@@ -571,7 +581,7 @@ export async function generateMindMap(docId: number, sectionContext?: string, st
   if (endChunk != null) params.set("endChunk", String(endChunk));
   if (studyMode) params.set("studyMode", studyMode);
   if (examTrack) params.set("examTrack", examTrack);
-  return request<MindMapRecord>(`/mindmap/generate?${params}`, { method: "POST", signal });
+  return request<MindMapRecord>(`/mindmap/generate?${params}`, { method: "POST", signal }, 300_000);
 }
 
 /** XHR + SSE 流式请求，支持 401 token 刷新自动重试 */
@@ -709,7 +719,7 @@ export async function generateStudyNote(docId: number, requirements?: string, si
     method: "POST",
     body: JSON.stringify(body),
     signal,
-  });
+  }, 300_000);
 }
 
 /** 流式生成笔记 — XHR + SSE（传 subjectId 时为学科级跨文档综合笔记） */
@@ -1184,10 +1194,11 @@ export interface AiOutline {
 }
 
 export async function generateAiOutline(topic: string): Promise<AiOutline> {
+  // 单次 LLM 调用，深思考模型可能超过 30s
   return request<AiOutline>("/documents/ai-generate/outline", {
     method: "POST",
     body: JSON.stringify({ topic }),
-  });
+  }, 180_000);
 }
 
 /** 确认大纲并开始生成，返回占位文档 docId（轮询 status） */
@@ -1521,7 +1532,8 @@ export async function getKnowledgeGraph(subjectId?: number): Promise<KnowledgeGr
 
 export async function generateKnowledgeGraph(subjectId?: number): Promise<KnowledgeGraphData> {
   const qs = subjectId ? `?subjectId=${subjectId}` : "";
-  return request<KnowledgeGraphData>(`/knowledge-graph/generate${qs}`, { method: "POST" });
+  // 同步 LLM 长任务（遍历全部/学科内文档 + 概念关系推理），给足 5 分钟
+  return request<KnowledgeGraphData>(`/knowledge-graph/generate${qs}`, { method: "POST" }, 300_000);
 }
 
 export async function getConceptDetail(conceptId: number): Promise<ConceptDetail> {
