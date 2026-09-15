@@ -14,7 +14,7 @@ function ViewSidebar({ children }: { children: React.ReactNode }) {
   return (
     <aside
       className={cn(
-        "hidden md:flex h-full flex-col shrink-0 overflow-hidden border-r border-border",
+        "app-sidebar hidden md:flex h-full flex-col shrink-0 overflow-hidden border-r border-border",
         "bg-card/80 backdrop-blur-md",
         "transition-all duration-300 ease-in-out",
         collapsed ? "w-[64px]" : "w-[260px]",

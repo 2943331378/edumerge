@@ -20,11 +20,13 @@ const ShellContext = createContext<ShellContextValue | null>(null);
 export function ShellProvider({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsedState] = useState(false);
 
-  // 首次挂载从 localStorage 恢复
+  // 首次挂载从 localStorage 恢复（首帧宽度由 <html data-sidebar> + CSS 预置，避免闪烁）
   useEffect(() => {
     try {
       setCollapsedState(localStorage.getItem(STORAGE_KEY) === "1");
     } catch { /* 隐私模式等场景忽略 */ }
+    // React 已接管宽度，移除 inline script 打的预置标记
+    document.documentElement.removeAttribute("data-sidebar");
   }, []);
 
   const setCollapsed = useCallback((v: boolean) => {

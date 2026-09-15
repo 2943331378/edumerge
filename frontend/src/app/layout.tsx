@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Script from "next/script";
-import { AppShell } from "@/components/app-shell";
+import { AppProviders } from "@/components/app-providers";
 import { ChunkReloadGuard } from "@/components/ChunkReloadGuard";
 import "./globals.css";
 
@@ -30,14 +30,19 @@ export default function RootLayout({
             var t = localStorage.getItem('theme') || 'light';
             if (t === 'dark') document.documentElement.classList.add('dark');
             else document.documentElement.classList.remove('dark');
+            // 侧栏折叠状态预置到 <html>，避免首帧展开态闪烁
+            // （React 接管后由 ShellProvider 移除该属性）
+            if (localStorage.getItem('edumerge_sidebar_collapsed') === '1') {
+              document.documentElement.setAttribute('data-sidebar', 'collapsed');
+            }
           } catch(e) {}
         `}</Script>
       </head>
       <body className="h-full">
         <ChunkReloadGuard />
-        <AppShell>
+        <AppProviders>
           {children}
-        </AppShell>
+        </AppProviders>
       </body>
     </html>
   );

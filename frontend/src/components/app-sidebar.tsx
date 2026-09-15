@@ -900,7 +900,7 @@ export function AppSidebar({
 
       <aside
         className={cn(
-          "relative flex h-full flex-col shrink-0 overflow-hidden border-r border-border",
+          "app-sidebar relative flex h-full flex-col shrink-0 overflow-hidden border-r border-border",
           "bg-card/80 dark:bg-card/80 backdrop-blur-md",
           "transition-all duration-300 ease-in-out",
           // Desktop: inline sidebar

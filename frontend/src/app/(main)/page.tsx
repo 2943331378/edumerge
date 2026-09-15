@@ -1102,7 +1102,8 @@ export default function HomePage() {
             >
               {collapsed ? <Menu className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </button>
-            <div className="hidden sm:block">
+            {/* 品牌标（移动端专用：桌面端由侧栏 Logo 承担，避免重复） */}
+            <div className="hidden sm:block md:hidden">
               <BrandMark variant="header" />
             </div>
             <div>
