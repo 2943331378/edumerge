@@ -127,7 +127,10 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat, onSe
       try {
         const data = await getKnowledgeGraph(subjectId ?? undefined);
         if (!cancelled) { setGraphData(data); setLoadError(false); }
-      } catch {
+      } catch (err) {
+        if (cancelled) return;
+        // 主动取消（切页/切学科）不算失败，静默
+        if ((err as Error)?.name === "AbortError") return;
         if (!cancelled) { setLoadError(true); toast.error("加载知识图谱失败"); }
       }
       if (!cancelled) setLoading(false);
@@ -201,7 +204,11 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat, onSe
       setSelectedNode(null);
       toast.success(`知识图谱生成完成: ${data.concepts.length} 个概念, ${data.relationships.length} 条关系`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "生成失败");
+      const e = err as Error;
+      // 主动取消/离开页面：静默；超时与真实错误：给出可读提示
+      if (e?.name !== "AbortError") {
+        toast.error(e?.message || "生成失败", { duration: 6000 });
+      }
     }
     setGenerating(false);
   };

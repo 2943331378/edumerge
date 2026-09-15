@@ -37,14 +37,16 @@ public class KnowledgeGraphService {
         this.generator = generator;
     }
 
-    /** 触发 AI 生成 */
-    @Transactional
+    /**
+     * 触发 AI 生成。
+     * 注意：不要加 @Transactional —— 生成过程包含多次 LLM 调用（可能数分钟），
+     * 长事务会长时间占用数据库连接；内部写入逐条提交即可。
+     */
     public AiKnowledgeGraphGenerator.KnowledgeGraphResult generate(Long userId) {
         return generator.generate(userId);
     }
 
-    /** 触发 AI 生成（限定文档范围 — 学科空间概念图谱） */
-    @Transactional
+    /** 触发 AI 生成（限定文档范围 — 学科空间概念图谱），同样不开事务 */
     public AiKnowledgeGraphGenerator.KnowledgeGraphResult generate(Long userId, List<Long> restrictDocIds) {
         return generator.generate(userId, restrictDocIds);
     }
