@@ -12,7 +12,9 @@ import {
 import { QuizView } from "@/components/QuizView";
 import { FlashcardView } from "@/components/FlashcardView";
 import { MindMapView } from "@/components/MindMapView";
+import { KnowledgeGraphPage } from "@/components/KnowledgeGraphPage";
 import { StudyNoteView } from "@/components/StudyNoteView";
+import { ExamSimulatorView } from "@/components/ExamSimulatorView";
 import { ChatRoom } from "@/components/chat/ChatRoom";
 import { isAnsweredCorrect } from "@/lib/answerJudge";
 import { cn } from "@/lib/utils";
@@ -25,7 +27,7 @@ import {
   ArrowLeft, Loader2, FileText, Plus, X, ArrowUp, ArrowDown,
   Layers, ListChecks, MessagesSquare, BarChart3, BookOpen,
   CalendarDays, Pencil, ChevronRight, CircleCheck, Circle,
-  GitFork, NotebookPen,
+  GitFork, NotebookPen, Timer, Network,
 } from "lucide-react";
 
 const SUBJECT_COLORS = [
@@ -33,14 +35,16 @@ const SUBJECT_COLORS = [
   "#a16207", "#15803d", "#0e7490", "#9333ea", "#475569",
 ];
 
-type TabKey = "docs" | "quiz" | "flashcard" | "mindmap" | "note" | "chat" | "stats";
+type TabKey = "docs" | "quiz" | "flashcard" | "mindmap" | "concept" | "note" | "exam" | "chat" | "stats";
 
 const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
   { key: "docs", label: "文档", icon: <FileText className="h-4 w-4" /> },
   { key: "quiz", label: "测验", icon: <ListChecks className="h-4 w-4" /> },
   { key: "flashcard", label: "闪卡", icon: <Layers className="h-4 w-4" /> },
   { key: "mindmap", label: "图谱", icon: <GitFork className="h-4 w-4" /> },
+  { key: "concept", label: "概念", icon: <Network className="h-4 w-4" /> },
   { key: "note", label: "笔记", icon: <NotebookPen className="h-4 w-4" /> },
+  { key: "exam", label: "模考", icon: <Timer className="h-4 w-4" /> },
   { key: "chat", label: "对话", icon: <MessagesSquare className="h-4 w-4" /> },
   { key: "stats", label: "统计", icon: <BarChart3 className="h-4 w-4" /> },
 ];
@@ -243,9 +247,29 @@ export default function SubjectDetailPage() {
           <div className="flex-1 min-h-0">
             <MindMapView docId={null} subjectId={subjectId} docStatus="COMPLETED" />
           </div>
+        ) : tab === "concept" ? (
+          <div className="flex-1 min-h-0">
+            <KnowledgeGraphPage
+              sessions={docs.map((d) => ({ id: d.id, fileName: d.fileName, title: d.fileName, docId: d.id }))}
+              onSelectSession={() => { /* 学科模式统一走 onSelectDocument */ }}
+              onSelectDocument={handleStudy}
+              onOpenChat={() => setTab("chat")}
+              subjectId={subjectId}
+            />
+          </div>
         ) : tab === "note" ? (
           <div className="flex-1 min-h-0">
             <StudyNoteView docId={null} subjectId={subjectId} docStatus="COMPLETED" />
+          </div>
+        ) : tab === "exam" ? (
+          <div className="flex-1 min-h-0">
+            <ExamSimulatorView
+              docId={null}
+              docUuid={null}
+              sessionId={null}
+              subjectDocIds={docs.map((d) => d.id)}
+              onClose={() => setTab("docs")}
+            />
           </div>
         ) : (
           <StatsTab subjectId={subjectId} />

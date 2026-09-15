@@ -87,8 +87,20 @@ public class AiKnowledgeGraphGenerator extends AiGeneratorBase {
     /** 主入口: 为用户的所有文档生成知识图谱 */
     @Transactional
     public KnowledgeGraphResult generate(Long userId) {
-        // 1. 获取所有已完成文档
+        return generate(userId, null);
+    }
+
+    /**
+     * 生成知识图谱（可限定文档范围）。
+     * @param restrictDocIds 非空时仅处理这些文档（学科空间「概念图谱」用）
+     */
+    public KnowledgeGraphResult generate(Long userId, List<Long> restrictDocIds) {
+        // 1. 获取所有已完成文档（学科模式限定在学科内文档）
         List<Document> docs = documentService.listByUserId(userId);
+        if (restrictDocIds != null && !restrictDocIds.isEmpty()) {
+            java.util.Set<Long> allow = new java.util.HashSet<>(restrictDocIds);
+            docs = docs.stream().filter(d -> allow.contains(d.getId())).toList();
+        }
         if (docs.isEmpty()) {
             return KnowledgeGraphResult.empty("暂无已完成处理的文档，请先上传并等待处理完成");
         }

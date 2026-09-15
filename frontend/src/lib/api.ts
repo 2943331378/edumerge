@@ -1514,12 +1514,14 @@ export interface ConceptDocSource {
   mentionText?: string;
 }
 
-export async function getKnowledgeGraph(): Promise<KnowledgeGraphData | null> {
-  return request<KnowledgeGraphData | null>("/knowledge-graph");
+export async function getKnowledgeGraph(subjectId?: number): Promise<KnowledgeGraphData | null> {
+  const qs = subjectId ? `?subjectId=${subjectId}` : "";
+  return request<KnowledgeGraphData | null>(`/knowledge-graph${qs}`);
 }
 
-export async function generateKnowledgeGraph(): Promise<KnowledgeGraphData> {
-  return request<KnowledgeGraphData>("/knowledge-graph/generate", { method: "POST" });
+export async function generateKnowledgeGraph(subjectId?: number): Promise<KnowledgeGraphData> {
+  const qs = subjectId ? `?subjectId=${subjectId}` : "";
+  return request<KnowledgeGraphData>(`/knowledge-graph/generate${qs}`, { method: "POST" });
 }
 
 export async function getConceptDetail(conceptId: number): Promise<ConceptDetail> {

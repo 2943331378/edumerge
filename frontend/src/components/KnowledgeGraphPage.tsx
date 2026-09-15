@@ -30,6 +30,10 @@ interface Props {
   sessions: { id: number; fileName?: string | null; title: string; docId: number }[];
   onSelectSession: (sessionId: number) => void;
   onOpenChat: (contextHint: string) => void;
+  /** 学科模式：点击概念来源文档 → 直接按 docId 打开学习（优先于 onSelectSession） */
+  onSelectDocument?: (docId: number) => void;
+  /** 学科空间 ID：有值时展示学科范围概念子图，生成也只针对学科内文档 */
+  subjectId?: number | null;
 }
 
 type GraphNode = {
@@ -92,7 +96,7 @@ const RELATION_LABELS: Record<string, string> = {
 let _labelRects: { x: number; y: number; w: number; h: number }[] = [];
 let _lastFrameTime = 0;
 
-export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat }: Props) {
+export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat, onSelectDocument, subjectId = null }: Props) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const [graphData, setGraphData] = useState<KnowledgeGraphData | null>(null);
@@ -115,12 +119,13 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat }: Pr
   const drawerRef = useRef<HTMLDivElement>(null);
   const [showConceptList, setShowConceptList] = useState(false);
 
-  // Load existing graph
+  // Load existing graph（学科模式加载学科范围子图）
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     const load = async () => {
       try {
-        const data = await getKnowledgeGraph();
+        const data = await getKnowledgeGraph(subjectId ?? undefined);
         if (!cancelled) { setGraphData(data); setLoadError(false); }
       } catch {
         if (!cancelled) { setLoadError(true); toast.error("加载知识图谱失败"); }
@@ -129,7 +134,7 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat }: Pr
     };
     load();
     return () => { cancelled = true; };
-  }, [retryCount]);
+  }, [retryCount, subjectId]);
 
   // Doc filter options
   const docOptions = useMemo(() => {
@@ -191,7 +196,7 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat }: Pr
   const handleGenerate = async () => {
     setGenerating(true);
     try {
-      const data = await generateKnowledgeGraph();
+      const data = await generateKnowledgeGraph(subjectId ?? undefined);
       setGraphData(data);
       setSelectedNode(null);
       toast.success(`知识图谱生成完成: ${data.concepts.length} 个概念, ${data.relationships.length} 条关系`);
@@ -215,7 +220,12 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat }: Pr
     setDetailLoading(false);
   }, []);
 
-  const handleDocumentClick = (sessionId?: number) => {
+  const handleDocumentClick = (sessionId?: number, docId?: number) => {
+    // 学科模式优先按 docId 打开学习；单文档模式沿用 sessionId
+    if (onSelectDocument && docId) {
+      onSelectDocument(docId);
+      return;
+    }
     if (sessionId) {
       onSelectSession(sessionId);
     }
@@ -550,7 +560,7 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat }: Pr
                           <button
                             key={d.docId}
                             type="button"
-                            onClick={() => handleDocumentClick(d.sessionId)}
+                            onClick={() => handleDocumentClick(d.sessionId, d.docId)}
                             className="flex items-center gap-2 w-full rounded-lg px-2 py-1.5 text-xs hover:bg-muted/50 transition-colors text-left"
                           >
                             <FileText className="h-3 w-3 shrink-0 text-muted-foreground/50" />
