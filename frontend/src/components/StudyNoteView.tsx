@@ -48,6 +48,8 @@ const sanitizeSchema = {
 
 interface Props {
   docId: number | null;
+  /** 学科空间 ID：有值时进入学科模式（跨文档综合笔记），docId 相关能力停用 */
+  subjectId?: number | null;
   docStatus?: string | null;
   embedded?: boolean;
   onGenerated?: () => void;
@@ -143,7 +145,7 @@ const markdownComponents: Components = {
   ),
 };
 
-export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
+export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, onGenerated, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const [note, setNote] = useState<StudyNoteRecord | null>(null);
   const [history, setHistory] = useState<StudyNoteRecord[]>([]);
   const [activeVersionIdx, setActiveVersionIdx] = useState(0);
@@ -176,7 +178,7 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showResultCard, setShowResultCard] = useState(false);
 
-  const isReady = docStatus === "COMPLETED";
+  const isReady = subjectId ? true : docStatus === "COMPLETED";
   const generatedAt = note?.createdAt ? new Date(note.createdAt).toLocaleString("zh-CN") : "";
   const hasHistory = history.length > 1;
 
@@ -216,7 +218,7 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      if (!docId) {
+      if (!docId && !subjectId) {
         if (!cancelled) {
           setNote(null);
           setHistory([]);
@@ -225,7 +227,7 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
       }
       setLoading(true);
       try {
-        const list = await listNoteHistory(docId);
+        const list = await listNoteHistory(docId ?? undefined, subjectId ?? undefined);
         if (!cancelled) loadHistory(list);
       } catch {
         if (!cancelled) { setNote(null); setHistory([]); }
@@ -235,13 +237,13 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
     };
     void load();
     return () => { cancelled = true; };
-  }, [docId]);
+  }, [docId, subjectId]);
 
   const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   // 切换文档重置生成冷却
-  useEffect(() => { lastGenerateAtRef.current = 0; }, [docId]);
+  useEffect(() => { lastGenerateAtRef.current = 0; }, [docId, subjectId]);
   const handleGenerate = () => {
-    if (!docId || generating) return;
+    if ((!docId && !subjectId) || generating) return;
     const now = Date.now();
     if (now - lastGenerateAtRef.current < 30_000) {
       toast.info("生成过于频繁，请稍后再试");
@@ -257,7 +259,8 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
     setStreamingError(null);
     setStreamingProgress(0);
 
-    generateStudyNoteStream(docId, {
+    generateStudyNoteStream(docId ?? null, {
+      subjectId: subjectId ?? undefined,
       sectionContext: sectionContext || undefined,
       startChunk,
       endChunk,
@@ -279,7 +282,7 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
         setStreamingError(null);
         setStreamingProgress(0);
         streamingContentRef.current = "";
-        const list = await listNoteHistory(docId);
+        const list = await listNoteHistory(docId ?? undefined, subjectId ?? undefined);
         if (!mountedRef.current) return;
         loadHistory(list);
         onGenerated?.();
@@ -406,8 +409,8 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
     try {
       await deleteStudyNote(note.id);
       toast.success("笔记已删除");
-      if (docId) {
-        const list = await listNoteHistory(docId);
+      if (docId || subjectId) {
+        const list = await listNoteHistory(docId ?? undefined, subjectId ?? undefined);
         loadHistory(list);
       }
     } catch (err) {
@@ -415,7 +418,7 @@ export function StudyNoteView({ docId, docStatus, embedded, onGenerated, onConte
     }
   };
 
-  if (!docId) {
+  if (!docId && !subjectId) {
     return (
       <div className="flex h-full items-center justify-center">
         <EmptyState title="请先选择文档" description="选择左侧已上传的资料后，可以生成中文学习笔记。" />

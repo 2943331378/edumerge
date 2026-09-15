@@ -227,7 +227,33 @@ public class AiMindMapGenerator extends AiGeneratorBase {
         log.info("流式思维导图上下文构建完成: docId={}, mode={}, 耗时={}ms", docId, studyMode, System.currentTimeMillis() - startTime);
 
         List<ChatMessage> messages = buildMindMapMessages(context, sectionContext, subjectType, studyMode, examTrack);
+        return streamAndParse(docId, messages, onToken);
+    }
 
+    /**
+     * 学科级流式生成：跨学科内全部文档检索（无单一 docId）。
+     * 用于学科空间「统一图谱」——多文档知识点归并为一张导图。
+     */
+    public MindMapResult generateStreamForSubject(List<String> docUuids, String studyMode, String examTrack,
+                                                   Consumer<String> onToken) {
+        long startTime = System.currentTimeMillis();
+        List<EmbeddingMatch<TextSegment>> matches = retrieveTopChunksByDocUuids(docUuids, 16,
+                "文档结构 章节标题 核心主题 关键概念 层级关系 目录大纲 主要内容 跨文档关联");
+        if (matches.isEmpty()) {
+            log.warn("学科思维导图未检索到文档块: docCount={}", docUuids != null ? docUuids.size() : 0);
+            return MindMapResult.empty();
+        }
+        String context = buildContextWithPages(matches);
+        String subjectType = getSubjectType(null); // GENERAL 分类，学科级不做单文档学科推断
+        log.info("学科思维导图上下文构建完成: 文档数={}, 块数={}, mode={}, 耗时={}ms",
+                docUuids != null ? docUuids.size() : 0, matches.size(), studyMode, System.currentTimeMillis() - startTime);
+
+        List<ChatMessage> messages = buildMindMapMessages(context, null, subjectType, studyMode, examTrack);
+        return streamAndParse(null, messages, onToken);
+    }
+
+    /** 流式调用 LLM 并解析结果（单文档 / 学科级共用） */
+    private MindMapResult streamAndParse(Object logId, List<ChatMessage> messages, Consumer<String> onToken) {
         // 流式调用 LLM (DeepSeek 支持真正的流式回调)
         StringBuilder fullContent = new StringBuilder();
         AtomicReference<Throwable> errorRef = new AtomicReference<>();
@@ -243,20 +269,20 @@ public class AiMindMapGenerator extends AiGeneratorBase {
                     }
                     @Override
                     public void onCompleteResponse(ChatResponse response) {
-                        log.info("流式思维导图 LLM 完成: docId={}, 长度={}, 耗时={}ms",
-                                docId, fullContent.length(), System.currentTimeMillis() - llmStart);
+                        log.info("流式思维导图 LLM 完成: ref={}, 长度={}, 耗时={}ms",
+                                logId, fullContent.length(), System.currentTimeMillis() - llmStart);
                         latch.countDown();
                     }
                     @Override
                     public void onError(Throwable error) {
                         errorRef.set(error);
-                        log.error("流式思维导图 LLM 错误: docId={}, error={}", docId, error.getMessage(), error);
+                        log.error("流式思维导图 LLM 错误: ref={}, error={}", logId, error.getMessage(), error);
                         latch.countDown();
                     }
                 });
                 try {
                     if (!latch.await(5, java.util.concurrent.TimeUnit.MINUTES)) {
-                        log.error("流式思维导图 LLM 超时: docId={}", docId);
+                        log.error("流式思维导图 LLM 超时: ref={}", logId);
                         errorRef.set(new RuntimeException("LLM 调用超时"));
                     }
                 } catch (InterruptedException e) {
@@ -267,7 +293,7 @@ public class AiMindMapGenerator extends AiGeneratorBase {
                 return null;
             });
         } catch (Exception e) {
-            log.error("流式思维导图生成异常: docId={}, error={}", docId, e.getMessage(), e);
+            log.error("流式思维导图生成异常: ref={}, error={}", logId, e.getMessage(), e);
             String partial = cleanMarkdown(fullContent.toString());
             if (!partial.isBlank()) {
                 String title = extractTitle(partial);
@@ -281,12 +307,12 @@ public class AiMindMapGenerator extends AiGeneratorBase {
         if (parsed == null) {
             String cleaned = cleanMarkdown(rawResponse);
             if (!isValidMindMap(cleaned)) {
-                log.error("思维导图格式验证失败: docId={}, contentPreview={}", docId,
+                log.error("思维导图格式验证失败: ref={}, contentPreview={}", logId,
                         cleaned.substring(0, Math.min(300, cleaned.length())));
                 return MindMapResult.empty();
             }
             String title = extractTitle(cleaned);
-            log.warn("流式思维导图降级为纯 Markdown 模式: docId={}", docId);
+            log.warn("流式思维导图降级为纯 Markdown 模式: ref={}", logId);
             return MindMapResult.success(title, cleaned, null);
         }
         String markdown = cleanMarkdown(parsed.markmap);

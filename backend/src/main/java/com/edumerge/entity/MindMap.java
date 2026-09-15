@@ -19,6 +19,10 @@ public class MindMap {
     private Long id;
 
     private Long docId;
+
+    /** 学科空间 ID（学科级导图为该学科，docId 为 NULL） */
+    private Long subjectId;
+
     private Long deckId;
     private String content;
 

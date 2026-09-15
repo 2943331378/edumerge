@@ -42,6 +42,8 @@ interface Props {
   docId: number | null;
   docUuid: string | null;
   sessionId: number | null;
+  /** 学科模式：组卷范围为学科内全部文档（跨文档全真模考） */
+  subjectDocIds?: number[] | null;
   onClose: () => void;
 }
 
@@ -97,7 +99,7 @@ function barTextColor(rate: number): string {
 
 // ─── 主组件 ─────────────────────────────────────────────────
 
-export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props) {
+export function ExamSimulatorView({ docId, docUuid, sessionId, subjectDocIds = null, onClose }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   // ── 阶段状态
@@ -351,7 +353,8 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, onClose }: Props)
         count: questionCount,
         minutes: timeLimit,
       };
-      if (docId) body.docIds = [docId];
+      if (subjectDocIds && subjectDocIds.length > 0) body.docIds = subjectDocIds;
+      else if (docId) body.docIds = [docId];
       const result = await createExamSession(body, controller.signal);
       if (!mountedRef.current || abortRef.current !== controller) return;
       if (!result.quizzes || result.quizzes.length === 0) {

@@ -32,6 +32,8 @@ function parseNodeData(raw?: string): NodeDataItem[] | null {
 
 interface Props {
   docId: number | null;
+  /** 学科空间 ID：有值时进入学科模式（跨文档统一图谱），docId 相关能力停用 */
+  subjectId?: number | null;
   docStatus?: string | null;
   embedded?: boolean;
   onContextChange?: (hint: string) => void;
@@ -52,7 +54,7 @@ interface Props {
   onGenerated?: () => void;
 }
 
-export function MindMapView({ docId, docStatus, embedded, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange, onGenerated }: Props) {
+export function MindMapView({ docId, subjectId = null, docStatus, embedded, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange, onGenerated }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"list" | "viewer">("list");
   const [mindMaps, setMindMaps] = useState<MindMapRecord[]>([]);
@@ -78,23 +80,23 @@ export function MindMapView({ docId, docStatus, embedded, onContextChange, secti
     };
   }, []);
 
-  const isReady = docStatus === "COMPLETED";
+  const isReady = subjectId ? true : docStatus === "COMPLETED";
 
   // 加载列表
   const reloadList = useCallback(async () => {
-    if (!docId) { setMindMaps([]); return; }
+    if (!docId && !subjectId) { setMindMaps([]); return; }
     try {
-      const list = await listMindMaps(docId);
+      const list = await listMindMaps(docId ?? undefined, subjectId ?? undefined);
       setMindMaps(list);
     } catch { setMindMaps([]); toast.error("加载思维导图列表失败"); }
-  }, [docId]);
+  }, [docId, subjectId]);
 
-  useEffect(() => { reloadList(); setView("list"); setCurrentMap(null); lastGenerateAtRef.current = 0; }, [docId]);
+  useEffect(() => { reloadList(); setView("list"); setCurrentMap(null); lastGenerateAtRef.current = 0; }, [docId, subjectId]);
 
   // 生成思维导图（流式）
   const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   const handleGenerate = useCallback(() => {
-    if (!docId || generating) return;
+    if ((!docId && !subjectId) || generating) return;
     const now = Date.now();
     if (now - lastGenerateAtRef.current < 30_000) {
       toast.info("生成过于频繁，请稍后再试");
@@ -110,7 +112,8 @@ export function MindMapView({ docId, docStatus, embedded, onContextChange, secti
     setStreamingError(null);
     setStreamingProgress(0);
 
-    generateMindMapStream(docId, {
+    generateMindMapStream(docId ?? null, {
+      subjectId: subjectId ?? undefined,
       sectionContext: sectionContext || undefined,
       startChunk,
       endChunk,
@@ -157,7 +160,7 @@ export function MindMapView({ docId, docStatus, embedded, onContextChange, secti
         }
       },
     });
-  }, [docId, generating, sectionContext, startChunk, endChunk, reloadList, onGeneratingChange, onTriggerConsumed]);
+  }, [docId, subjectId, generating, sectionContext, startChunk, endChunk, reloadList, onGeneratingChange, onTriggerConsumed]);
 
   // 从大纲跳转自动触发
   // 防护: ① 命中即乐观消费（onTriggerConsumed 清除残留 trigger）
@@ -301,14 +304,16 @@ export function MindMapView({ docId, docStatus, embedded, onContextChange, secti
               <GitFork className="h-7 w-7 text-muted-foreground/40" />
             </div>
             <div className="text-center space-y-1.5">
-              <p className="text-sm font-medium">暂无思维导图</p>
+              <p className="text-sm font-medium">{subjectId ? "暂无学科统一图谱" : "暂无思维导图"}</p>
               <p className="text-xs text-muted-foreground/50 max-w-xs">
-                AI 将自动分析文档结构，生成可交互的思维导图
+                {subjectId
+                  ? "AI 将跨学科内全部文档提取知识点，归并成一张统一图谱"
+                  : "AI 将自动分析文档结构，生成可交互的思维导图"}
               </p>
             </div>
             <Button onClick={handleGenerate} disabled={!isReady} className="rounded-xl gap-2 h-10">
               <Sparkles className="h-4 w-4" />
-              一键生成思维导图
+              {subjectId ? "生成学科统一图谱" : "一键生成思维导图"}
             </Button>
           </div>
         ) : (

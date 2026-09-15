@@ -21,6 +21,10 @@ public class StudyNote {
     private Long id;
 
     private Long docId;
+
+    /** 学科空间 ID（学科级笔记为该学科，docId 为 NULL） */
+    private Long subjectId;
+
     private Long deckId;
     private String title;
     private String content;

@@ -6,7 +6,9 @@ import { useAuth } from "@/lib/auth-context";
 import {
   listHubDocuments, joinHubDocument, shareToHub, listMyShares, listSubjects,
   generateAiOutline, confirmAiGeneration, getAiGenerateStatus,
-  type DocRecord, type SubjectRecord, type AiOutline,
+  getHubCategories, previewHubDocument, unpublishHubDocument,
+  cancelAiGeneration, getAiQuota,
+  type DocRecord, type SubjectRecord, type AiOutline, type HubPreview,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/AppShell";
@@ -17,6 +19,7 @@ import { toast } from "sonner";
 import {
   ArrowLeft, Loader2, Search, Globe, Sparkles, Send, Plus, X,
   FileText, CheckCircle2, Clock, ShieldAlert, ChevronDown, GraduationCap, RefreshCw,
+  Eye, Undo2, Ban, ListTree,
 } from "lucide-react";
 
 type TabKey = "hub" | "ai" | "mine";
@@ -24,6 +27,7 @@ type TabKey = "hub" | "ai" | "mine";
 const SOURCE_BADGE: Record<string, { label: string; cls: string }> = {
   OFFICIAL: { label: "官方", cls: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300" },
   AI_GENERATED: { label: "AI 生成", cls: "bg-violet-100 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300" },
+  COMMUNITY: { label: "共建", cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" },
   UPLOAD: { label: "共建", cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" },
 };
 
@@ -93,17 +97,31 @@ export default function HubPage() {
 
 function HubTab() {
   const [docs, setDocs] = useState<DocRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [category, setCategory] = useState("");
   const [keyword, setKeyword] = useState("");
+  const [categories, setCategories] = useState<string[]>([]);
   const [subjects, setSubjects] = useState<SubjectRecord[]>([]);
   const [joinFor, setJoinFor] = useState<number | null>(null); // 展开学科选择的 docId
   const [joining, setJoining] = useState(false);
+  const [previewOf, setPreviewOf] = useState<number | null>(null);
+  const [preview, setPreview] = useState<HubPreview | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  const PAGE_SIZE = 12;
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setDocs(await listHubDocuments(category || undefined, keyword || undefined));
+      const resp = await listHubDocuments(category || undefined, keyword || undefined, 1, PAGE_SIZE);
+      setDocs(resp.items);
+      setTotal(resp.total);
+      setHasMore(resp.hasMore);
+      setPage(1);
     } catch {
       toast.error("加载广场失败");
     } finally {
@@ -112,6 +130,25 @@ function HubTab() {
   }, [category, keyword]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    getHubCategories().then(setCategories).catch(() => {});
+  }, []);
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const resp = await listHubDocuments(category || undefined, keyword || undefined, page + 1, PAGE_SIZE);
+      setDocs((prev) => [...prev, ...resp.items]);
+      setTotal(resp.total);
+      setHasMore(resp.hasMore);
+      setPage((p) => p + 1);
+    } catch {
+      toast.error("加载更多失败");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const openJoin = async (docId: number) => {
     setJoinFor(joinFor === docId ? null : docId);
@@ -133,7 +170,19 @@ function HubTab() {
     }
   };
 
-  const categories = Array.from(new Set(docs.map((d) => d.category).filter(Boolean))) as string[];
+  const openPreview = async (docId: number) => {
+    setPreviewOf(docId);
+    setPreview(null);
+    setPreviewLoading(true);
+    try {
+      setPreview(await previewHubDocument(docId));
+    } catch {
+      toast.error("预览加载失败");
+      setPreviewOf(null);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
 
   return (
     <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5">
@@ -163,6 +212,10 @@ function HubTab() {
           </div>
         )}
 
+        {!loading && total > 0 && (
+          <p className="text-xs text-muted-foreground -mt-1">共 {total} 份资料</p>
+        )}
+
         {loading ? (
           <div className="flex items-center justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
         ) : docs.length === 0 ? (
@@ -177,9 +230,16 @@ function HubTab() {
             {docs.map((d) => (
               <div key={d.id} className="rounded-xl bg-card border border-border/50 shadow-sm px-4 py-3 flex flex-col gap-2">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-medium truncate">{d.fileName.replace(/\.[^.]+$/, "")}</span>
+                      <button
+                        type="button"
+                        onClick={() => openPreview(d.id)}
+                        className="text-sm font-medium truncate hover:text-primary transition-colors text-left"
+                        title="查看资料预览"
+                      >
+                        {d.fileName.replace(/\.[^.]+$/, "")}
+                      </button>
                       {d.category && <Badge cls="bg-primary/10 text-primary">{d.category}</Badge>}
                       {d.yearLabel && <Badge cls="bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">{d.yearLabel}</Badge>}
                       {d.sourceType && SOURCE_BADGE[d.sourceType] && (
@@ -190,9 +250,14 @@ function HubTab() {
                       {d.ownerName ? `来自 ${d.ownerName} · ` : ""}{d.chunkCount ?? 0} 个知识块
                     </div>
                   </div>
-                  <Button size="sm" className="rounded-xl gap-1.5 shrink-0" onClick={() => openJoin(d.id)}>
-                    <Plus className="h-3.5 w-3.5" /> 加入学习
-                  </Button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button size="sm" variant="outline" className="rounded-xl gap-1.5" onClick={() => openPreview(d.id)}>
+                      <Eye className="h-3.5 w-3.5" /> 预览
+                    </Button>
+                    <Button size="sm" className="rounded-xl gap-1.5" onClick={() => openJoin(d.id)}>
+                      <Plus className="h-3.5 w-3.5" /> 加入学习
+                    </Button>
+                  </div>
                 </div>
                 {joinFor === d.id && (
                   <div className="rounded-lg bg-muted/40 border border-border/50 p-2 flex flex-col gap-1">
@@ -217,10 +282,100 @@ function HubTab() {
                 )}
               </div>
             ))}
+
+            {hasMore && (
+              <Button variant="outline" className="rounded-xl self-center" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? <><Loader2 className="h-4 w-4 animate-spin mr-1.5" />加载中…</> : "加载更多"}
+              </Button>
+            )}
           </div>
         )}
       </div>
+
+      {previewOf != null && (
+        <HubPreviewPanel
+          loading={previewLoading}
+          preview={preview}
+          onClose={() => { setPreviewOf(null); setPreview(null); }}
+          onJoin={() => { const id = previewOf; setPreviewOf(null); if (id != null) openJoin(id); }}
+        />
+      )}
     </div>
+  );
+}
+
+/** 资料预览弹层：元信息 + 大纲目录 + 快速加入 */
+function HubPreviewPanel({
+  loading, preview, onClose, onJoin,
+}: {
+  loading: boolean;
+  preview: HubPreview | null;
+  onClose: () => void;
+  onJoin: () => void;
+}) {
+  return (
+    <>
+      <div className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-sm" onClick={onClose} />
+      <div className="fixed z-[61] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(94vw,620px)] max-h-[80vh] rounded-2xl bg-card border border-border shadow-lg flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-border/50 shrink-0">
+          <p className="text-sm font-medium truncate">{preview?.title ?? "资料预览"}</p>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+
+        {loading ? (
+          <div className="flex items-center justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+        ) : !preview ? (
+          <p className="text-xs text-muted-foreground text-center py-10">加载失败</p>
+        ) : (
+          <>
+            <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {preview.category && <Badge cls="bg-primary/10 text-primary">{preview.category}</Badge>}
+                {preview.yearLabel && <Badge cls="bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">{preview.yearLabel}</Badge>}
+                {preview.sourceType && SOURCE_BADGE[preview.sourceType] && (
+                  <Badge cls={SOURCE_BADGE[preview.sourceType].cls}>{SOURCE_BADGE[preview.sourceType].label}</Badge>
+                )}
+                <span className="text-xs text-muted-foreground">
+                  {preview.chunkCount ?? 0} 个知识块
+                  {preview.ownerName ? ` · 来自 ${preview.ownerName}` : ""}
+                </span>
+              </div>
+
+              {preview.description && (
+                <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">{preview.description}</p>
+              )}
+
+              {preview.sections && preview.sections.length > 0 ? (
+                <div>
+                  <p className="text-xs font-medium text-foreground/70 mb-2 flex items-center gap-1.5">
+                    <ListTree className="h-3.5 w-3.5" /> 内容目录（{preview.sections.length} 章）
+                  </p>
+                  <div className="flex flex-col gap-1.5">
+                    {preview.sections.map((s, i) => (
+                      <div key={`${s.title}-${i}`} className="rounded-lg bg-muted/30 px-3 py-2">
+                        <p className="text-xs font-medium text-foreground/80">{i + 1}. {s.title}</p>
+                        {s.summary && <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">{s.summary}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">该资料暂无章节大纲。</p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 px-5 py-3 border-t border-border/50 shrink-0">
+              <Button variant="ghost" size="sm" onClick={onClose}>关闭</Button>
+              <Button size="sm" className="rounded-xl gap-1.5" onClick={onJoin}>
+                <Plus className="h-3.5 w-3.5" /> 加入我的学科
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -249,9 +404,18 @@ function AiTab() {
   const [outline, setOutline] = useState<AiOutline | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusText, setStatusText] = useState("");
+  const [quota, setQuota] = useState<{ used: number; limit: number; remaining: number } | null>(null);
+  const [generatingDocId, setGeneratingDocId] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
+
+  const refreshQuota = useCallback(() => {
+    getAiQuota().then(setQuota).catch(() => {});
+  }, []);
+
+  useEffect(() => { refreshQuota(); }, [refreshQuota]);
 
   const handleOutline = async () => {
     if (!topic.trim() || busy) return;
@@ -259,6 +423,20 @@ function AiTab() {
     try {
       setOutline(await generateAiOutline(topic.trim()));
       setPhase("outline");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "大纲生成失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 大纲不满意 → 重新生成（保留当前主题） */
+  const handleRegenerateOutline = async () => {
+    if (!topic.trim() || busy) return;
+    setBusy(true);
+    try {
+      setOutline(await generateAiOutline(topic.trim()));
+      toast.success("已重新生成大纲");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "大纲生成失败");
     } finally {
@@ -299,12 +477,34 @@ function AiTab() {
     try {
       const task = await confirmAiGeneration(topic.trim(), outline);
       setPhase("generating");
+      setGeneratingDocId(task.docId);
       setStatusText("AI 正在撰写各章节内容…");
       pollStatus(task.docId);
+      refreshQuota();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "启动生成失败");
+      refreshQuota();
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** 取消生成：删除占位文档，后台任务落盘前会中止 */
+  const handleCancelGeneration = async () => {
+    if (generatingDocId == null || cancelling) return;
+    setCancelling(true);
+    try {
+      await cancelAiGeneration(generatingDocId);
+      stopPoll();
+      setGeneratingDocId(null);
+      setPhase("outline");
+      setStatusText("已取消本次生成。");
+      refreshQuota();
+      toast.success("已取消生成");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "取消失败");
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -319,9 +519,16 @@ function AiTab() {
       <div className="max-w-2xl mx-auto flex flex-col gap-4">
         {phase === "input" && (
           <>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Sparkles className="h-4 w-4 text-violet-500" />
-              输入想学的主题，AI 生成结构化学习讲义，与上传文档同样支持出题、闪卡、对话。
+            <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+              <span className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-violet-500" />
+                输入想学的主题，AI 生成结构化学习讲义，与上传文档同样支持出题、闪卡、对话。
+              </span>
+              {quota && (
+                <span className={`text-xs shrink-0 tabular-nums ${quota.remaining === 0 ? "text-destructive" : ""}`}>
+                  今日剩余 {quota.remaining}/{quota.limit} 次
+                </span>
+              )}
             </div>
             <div className="flex gap-2">
               <Input
@@ -332,11 +539,14 @@ function AiTab() {
                 placeholder="如：操作系统 CPU 调度算法 / 高数定积分"
                 className="rounded-xl"
               />
-              <Button className="rounded-xl gap-1.5 shrink-0" onClick={handleOutline} disabled={busy || !topic.trim()}>
+              <Button className="rounded-xl gap-1.5 shrink-0" onClick={handleOutline} disabled={busy || !topic.trim() || quota?.remaining === 0}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                 生成大纲
               </Button>
             </div>
+            {quota?.remaining === 0 && (
+              <p className="text-xs text-destructive">今日 AI 生成次数已用完，明天自动重置。</p>
+            )}
           </>
         )}
 
@@ -349,6 +559,14 @@ function AiTab() {
                 className="font-medium rounded-xl"
                 placeholder="资料标题"
               />
+              <Button
+                variant="outline" size="sm" className="rounded-xl gap-1.5 shrink-0"
+                onClick={handleRegenerateOutline} disabled={busy}
+                title="对主题重新生成一版大纲"
+              >
+                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                重新生成大纲
+              </Button>
               <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => { setPhase("input"); setOutline(null); }}>
                 <X className="h-4 w-4" />
               </Button>
@@ -401,6 +619,13 @@ function AiTab() {
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
             <p className="text-sm text-muted-foreground">{statusText || "AI 正在撰写各章节内容…"}</p>
             <p className="text-xs text-muted-foreground/70">生成约需 1-2 分钟，可离开本页，完成后资料自动可用</p>
+            <Button
+              variant="outline" size="sm" className="rounded-xl gap-1.5 mt-1 border-destructive/30 text-destructive hover:bg-destructive/10"
+              onClick={handleCancelGeneration} disabled={cancelling}
+            >
+              {cancelling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />}
+              取消生成
+            </Button>
           </div>
         )}
 
@@ -421,6 +646,8 @@ function MySharesTab() {
   const [shareDocId, setShareDocId] = useState<number | null>(null);
   const [category, setCategory] = useState("");
   const [yearLabel, setYearLabel] = useState("");
+  const [categories, setCategories] = useState<string[]>([]);
+  const [revoking, setRevoking] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -434,6 +661,7 @@ function MySharesTab() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { getHubCategories().then(setCategories).catch(() => {}); }, []);
 
   const handleShare = async () => {
     if (shareDocId == null) return;
@@ -444,6 +672,20 @@ function MySharesTab() {
       load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "分享失败");
+    }
+  };
+
+  /** 撤回分享（待审核/已上架/未通过 → 恢复私有，可改分类后重新分享） */
+  const handleUnpublish = async (docId: number) => {
+    setRevoking(docId);
+    try {
+      await unpublishHubDocument(docId);
+      toast.success("已撤回分享");
+      load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "撤回失败");
+    } finally {
+      setRevoking(null);
     }
   };
 
@@ -460,12 +702,19 @@ function MySharesTab() {
         </div>
 
         {showShareForm && (
-          <div className="rounded-xl bg-card border border-border/50 p-4 flex flex-col gap-2">
+          <div className="rounded-xl bg-card border border-border/50 p-4 flex flex-col gap-2.5">
             <span className="text-sm font-medium">选择要分享的文档（需已处理完成）</span>
             <ShareDocPicker shareDocId={shareDocId} setShareDocId={setShareDocId} />
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs text-muted-foreground">分类（预定义，便于他人筛选）</span>
+              <div className="flex flex-wrap gap-1.5">
+                {categories.map((c) => (
+                  <CategoryChip key={c} active={category === c} label={c} onClick={() => setCategory(category === c ? "" : c)} />
+                ))}
+              </div>
+            </div>
             <div className="flex gap-2">
-              <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="分类（如 408 / 数学二）" className="rounded-xl h-9 text-sm" />
-              <Input value={yearLabel} onChange={(e) => setYearLabel(e.target.value)} placeholder="年份（可选，如 2026）" className="rounded-xl h-9 text-sm w-44 shrink-0" />
+              <Input value={yearLabel} onChange={(e) => setYearLabel(e.target.value)} placeholder="年份（可选，如 2026）" className="rounded-xl h-9 text-sm w-44" />
             </div>
             <Button size="sm" className="rounded-xl gap-1.5 self-end" disabled={shareDocId == null} onClick={handleShare}>
               <Send className="h-3.5 w-3.5" /> 提交审核
@@ -491,11 +740,26 @@ function MySharesTab() {
                 <div key={d.id} className="rounded-xl bg-card border border-border/50 shadow-sm px-4 py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-sm truncate">{d.fileName.replace(/\.[^.]+$/, "")}</div>
+                    {d.category && <div className="text-xs text-muted-foreground mt-0.5">分类：{d.category}</div>}
                     {d.statusMessage && d.visibility === "REJECTED" && (
                       <div className="text-xs text-destructive mt-0.5">{d.statusMessage}</div>
                     )}
                   </div>
-                  {badge && <Badge cls={badge.cls}><span className="inline-flex items-center gap-1">{badge.icon}{badge.label}</span></Badge>}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {badge && <Badge cls={badge.cls}><span className="inline-flex items-center gap-1">{badge.icon}{badge.label}</span></Badge>}
+                    {d.visibility !== "PRIVATE" && (
+                      <Button
+                        variant="ghost" size="sm"
+                        className="rounded-xl gap-1.5 text-muted-foreground hover:text-destructive"
+                        onClick={() => handleUnpublish(d.id)}
+                        disabled={revoking === d.id}
+                        title="撤回分享，恢复为私有文档"
+                      >
+                        {revoking === d.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />}
+                        撤回
+                      </Button>
+                    )}
+                  </div>
                 </div>
               );
             })}

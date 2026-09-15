@@ -34,7 +34,8 @@ public class AdminHubController {
     public Result<Void> review(@PathVariable Long docId, @RequestBody Map<String, Object> body) {
         boolean approve = Boolean.TRUE.equals(body.get("approve"));
         String reason = body.get("reason") == null ? null : body.get("reason").toString();
-        hubService.review(docId, approve, reason);
+        boolean official = Boolean.TRUE.equals(body.get("official"));
+        hubService.review(docId, approve, reason, official);
         return Result.success(approve ? "已通过审核" : "已拒绝", null);
     }
 }

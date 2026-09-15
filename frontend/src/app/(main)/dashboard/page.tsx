@@ -66,7 +66,10 @@ export default function DashboardPage() {
           >
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <BrandMark variant="header" />
+          {/* 品牌标（移动端专用：桌面端由侧栏 Logo 承担） */}
+          <div className="md:hidden">
+            <BrandMark variant="header" />
+          </div>
           <span className="text-sm font-medium text-foreground/70">个人中心</span>
         </div>
         <div className="flex items-center gap-1">

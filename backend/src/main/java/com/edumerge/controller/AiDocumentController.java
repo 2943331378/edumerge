@@ -71,6 +71,8 @@ public class AiDocumentController {
             throw new IllegalArgumentException("sections 不能为空");
         }
         Long userId = com.edumerge.security.SecurityUtils.getCurrentUserId();
+        // 每日配额（按用户，Redis 原子计数）
+        aiDocumentService.consumeQuota(userId);
         Map<String, Object> task = aiDocumentService.createGenerationTask(
                 userId, topic.trim(), title.trim(), description, sections);
         return Result.success("AI 生成任务已启动", task);
@@ -82,6 +84,23 @@ public class AiDocumentController {
         documentService.verifyOwnership(docId);
         Document doc = documentService.getById(docId);
         return Result.success(DtoMapper.toResponse(doc));
+    }
+
+    /** 取消生成（删除占位文档，后台任务落盘前会检查并中止） */
+    @PostMapping("/ai-generate/{docId}/cancel")
+    public Result<Void> cancel(@PathVariable Long docId) {
+        Long userId = com.edumerge.security.SecurityUtils.getCurrentUserId();
+        aiDocumentService.cancel(userId, docId);
+        return Result.success("已取消生成", null);
+    }
+
+    /** 今日剩余配额 */
+    @GetMapping("/ai-generate/quota")
+    public Result<Map<String, Object>> quota() {
+        Long userId = com.edumerge.security.SecurityUtils.getCurrentUserId();
+        int used = aiDocumentService.quotaUsed(userId);
+        int limit = aiDocumentService.quotaLimit();
+        return Result.success(Map.of("used", used, "limit", limit, "remaining", Math.max(limit - used, 0)));
     }
 
     private String str(Object o) {

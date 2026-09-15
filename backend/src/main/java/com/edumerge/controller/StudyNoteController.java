@@ -41,15 +41,18 @@ public class StudyNoteController {
     private final AiNoteGenerator aiNoteGenerator;
     private final CardDeckService cardDeckService;
     private final ExecutorService asyncExecutor;
+    private final com.edumerge.service.SubjectService subjectService;
 
     @Autowired
     public StudyNoteController(StudyNoteService studyNoteService, DocumentService documentService,
                                 AiNoteGenerator aiNoteGenerator, CardDeckService cardDeckService,
+                                com.edumerge.service.SubjectService subjectService,
                                 @Qualifier("asyncExecutor") ExecutorService asyncExecutor) {
         this.studyNoteService = studyNoteService;
         this.documentService = documentService;
         this.aiNoteGenerator = aiNoteGenerator;
         this.cardDeckService = cardDeckService;
+        this.subjectService = subjectService;
         this.asyncExecutor = asyncExecutor;
     }
 
@@ -64,7 +67,13 @@ public class StudyNoteController {
     }
 
     @GetMapping("/history")
-    public Result<List<Map<String, Object>>> getHistory(@RequestParam Long docId) {
+    public Result<List<Map<String, Object>>> getHistory(@RequestParam(required = false) Long docId,
+                                                         @RequestParam(required = false) Long subjectId) {
+        if (subjectId != null) {
+            subjectService.verifyOwnership(subjectId);
+            return Result.success(studyNoteService.listBySubject(subjectId).stream().map(studyNoteService::toMap).toList());
+        }
+        if (docId == null) throw new IllegalArgumentException("docId/subjectId 至少提供一个");
         documentService.verifyOwnership(docId);
         List<StudyNote> notes = studyNoteService.listByDocId(docId);
         return Result.success(notes.stream().map(studyNoteService::toMap).toList());
@@ -109,10 +118,86 @@ public class StudyNoteController {
     // TODO: 替换 Map<String, String> 为 GenerateNoteRequest DTO（复用 /generate 的 DTO）
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestBody Map<String, String> body, HttpServletResponse response) {
+        // 学科模式：跨学科内全部文档生成一份综合笔记
+        String subjectIdStr = body.get("subjectId");
+        if (subjectIdStr != null && !subjectIdStr.isBlank()) {
+            Long subjectId = Long.parseLong(subjectIdStr);
+            subjectService.verifyOwnership(subjectId);
+            List<String> subjectUuids = subjectService.listDocumentUuids(subjectId);
+            if (subjectUuids.isEmpty()) {
+                SseEmitter err = new SseEmitter();
+                err.completeWithError(new IllegalStateException("该学科下暂无可用文档"));
+                return err;
+            }
+            String requirements = body.get("requirements");
+            String studyMode = body.get("studyMode");
+            String examTrack = body.get("examTrack");
+
+            SseEmitter sEmitter = new SseEmitter(300_000L);
+            AtomicBoolean sCancelled = new AtomicBoolean(false);
+            AtomicBoolean sCompleted = new AtomicBoolean(false);
+            sEmitter.onTimeout(() -> { sCancelled.set(true); log.warn("学科笔记 SSE 超时"); });
+            sEmitter.onError(t -> sCancelled.set(true));
+            sEmitter.onCompletion(() -> sCancelled.set(true));
+            SecurityContext sSc = SecurityContextHolder.getContext();
+            final int[] sTokenCount = {0};
+            final int sEstimated = 2500;
+
+            CompletableFuture.runAsync(() -> {
+                SecurityContextHolder.setContext(sSc);
+                StringBuilder tokenBuffer = new StringBuilder();
+                final long[] lastFlush = {System.currentTimeMillis()};
+                try {
+                    AiNoteGenerator.StudyNoteResult result = aiNoteGenerator.generateStreamForSubject(
+                            subjectUuids, requirements, studyMode, examTrack,
+                            token -> {
+                                if (sCancelled.get()) return;
+                                tokenBuffer.append(token);
+                                sTokenCount[0]++;
+                                long now = System.currentTimeMillis();
+                                if (now - lastFlush[0] >= 50) {
+                                    int progress = Math.min(95, sTokenCount[0] * 100 / sEstimated);
+                                    emit(sEmitter, sCancelled, Map.of("token", tokenBuffer.toString(), "progress", progress));
+                                    tokenBuffer.setLength(0);
+                                    lastFlush[0] = now;
+                                }
+                            });
+                    if (!sCancelled.get() && !tokenBuffer.isEmpty()) {
+                        int progress = Math.min(95, sTokenCount[0] * 100 / sEstimated);
+                        emit(sEmitter, sCancelled, Map.of("token", tokenBuffer.toString(), "progress", progress));
+                    }
+                    if (sCancelled.get()) { sendDoneAndComplete(sEmitter, response, sCompleted); return; }
+                    if (result.isSuccess()) {
+                        CardDeck deck = cardDeckService.createForSubject(subjectId, "NOTE", result.getTitle());
+                        StudyNote saved = studyNoteService.createForSubject(subjectId, deck.getId(), result.getTitle(),
+                                result.getContent(), result.getSourceSummary(), result.getRequirements());
+                        Map<String, Object> meta = new LinkedHashMap<>();
+                        meta.put("deckId", deck.getId());
+                        meta.put("subjectId", subjectId);
+                        meta.put("title", result.getTitle());
+                        meta.put("content", result.getContent());
+                        meta.put("createdAt", saved.getCreatedAt() != null ? saved.getCreatedAt().toString() : null);
+                        emit(sEmitter, sCancelled, Map.of("done", meta, "progress", 100));
+                    } else {
+                        emit(sEmitter, sCancelled, Map.of("error", "笔记生成失败: 未从学科资料中提取到足够内容"));
+                    }
+                    sendDoneAndComplete(sEmitter, response, sCompleted);
+                } catch (Exception e) {
+                    log.error("学科流式笔记异常: {}", e.getMessage(), e);
+                    if (!sCancelled.get()) emit(sEmitter, sCancelled, Map.of("error", "系统异常: " + e.getMessage()));
+                    sendDoneAndComplete(sEmitter, response, sCompleted);
+                }
+            }, asyncExecutor).whenComplete((v, ex) -> {
+                if (ex != null) log.error("学科笔记异步任务异常", ex);
+                sendDoneAndComplete(sEmitter, response, sCompleted);
+            });
+            return sEmitter;
+        }
+
         String docIdStr = body.get("docId");
         if (docIdStr == null || docIdStr.isBlank()) {
             SseEmitter err = new SseEmitter();
-            err.completeWithError(new IllegalArgumentException("docId 不能为空"));
+            err.completeWithError(new IllegalArgumentException("docId/subjectId 至少提供一个"));
             return err;
         }
         Long docId = Long.parseLong(docIdStr);

@@ -555,7 +555,8 @@ export async function getMindMap(docId: number, signal?: AbortSignal): Promise<M
   return request<MindMapRecord>(`/mindmap?docId=${docId}`, { signal });
 }
 
-export async function listMindMaps(docId: number): Promise<MindMapRecord[]> {
+export async function listMindMaps(docId?: number, subjectId?: number): Promise<MindMapRecord[]> {
+  if (subjectId) return request<MindMapRecord[]>(`/mindmap/list?subjectId=${subjectId}`);
   return request<MindMapRecord[]>(`/mindmap/list?docId=${docId}`);
 }
 
@@ -642,23 +643,26 @@ function xhrSSE<T>(
   start(true);
 }
 
-/** 流式生成思维导图 — XHR + SSE */
+/** 流式生成思维导图 — XHR + SSE（传 subjectId 时为学科级跨文档统一图谱） */
 export function generateMindMapStream(
-  docId: number,
+  docId: number | null,
   opts: {
+    subjectId?: number;
     sectionContext?: string;
     startChunk?: number;
     endChunk?: number;
-    studyMode?: string;
     examTrack?: string;
     signal?: AbortSignal;
+    studyMode?: string;
     onToken: (token: string) => void;
     onProgress?: (progress: number) => void;
     onDone: (meta: MindMapRecord) => void;
     onError: (msg: string) => void;
   }
 ): void {
-  const params = new URLSearchParams({ docId: String(docId) });
+  const params = new URLSearchParams();
+  if (opts.subjectId) params.set("subjectId", String(opts.subjectId));
+  else params.set("docId", String(docId));
   if (opts.sectionContext) params.set("sectionContext", opts.sectionContext);
   if (opts.startChunk != null) params.set("startChunk", String(opts.startChunk));
   if (opts.endChunk != null) params.set("endChunk", String(opts.endChunk));
@@ -688,7 +692,8 @@ export async function getStudyNote(docId: number): Promise<StudyNoteRecord> {
   return request<StudyNoteRecord>(`/notes?docId=${docId}`);
 }
 
-export async function listNoteHistory(docId: number): Promise<StudyNoteRecord[]> {
+export async function listNoteHistory(docId?: number, subjectId?: number): Promise<StudyNoteRecord[]> {
+  if (subjectId) return request<StudyNoteRecord[]>(`/notes/history?subjectId=${subjectId}`);
   return request<StudyNoteRecord[]>(`/notes/history?docId=${docId}`);
 }
 
@@ -707,10 +712,11 @@ export async function generateStudyNote(docId: number, requirements?: string, si
   });
 }
 
-/** 流式生成笔记 — XHR + SSE */
+/** 流式生成笔记 — XHR + SSE（传 subjectId 时为学科级跨文档综合笔记） */
 export function generateStudyNoteStream(
-  docId: number,
+  docId: number | null,
   opts: {
+    subjectId?: number;
     requirements?: string;
     sectionContext?: string;
     startChunk?: number;
@@ -720,11 +726,13 @@ export function generateStudyNoteStream(
     signal?: AbortSignal;
     onToken: (token: string) => void;
     onProgress?: (progress: number) => void;
-    onDone: (meta: { deckId: number; docId: number; title: string; sourceSummary?: string; createdAt?: string }) => void;
+    onDone: (meta: { deckId: number; docId?: number; subjectId?: number; title: string; sourceSummary?: string; createdAt?: string }) => void;
     onError: (msg: string) => void;
   }
 ): void {
-  const body: Record<string, string> = { docId: String(docId) };
+  const body: Record<string, string> = {};
+  if (opts.subjectId) body.subjectId = String(opts.subjectId);
+  else body.docId = String(docId);
   if (opts.requirements) body.requirements = opts.requirements;
   if (opts.sectionContext) body.sectionContext = opts.sectionContext;
   if (opts.startChunk != null) body.startChunk = String(opts.startChunk);
@@ -1100,12 +1108,48 @@ export async function reorderSubjectDocuments(id: number, documentIds: number[])
 
 // ===== 资料广场 (Content Hub) =====
 
-export async function listHubDocuments(category?: string, keyword?: string): Promise<DocRecord[]> {
+export interface HubListResponse {
+  items: DocRecord[];
+  total: number;
+  page: number;
+  size: number;
+  hasMore: boolean;
+}
+
+export async function listHubDocuments(category?: string, keyword?: string, page = 1, size = 12): Promise<HubListResponse> {
   const params = new URLSearchParams();
   if (category) params.set("category", category);
   if (keyword) params.set("keyword", keyword);
-  const qs = params.toString();
-  return request<DocRecord[]>(`/hub/documents${qs ? `?${qs}` : ""}`);
+  params.set("page", String(page));
+  params.set("size", String(size));
+  return request<HubListResponse>(`/hub/documents?${params.toString()}`);
+}
+
+/** 预定义分类（与后端 HubCategories 一致） */
+export async function getHubCategories(): Promise<string[]> {
+  return request<string[]>("/hub/categories");
+}
+
+export interface HubPreview {
+  id: number;
+  title: string;
+  description?: string | null;
+  category?: string | null;
+  yearLabel?: string | null;
+  sourceType?: string | null;
+  chunkCount?: number | null;
+  ownerName?: string;
+  createdAt?: string;
+  sections?: { title: string; summary: string }[];
+}
+
+export async function previewHubDocument(docId: number): Promise<HubPreview> {
+  return request<HubPreview>(`/hub/documents/${docId}/preview`);
+}
+
+/** 撤回分享（本人） */
+export async function unpublishHubDocument(docId: number): Promise<void> {
+  return request<void>(`/hub/documents/${docId}/unpublish`, { method: "POST" });
 }
 
 export async function joinHubDocument(docId: number, subjectId: number): Promise<number> {
@@ -1158,16 +1202,54 @@ export async function getAiGenerateStatus(docId: number): Promise<DocRecord> {
   return request<DocRecord>(`/documents/ai-generate/${docId}/status`);
 }
 
+/** 取消 AI 生成（删除占位文档） */
+export async function cancelAiGeneration(docId: number): Promise<void> {
+  return request<void>(`/documents/ai-generate/${docId}/cancel`, { method: "POST" });
+}
+
+/** 今日 AI 生成配额 */
+export async function getAiQuota(): Promise<{ used: number; limit: number; remaining: number }> {
+  return request<{ used: number; limit: number; remaining: number }>("/documents/ai-generate/quota");
+}
+
+// ===== 站内通知 =====
+
+export interface NotificationRecord {
+  id: number;
+  type: string;
+  title: string;
+  content?: string | null;
+  link?: string | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export async function listNotifications(limit = 20): Promise<NotificationRecord[]> {
+  return request<NotificationRecord[]>(`/notifications?limit=${limit}`);
+}
+
+export async function getUnreadNotificationCount(): Promise<number> {
+  return request<number>("/notifications/unread-count");
+}
+
+export async function markNotificationRead(id: number): Promise<void> {
+  return request<void>(`/notifications/${id}/read`, { method: "PUT" });
+}
+
+export async function markAllNotificationsRead(): Promise<void> {
+  return request<void>("/notifications/read-all", { method: "PUT" });
+}
+
 // ===== 广场审核（管理员） =====
 
 export async function listPendingHubDocuments(): Promise<DocRecord[]> {
   return request<DocRecord[]>("/admin/hub/pending");
 }
 
-export async function reviewHubDocument(docId: number, approve: boolean, reason?: string): Promise<void> {
+export async function reviewHubDocument(docId: number, approve: boolean, reason?: string, official?: boolean): Promise<void> {
   return request<void>(`/admin/hub/${docId}/review`, {
     method: "POST",
-    body: JSON.stringify({ approve, reason }),
+    body: JSON.stringify({ approve, reason, official }),
   });
 }
 
@@ -1432,12 +1514,14 @@ export interface ConceptDocSource {
   mentionText?: string;
 }
 
-export async function getKnowledgeGraph(): Promise<KnowledgeGraphData | null> {
-  return request<KnowledgeGraphData | null>("/knowledge-graph");
+export async function getKnowledgeGraph(subjectId?: number): Promise<KnowledgeGraphData | null> {
+  const qs = subjectId ? `?subjectId=${subjectId}` : "";
+  return request<KnowledgeGraphData | null>(`/knowledge-graph${qs}`);
 }
 
-export async function generateKnowledgeGraph(): Promise<KnowledgeGraphData> {
-  return request<KnowledgeGraphData>("/knowledge-graph/generate", { method: "POST" });
+export async function generateKnowledgeGraph(subjectId?: number): Promise<KnowledgeGraphData> {
+  const qs = subjectId ? `?subjectId=${subjectId}` : "";
+  return request<KnowledgeGraphData>(`/knowledge-graph/generate${qs}`, { method: "POST" });
 }
 
 export async function getConceptDetail(conceptId: number): Promise<ConceptDetail> {

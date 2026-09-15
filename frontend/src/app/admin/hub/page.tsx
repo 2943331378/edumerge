@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { listPendingHubDocuments, reviewHubDocument, type DocRecord } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { ArrowLeft, Loader2, Inbox, Check, X } from "lucide-react";
+import { ArrowLeft, Loader2, Inbox, Check, X, ShieldCheck } from "lucide-react";
 
 /** 资料广场审核页（管理员）— /admin/** 由后端 hasRole("ADMIN") + 前端 middleware 双重保护 */
 export default function AdminHubPage() {
@@ -13,6 +13,7 @@ export default function AdminHubPage() {
   const [error, setError] = useState("");
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [reason, setReason] = useState("");
+  const [officialIds, setOfficialIds] = useState<Set<number>>(new Set());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -28,10 +29,20 @@ export default function AdminHubPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  const toggleOfficial = (docId: number) => {
+    setOfficialIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(docId)) next.delete(docId); else next.add(docId);
+      return next;
+    });
+  };
+
   const handleReview = async (docId: number, approve: boolean, rejectReason?: string) => {
     try {
-      await reviewHubDocument(docId, approve, rejectReason);
-      toast.success(approve ? "已通过并上架" : "已拒绝");
+      await reviewHubDocument(docId, approve, rejectReason, officialIds.has(docId));
+      toast.success(approve
+        ? (officialIds.has(docId) ? "已通过并标记为官方资料" : "已通过并上架")
+        : "已拒绝");
       setRejectId(null);
       setReason("");
       load();
@@ -79,6 +90,19 @@ export default function AdminHubPage() {
                     </Button>
                   ) : (
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleOfficial(d.id)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-all ${
+                          officialIds.has(d.id)
+                            ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300"
+                            : "border-border/60 text-muted-foreground hover:border-blue-300 hover:text-blue-600"
+                        }`}
+                        title="通过后标记为「官方」资料"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        官方
+                      </button>
                       <Button size="sm" className="rounded-lg gap-1" onClick={() => handleReview(d.id, true)}>
                         <Check className="h-3.5 w-3.5" /> 通过
                       </Button>

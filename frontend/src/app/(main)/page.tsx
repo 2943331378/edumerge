@@ -10,6 +10,7 @@ import { TutorWorkspace } from "@/components/chat/TutorWorkspace";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { ExamModeToggle, getTrackLabel } from "@/components/ExamModeToggle";
 import { AppSidebar, type UploadedDoc, type FolderInfo } from "@/components/app-sidebar";
+import { NotificationBell } from "@/components/NotificationBell";
 import { AppShell } from "@/components/shell/AppShell";
 import { useShell } from "@/components/shell/shell-context";
 import { listFolders, createFolder, deleteFolder, updateFolder, moveDocumentToFolder, updateStudyProfile, getStudyProfile, request } from "@/lib/api";
@@ -1101,7 +1102,8 @@ export default function HomePage() {
             >
               {collapsed ? <Menu className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </button>
-            <div className="hidden sm:block">
+            {/* 品牌标（移动端专用：桌面端由侧栏 Logo 承担，避免重复） */}
+            <div className="hidden sm:block md:hidden">
               <BrandMark variant="header" />
             </div>
             <div>
@@ -1125,6 +1127,7 @@ export default function HomePage() {
             )}
           </div>
           <div className="flex items-center gap-1">
+            <NotificationBell />
             <Button
               variant="ghost"
               size="icon"

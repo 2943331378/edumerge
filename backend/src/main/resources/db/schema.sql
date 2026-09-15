@@ -55,9 +55,22 @@ CREATE TABLE IF NOT EXISTS documents (
     INDEX idx_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='文档表';
 
+-- ===== 站内通知表 =====
+CREATE TABLE IF NOT EXISTS notifications (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '主键',
+    user_id BIGINT NOT NULL COMMENT '接收用户ID',
+    type VARCHAR(32) NOT NULL COMMENT 'HUB_APPROVED / HUB_REJECTED / SYSTEM',
+    title VARCHAR(200) NOT NULL COMMENT '通知标题',
+    content VARCHAR(500) COMMENT '通知内容',
+    link VARCHAR(200) COMMENT '前端跳转路径',
+    is_read TINYINT NOT NULL DEFAULT 0 COMMENT '是否已读',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_notification_user_read (user_id, is_read),
+    INDEX idx_notification_user_created (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='站内通知';
+
 -- ===== 学科空间表 =====
-CREATE TABLE IF NOT EXISTS subjects (
-    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '学科ID',
+CREATE TABLE IF NOT EXISTS subjects (    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '学科ID',
     user_id BIGINT NOT NULL COMMENT '归属用户ID',
     name VARCHAR(64) NOT NULL COMMENT '学科名称，如「408 计算机学科基础」',
     description VARCHAR(512) COMMENT '学科描述',

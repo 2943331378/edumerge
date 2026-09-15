@@ -43,6 +43,71 @@ public class KnowledgeGraphService {
         return generator.generate(userId);
     }
 
+    /** 触发 AI 生成（限定文档范围 — 学科空间概念图谱） */
+    @Transactional
+    public AiKnowledgeGraphGenerator.KnowledgeGraphResult generate(Long userId, List<Long> restrictDocIds) {
+        return generator.generate(userId, restrictDocIds);
+    }
+
+    /**
+     * 学科范围内的概念子图：仅保留来源文档 ∈ 学科文档的概念，
+     * 以及两端都在子集内的关系。
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getGraphBySubject(Long userId, Long subjectId, List<Long> subjectDocIds) {
+        if (subjectDocIds == null || subjectDocIds.isEmpty()) return null;
+        Set<Long> allow = new HashSet<>(subjectDocIds);
+
+        // 概念 → 文档 关联（仅取学科内文档）
+        List<ConceptDocument> scopedDocs = conceptDocMapper.selectList(
+                new LambdaQueryWrapper<ConceptDocument>().in(ConceptDocument::getDocId, subjectDocIds));
+        if (scopedDocs.isEmpty()) return null;
+
+        Map<Long, List<Long>> conceptDocMap = new HashMap<>();
+        for (ConceptDocument cd : scopedDocs) {
+            conceptDocMap.computeIfAbsent(cd.getConceptId(), k -> new ArrayList<>()).add(cd.getDocId());
+        }
+        Set<Long> conceptIds = conceptDocMap.keySet();
+
+        List<KnowledgeConcept> concepts = conceptMapper.selectList(
+                new LambdaQueryWrapper<KnowledgeConcept>()
+                        .eq(KnowledgeConcept::getUserId, userId)
+                        .in(KnowledgeConcept::getId, conceptIds));
+        if (concepts.isEmpty()) return null;
+
+        // 关系仅保留两端都在学科概念集合内的
+        Set<Long> keptIds = concepts.stream().map(KnowledgeConcept::getId).collect(Collectors.toSet());
+        List<ConceptRelationship> relations = relationMapper.selectList(
+                new LambdaQueryWrapper<ConceptRelationship>()
+                        .in(ConceptRelationship::getConceptIdA, keptIds)
+                        .in(ConceptRelationship::getConceptIdB, keptIds));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("subjectId", subjectId);
+        result.put("concepts", concepts.stream().map(c -> {
+            Map<String, Object> node = new LinkedHashMap<>();
+            node.put("id", c.getId());
+            node.put("name", c.getName());
+            node.put("definition", c.getDefinition());
+            node.put("importance", c.getImportanceScore());
+            List<Long> docs = conceptDocMap.getOrDefault(c.getId(), List.of());
+            node.put("documentCount", docs.stream().filter(allow::contains).distinct().count());
+            node.put("documentIds", docs);
+            return node;
+        }).toList());
+        result.put("relationships", relations.stream().map(r -> {
+            Map<String, Object> link = new LinkedHashMap<>();
+            link.put("id", r.getId());
+            link.put("sourceConceptId", r.getConceptIdA());
+            link.put("targetConceptId", r.getConceptIdB());
+            link.put("relationshipType", r.getRelationshipType());
+            link.put("description", r.getDescription());
+            link.put("strength", r.getStrength());
+            return link;
+        }).toList());
+        return result;
+    }
+
     /** 获取完整图谱数据 */
     @Transactional(readOnly = true)
     public Map<String, Object> getGraph(Long userId) {
