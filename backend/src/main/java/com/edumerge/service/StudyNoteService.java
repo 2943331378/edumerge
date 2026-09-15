@@ -73,6 +73,33 @@ public class StudyNoteService {
         return note;
     }
 
+    /** 学科级学习笔记（doc_id 为空，归属学科空间） */
+    @Transactional
+    public StudyNote createForSubject(Long subjectId, Long deckId, String title, String content,
+                                      String sourceSummary, String requirements) {
+        StudyNote note = StudyNote.builder()
+                .subjectId(subjectId)
+                .deckId(deckId)
+                .title(title)
+                .content(content)
+                .sourceSummary(sourceSummary)
+                .requirements(requirements)
+                .build();
+        studyNoteMapper.insert(note);
+        log.info("学科学习笔记已创建: id={}, subjectId={}, deckId={}, contentLen={}",
+                note.getId(), subjectId, deckId, content.length());
+        return note;
+    }
+
+    /** 学科级笔记列表 */
+    @Transactional(readOnly = true)
+    public List<StudyNote> listBySubject(Long subjectId) {
+        return studyNoteMapper.selectList(
+                new LambdaQueryWrapper<StudyNote>()
+                        .eq(StudyNote::getSubjectId, subjectId)
+                        .orderByDesc(StudyNote::getCreatedAt));
+    }
+
     @Transactional
     public StudyNote update(Long id, String content, String title) {
         StudyNote note = studyNoteMapper.selectById(id);

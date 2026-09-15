@@ -11,6 +11,8 @@ import {
 } from "@/lib/api";
 import { QuizView } from "@/components/QuizView";
 import { FlashcardView } from "@/components/FlashcardView";
+import { MindMapView } from "@/components/MindMapView";
+import { StudyNoteView } from "@/components/StudyNoteView";
 import { ChatRoom } from "@/components/chat/ChatRoom";
 import { isAnsweredCorrect } from "@/lib/answerJudge";
 import { cn } from "@/lib/utils";
@@ -23,6 +25,7 @@ import {
   ArrowLeft, Loader2, FileText, Plus, X, ArrowUp, ArrowDown,
   Layers, ListChecks, MessagesSquare, BarChart3, BookOpen,
   CalendarDays, Pencil, ChevronRight, CircleCheck, Circle,
+  GitFork, NotebookPen,
 } from "lucide-react";
 
 const SUBJECT_COLORS = [
@@ -30,12 +33,14 @@ const SUBJECT_COLORS = [
   "#a16207", "#15803d", "#0e7490", "#9333ea", "#475569",
 ];
 
-type TabKey = "docs" | "quiz" | "flashcard" | "chat" | "stats";
+type TabKey = "docs" | "quiz" | "flashcard" | "mindmap" | "note" | "chat" | "stats";
 
 const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
   { key: "docs", label: "文档", icon: <FileText className="h-4 w-4" /> },
   { key: "quiz", label: "测验", icon: <ListChecks className="h-4 w-4" /> },
   { key: "flashcard", label: "闪卡", icon: <Layers className="h-4 w-4" /> },
+  { key: "mindmap", label: "图谱", icon: <GitFork className="h-4 w-4" /> },
+  { key: "note", label: "笔记", icon: <NotebookPen className="h-4 w-4" /> },
   { key: "chat", label: "对话", icon: <MessagesSquare className="h-4 w-4" /> },
   { key: "stats", label: "统计", icon: <BarChart3 className="h-4 w-4" /> },
 ];
@@ -233,6 +238,14 @@ export default function SubjectDetailPage() {
         ) : tab === "chat" ? (
           <div className="flex-1 min-h-0">
             <ChatRoom docUuid={null} docId={null} subjectId={subjectId} activityType="SUBJECT_CHAT" contextHint={null} />
+          </div>
+        ) : tab === "mindmap" ? (
+          <div className="flex-1 min-h-0">
+            <MindMapView docId={null} subjectId={subjectId} docStatus="COMPLETED" />
+          </div>
+        ) : tab === "note" ? (
+          <div className="flex-1 min-h-0">
+            <StudyNoteView docId={null} subjectId={subjectId} docStatus="COMPLETED" />
           </div>
         ) : (
           <StatsTab subjectId={subjectId} />

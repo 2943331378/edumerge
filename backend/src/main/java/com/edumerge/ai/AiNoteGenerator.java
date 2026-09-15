@@ -114,7 +114,34 @@ public class AiNoteGenerator extends AiGeneratorBase {
 
         // 流式调用 LLM (DeepSeek 支持真正的流式回调)
         List<ChatMessage> messages = buildNoteMessages(context, requirements, sectionContext, subjectGuide, studyMode, examTrack);
+        return streamAndParseNote(docId, messages, matches, requirements, onToken);
+    }
 
+    /**
+     * 学科级流式生成：跨学科内全部文档检索（无单一 docId）。
+     */
+    public StudyNoteResult generateStreamForSubject(List<String> docUuids, String requirements,
+                                                     String studyMode, String examTrack, Consumer<String> onToken) {
+        long startTime = System.currentTimeMillis();
+        List<EmbeddingMatch<TextSegment>> matches = retrieveTopChunksByDocUuids(docUuids, 18,
+                "学习笔记 摘要 总结 章节要点 核心概念 关键知识点 方法 原理 辨析 易错点 对比 应用场景 跨文档关联");
+        if (matches.isEmpty()) {
+            log.warn("学科笔记未检索到文档块: docCount={}", docUuids != null ? docUuids.size() : 0);
+            return StudyNoteResult.empty();
+        }
+        String context = buildContext(matches);
+        String subjectGuide = buildNoteSubjectGuide(getSubjectType(null));
+        log.info("学科笔记上下文构建完成: 文档数={}, 块数={}, mode={}, 耗时={}ms",
+                docUuids != null ? docUuids.size() : 0, matches.size(), studyMode, System.currentTimeMillis() - startTime);
+
+        List<ChatMessage> messages = buildNoteMessages(context, requirements, null, subjectGuide, studyMode, examTrack);
+        return streamAndParseNote(null, messages, matches, requirements, onToken);
+    }
+
+    /** 流式调用 LLM 并组装结果（单文档 / 学科级共用） */
+    private StudyNoteResult streamAndParseNote(Object logId, List<ChatMessage> messages,
+                                                List<EmbeddingMatch<TextSegment>> matches,
+                                                String requirements, Consumer<String> onToken) {
         StringBuilder fullContent = new StringBuilder();
         AtomicReference<Throwable> errorRef = new AtomicReference<>();
         java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
@@ -129,20 +156,20 @@ public class AiNoteGenerator extends AiGeneratorBase {
                     }
                     @Override
                     public void onCompleteResponse(ChatResponse response) {
-                        log.info("流式笔记 LLM 完成: docId={}, 长度={}, 耗时={}ms",
-                                docId, fullContent.length(), System.currentTimeMillis() - llmStart);
+                        log.info("流式笔记 LLM 完成: ref={}, 长度={}, 耗时={}ms",
+                                logId, fullContent.length(), System.currentTimeMillis() - llmStart);
                         latch.countDown();
                     }
                     @Override
                     public void onError(Throwable error) {
                         errorRef.set(error);
-                        log.error("流式笔记 LLM 错误: docId={}, error={}", docId, error.getMessage(), error);
+                        log.error("流式笔记 LLM 错误: ref={}, error={}", logId, error.getMessage(), error);
                         latch.countDown();
                     }
                 });
                 try {
                     if (!latch.await(5, java.util.concurrent.TimeUnit.MINUTES)) {
-                        log.error("流式笔记 LLM 超时: docId={}", docId);
+                        log.error("流式笔记 LLM 超时: ref={}", logId);
                         errorRef.set(new RuntimeException("LLM 调用超时"));
                     }
                 } catch (InterruptedException e) {
@@ -153,7 +180,7 @@ public class AiNoteGenerator extends AiGeneratorBase {
                 return null;
             });
         } catch (Exception e) {
-            log.error("流式笔记生成异常: docId={}, error={}", docId, e.getMessage(), e);
+            log.error("流式笔记生成异常: ref={}, error={}", logId, e.getMessage(), e);
             String partial = cleanMarkdown(fullContent.toString());
             if (!partial.isBlank()) {
                 String title = extractTitle(partial);

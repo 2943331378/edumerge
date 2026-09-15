@@ -83,6 +83,36 @@ public class MindMapService {
         return entity;
     }
 
+    /** 学科级思维导图（doc_id 为空，归属学科空间） */
+    @Transactional
+    public MindMap createForSubject(Long subjectId, Long deckId, String content, String nodeData) {
+        MindMap entity = MindMap.builder()
+                .subjectId(subjectId).deckId(deckId).content(content).nodeData(nodeData).build();
+        mindMapMapper.insert(entity);
+        log.info("学科思维导图已创建: id={}, subjectId={}, deckId={}, contentLen={}",
+                entity.getId(), subjectId, deckId, content.length());
+        return entity;
+    }
+
+    /** 学科级思维导图列表 */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listMindMapsBySubject(Long subjectId) {
+        List<CardDeck> decks = cardDeckService.listBySubjectIdAndType(subjectId, "MIND_MAP");
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (CardDeck deck : decks) {
+            MindMap mm = getByDeckId(deck.getId());
+            if (mm != null) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("deckId", deck.getId());
+                item.put("subjectId", subjectId);
+                item.put("title", deck.getTitle());
+                item.put("createdAt", mm.getCreatedAt() != null ? mm.getCreatedAt().toString() : null);
+                result.add(item);
+            }
+        }
+        return result;
+    }
+
     @Transactional
     public void deleteByDocId(Long docId) {
         mindMapMapper.delete(

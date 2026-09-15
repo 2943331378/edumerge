@@ -40,20 +40,29 @@ public class MindMapController {
     private final AiMindMapGenerator aiMindMapGenerator;
     private final CardDeckService cardDeckService;
     private final ExecutorService asyncExecutor;
+    private final com.edumerge.service.SubjectService subjectService;
 
     @Autowired
     public MindMapController(MindMapService mindMapService, DocumentService documentService,
                               AiMindMapGenerator aiMindMapGenerator, CardDeckService cardDeckService,
+                              com.edumerge.service.SubjectService subjectService,
                               @Qualifier("asyncExecutor") ExecutorService asyncExecutor) {
         this.mindMapService = mindMapService;
         this.documentService = documentService;
         this.aiMindMapGenerator = aiMindMapGenerator;
         this.cardDeckService = cardDeckService;
+        this.subjectService = subjectService;
         this.asyncExecutor = asyncExecutor;
     }
 
     @GetMapping("/list")
-    public Result<List<Map<String, Object>>> listMindMaps(@RequestParam Long docId) {
+    public Result<List<Map<String, Object>>> listMindMaps(@RequestParam(required = false) Long docId,
+                                                          @RequestParam(required = false) Long subjectId) {
+        if (subjectId != null) {
+            subjectService.verifyOwnership(subjectId);
+            return Result.success(mindMapService.listMindMapsBySubject(subjectId));
+        }
+        if (docId == null) throw new IllegalArgumentException("docId/subjectId 至少提供一个");
         documentService.verifyOwnership(docId);
         return Result.success(mindMapService.listMindMaps(docId));
     }
@@ -77,13 +86,86 @@ public class MindMapController {
 
     /** 流式生成思维导图 — SSE 逐 token 推送 + 进度估算 */
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(@RequestParam Long docId,
+    public SseEmitter stream(@RequestParam(required = false) Long docId,
+                              @RequestParam(required = false) Long subjectId,
                               @RequestParam(required = false) String sectionContext,
                               @RequestParam(required = false) Integer startChunk,
                               @RequestParam(required = false) Integer endChunk,
                               @RequestParam(required = false) String studyMode,
                               @RequestParam(required = false) String examTrack,
                               HttpServletResponse response) {
+        // 学科模式：检索与落库都按学科空间（跨文档统一图谱）
+        if (subjectId != null) {
+            subjectService.verifyOwnership(subjectId);
+            List<String> subjectUuids = subjectService.listDocumentUuids(subjectId);
+            if (subjectUuids.isEmpty()) {
+                SseEmitter err = new SseEmitter();
+                err.completeWithError(new IllegalStateException("该学科下暂无可用文档"));
+                return err;
+            }
+            SseEmitter subjectEmitter = new SseEmitter(300_000L);
+            AtomicBoolean subjectCancelled = new AtomicBoolean(false);
+            AtomicBoolean subjectCompleted = new AtomicBoolean(false);
+            subjectEmitter.onTimeout(() -> { subjectCancelled.set(true); log.warn("学科思维导图 SSE 超时"); });
+            subjectEmitter.onError(t -> subjectCancelled.set(true));
+            subjectEmitter.onCompletion(() -> subjectCancelled.set(true));
+            SecurityContext subjectSc = SecurityContextHolder.getContext();
+            final int[] subjectTokenCount = {0};
+            CompletableFuture.runAsync(() -> {
+                SecurityContextHolder.setContext(subjectSc);
+                StringBuilder tokenBuffer = new StringBuilder();
+                final long[] lastFlush = {System.currentTimeMillis()};
+                try {
+                    AiMindMapGenerator.MindMapResult result = aiMindMapGenerator.generateStreamForSubject(
+                            subjectUuids, studyMode, examTrack,
+                            token -> {
+                                if (subjectCancelled.get()) return;
+                                tokenBuffer.append(token);
+                                subjectTokenCount[0]++;
+                                long now = System.currentTimeMillis();
+                                if (now - lastFlush[0] >= 50) {
+                                    int progress = Math.min(95, subjectTokenCount[0] * 100 / 1200);
+                                    emit(subjectEmitter, subjectCancelled, Map.of("token", tokenBuffer.toString(), "progress", progress));
+                                    tokenBuffer.setLength(0);
+                                    lastFlush[0] = now;
+                                }
+                            });
+                    if (!subjectCancelled.get() && !tokenBuffer.isEmpty()) {
+                        emit(subjectEmitter, subjectCancelled, Map.of("token", tokenBuffer.toString(), "progress", 95));
+                    }
+                    if (subjectCancelled.get()) { sendDoneAndComplete(subjectEmitter, response, subjectCompleted); return; }
+                    if (result.isSuccess()) {
+                        CardDeck deck = cardDeckService.createForSubject(subjectId, "MIND_MAP", result.getTitle());
+                        MindMap saved = mindMapService.createForSubject(subjectId, deck.getId(), result.getContent(), result.getNodeData());
+                        Map<String, Object> meta = new LinkedHashMap<>();
+                        meta.put("deckId", deck.getId());
+                        meta.put("subjectId", subjectId);
+                        meta.put("title", result.getTitle());
+                        meta.put("content", result.getContent());
+                        if (result.getNodeData() != null) meta.put("nodeData", result.getNodeData());
+                        meta.put("createdAt", saved.getCreatedAt() != null ? saved.getCreatedAt().toString() : null);
+                        emit(subjectEmitter, subjectCancelled, Map.of("done", meta, "progress", 100));
+                    } else {
+                        emit(subjectEmitter, subjectCancelled, Map.of("error", "思维导图生成失败: 未从学科资料中提取到足够内容"));
+                    }
+                    sendDoneAndComplete(subjectEmitter, response, subjectCompleted);
+                } catch (Exception e) {
+                    log.error("学科流式思维导图异常: {}", e.getMessage(), e);
+                    if (!subjectCancelled.get()) emit(subjectEmitter, subjectCancelled, Map.of("error", "系统异常: " + e.getMessage()));
+                    sendDoneAndComplete(subjectEmitter, response, subjectCompleted);
+                }
+            }, asyncExecutor).whenComplete((v, ex) -> {
+                if (ex != null) log.error("学科思维导图异步任务异常", ex);
+                sendDoneAndComplete(subjectEmitter, response, subjectCompleted);
+            });
+            return subjectEmitter;
+        }
+
+        if (docId == null) {
+            SseEmitter err = new SseEmitter();
+            err.completeWithError(new IllegalArgumentException("docId/subjectId 至少提供一个"));
+            return err;
+        }
         documentService.verifyOwnership(docId);
         Document doc = documentService.getById(docId);
         if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {

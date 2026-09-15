@@ -555,7 +555,8 @@ export async function getMindMap(docId: number, signal?: AbortSignal): Promise<M
   return request<MindMapRecord>(`/mindmap?docId=${docId}`, { signal });
 }
 
-export async function listMindMaps(docId: number): Promise<MindMapRecord[]> {
+export async function listMindMaps(docId?: number, subjectId?: number): Promise<MindMapRecord[]> {
+  if (subjectId) return request<MindMapRecord[]>(`/mindmap/list?subjectId=${subjectId}`);
   return request<MindMapRecord[]>(`/mindmap/list?docId=${docId}`);
 }
 
@@ -642,23 +643,26 @@ function xhrSSE<T>(
   start(true);
 }
 
-/** 流式生成思维导图 — XHR + SSE */
+/** 流式生成思维导图 — XHR + SSE（传 subjectId 时为学科级跨文档统一图谱） */
 export function generateMindMapStream(
-  docId: number,
+  docId: number | null,
   opts: {
+    subjectId?: number;
     sectionContext?: string;
     startChunk?: number;
     endChunk?: number;
-    studyMode?: string;
     examTrack?: string;
     signal?: AbortSignal;
+    studyMode?: string;
     onToken: (token: string) => void;
     onProgress?: (progress: number) => void;
     onDone: (meta: MindMapRecord) => void;
     onError: (msg: string) => void;
   }
 ): void {
-  const params = new URLSearchParams({ docId: String(docId) });
+  const params = new URLSearchParams();
+  if (opts.subjectId) params.set("subjectId", String(opts.subjectId));
+  else params.set("docId", String(docId));
   if (opts.sectionContext) params.set("sectionContext", opts.sectionContext);
   if (opts.startChunk != null) params.set("startChunk", String(opts.startChunk));
   if (opts.endChunk != null) params.set("endChunk", String(opts.endChunk));
@@ -688,7 +692,8 @@ export async function getStudyNote(docId: number): Promise<StudyNoteRecord> {
   return request<StudyNoteRecord>(`/notes?docId=${docId}`);
 }
 
-export async function listNoteHistory(docId: number): Promise<StudyNoteRecord[]> {
+export async function listNoteHistory(docId?: number, subjectId?: number): Promise<StudyNoteRecord[]> {
+  if (subjectId) return request<StudyNoteRecord[]>(`/notes/history?subjectId=${subjectId}`);
   return request<StudyNoteRecord[]>(`/notes/history?docId=${docId}`);
 }
 
@@ -707,10 +712,11 @@ export async function generateStudyNote(docId: number, requirements?: string, si
   });
 }
 
-/** 流式生成笔记 — XHR + SSE */
+/** 流式生成笔记 — XHR + SSE（传 subjectId 时为学科级跨文档综合笔记） */
 export function generateStudyNoteStream(
-  docId: number,
+  docId: number | null,
   opts: {
+    subjectId?: number;
     requirements?: string;
     sectionContext?: string;
     startChunk?: number;
@@ -720,11 +726,13 @@ export function generateStudyNoteStream(
     signal?: AbortSignal;
     onToken: (token: string) => void;
     onProgress?: (progress: number) => void;
-    onDone: (meta: { deckId: number; docId: number; title: string; sourceSummary?: string; createdAt?: string }) => void;
+    onDone: (meta: { deckId: number; docId?: number; subjectId?: number; title: string; sourceSummary?: string; createdAt?: string }) => void;
     onError: (msg: string) => void;
   }
 ): void {
-  const body: Record<string, string> = { docId: String(docId) };
+  const body: Record<string, string> = {};
+  if (opts.subjectId) body.subjectId = String(opts.subjectId);
+  else body.docId = String(docId);
   if (opts.requirements) body.requirements = opts.requirements;
   if (opts.sectionContext) body.sectionContext = opts.sectionContext;
   if (opts.startChunk != null) body.startChunk = String(opts.startChunk);
