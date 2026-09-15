@@ -15,6 +15,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { MathText } from "@/components/MathText";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -850,7 +851,7 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, subjectDocIds = n
                 {/* 题干 */}
                 <Card className="rounded-2xl border-border/60 shadow-sm">
                   <CardContent className="p-4 sm:p-6">
-                    <p className="text-[13px] sm:text-sm leading-relaxed text-foreground/85">{quiz?.question}</p>
+                    <p className="text-[13px] sm:text-sm leading-relaxed text-foreground/85"><MathText text={quiz?.question} /></p>
                   </CardContent>
                 </Card>
 
@@ -911,7 +912,7 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, subjectDocIds = n
                               <span className="h-5 w-5 rounded-md border-2 border-muted-foreground/25" />
                             )}
                             <span className="text-muted-foreground text-xs w-7 text-center">{letter}</span>
-                            {opt}
+                            <MathText text={opt} />
                           </span>
                         </button>
                       );
@@ -941,7 +942,7 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, subjectDocIds = n
                               "flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-medium",
                               isSelected ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground/60",
                             )}>{letter}</span>
-                            <span>{opt}</span>
+                            <span><MathText text={opt} /></span>
                           </div>
                         </button>
                       );
@@ -1222,7 +1223,7 @@ function WeakQuizCard({ item, defaultOpen }: { item: { quizId: number; question:
         onClick={() => setOpen((v) => !v)}
         className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-muted/20 transition-colors"
       >
-        <span className="text-xs text-foreground/80 pr-2 line-clamp-1">{item.question}</span>
+        <span className="text-xs text-foreground/80 pr-2 line-clamp-1"><MathText text={item.question} /></span>
         {open ? <ChevronUp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
       </button>
       {open && (
@@ -1233,12 +1234,12 @@ function WeakQuizCard({ item, defaultOpen }: { item: { quizId: number; question:
           </div>
           <div className="flex items-start gap-2 text-xs">
             <span className="text-muted-foreground shrink-0">正确答案:</span>
-            <span className="text-lime-600 dark:text-lime-400 font-medium">{item.correctAnswer}</span>
+            <span className="text-lime-600 dark:text-lime-400 font-medium"><MathText text={item.correctAnswer} /></span>
           </div>
           {item.explanation && (
             <div className="flex items-start gap-2 text-xs">
               <span className="text-muted-foreground shrink-0">解析:</span>
-              <span className="text-foreground/65">{item.explanation}</span>
+              <span className="text-foreground/65"><MathText text={item.explanation} /></span>
             </div>
           )}
         </div>

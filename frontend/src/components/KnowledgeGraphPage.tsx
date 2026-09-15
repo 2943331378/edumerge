@@ -17,9 +17,7 @@ import {
   GitBranch, Sparkles, Loader2, RotateCw, Search,
   X, FileText, MessageSquare, ArrowUpRight,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeSanitize from "rehype-sanitize";
+import { MathMarkdown } from "@/components/MathMarkdown";
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 
@@ -549,9 +547,9 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat, onSe
                     <div>
                       <span className="text-[11px] text-muted-foreground/60 uppercase tracking-wider">定义</span>
                       <div className="mt-1 text-xs text-muted-foreground leading-relaxed prose prose-sm dark:prose-invert max-w-none">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+                        <MathMarkdown sanitize>
                           {selectedDetail.concept.definition}
-                        </ReactMarkdown>
+                        </MathMarkdown>
                       </div>
                     </div>
                   )}

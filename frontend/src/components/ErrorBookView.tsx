@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import type { ErrorBookItem } from "@/lib/api";
 import { listErrorBook, listMasteredQuizzes, markQuizMastered, unmarkQuizMastered } from "@/lib/api";
 import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
+import { MathText } from "@/components/MathText";
 import { isAnswerMatch, isMultiCorrect, isAnsweredCorrect, isBlankAnswer } from "@/lib/answerJudge";
 import {
   BookX,
@@ -422,7 +423,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
             {/* Question */}
             <Card className="rounded-2xl border-border/60 shadow-sm">
               <CardContent className="p-6">
-                <p className="text-sm leading-relaxed text-foreground/85">{retakeCurrent.question}</p>
+                <p className="text-sm leading-relaxed text-foreground/85"><MathText text={retakeCurrent.question} /></p>
               </CardContent>
             </Card>
 
@@ -498,7 +499,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                       <div className="flex items-center gap-2">
                         {showCorrect && <Check className="h-4 w-4 shrink-0 text-teal-500" />}
                         {showWrong && <X className="h-4 w-4 shrink-0 text-destructive" />}
-                        <span>{opt}</span>
+                        <span><MathText text={opt} /></span>
                       </div>
                     </button>
                   );
@@ -539,7 +540,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                     {isCorrect ? "解析" : "答错了，看看解析"}
                   </span>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    {retakeCurrent.explanation}
+                    <MathText text={retakeCurrent.explanation} />
                   </p>
                 </CardContent>
               </Card>
@@ -593,7 +594,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
           {/* Question */}
           <Card className="rounded-2xl border-border/60 shadow-sm">
             <CardContent className="p-6">
-              <p className="text-sm leading-relaxed text-foreground/85">{current?.question}</p>
+              <p className="text-sm leading-relaxed text-foreground/85"><MathText text={current?.question} /></p>
             </CardContent>
           </Card>
 
@@ -626,7 +627,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                     )}>
                       {isAnswerMatch(selected, current.answer)
                         ? <><Check className="h-4 w-4 shrink-0" /><span>正确！</span></>
-                        : <><X className="h-4 w-4 shrink-0" /><span>正确答案: <strong>{current.answer}</strong></span></>
+                        : <><X className="h-4 w-4 shrink-0" /><span>正确答案: <strong><MathText text={current.answer} /></strong></span></>
                       }
                     </div>
                   )}
@@ -670,7 +671,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                       <div className="flex items-center gap-2">
                         {showCorrect && <Check className="h-4 w-4 shrink-0 text-teal-500" />}
                         {showWrong && <X className="h-4 w-4 shrink-0 text-destructive" />}
-                        <span>{opt}</span>
+                        <span><MathText text={opt} /></span>
                       </div>
                     </button>
                   );
@@ -723,7 +724,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                 <span className="text-[11px] font-medium text-muted-foreground/50 uppercase tracking-wider">
                   解析
                 </span>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{current.explanation}</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground"><MathText text={current.explanation} /></p>
               </CardContent>
             </Card>
           )}

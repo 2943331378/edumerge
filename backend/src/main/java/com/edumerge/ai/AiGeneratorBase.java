@@ -2,6 +2,7 @@ package com.edumerge.ai;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.ai.model.ModelContextHolder;
+import com.edumerge.ai.prompt.MathFormatRules;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.DocumentChunk;
 import com.edumerge.mapper.DocumentChunkMapper;
@@ -251,6 +252,8 @@ public abstract class AiGeneratorBase {
                 # 基本规则
                 - 严格基于文档内容，严禁编造文档外信息
                 - 使用简体中文输出；英文文档需翻译归纳，关键术语首次出现保留英文原词（如"自适应学习（adaptive learning）"）
+
+                """ + MathFormatRules.RULES + """
 
                 # 深度要求
                 - 面向考试和深度理解，不要停留在"是什么"层面，要覆盖"为什么"和"怎么用"

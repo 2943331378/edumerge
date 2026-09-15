@@ -14,8 +14,7 @@ import { toast } from "sonner";
 import type { MindMapRecord } from "@/lib/api";
 import { listMindMaps, getMindMapDetail, generateMindMapStream, deleteMindMap } from "@/lib/api";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { MathMarkdown } from "@/components/MathMarkdown";
 import { MindMapViewer } from "./MindMapViewer";
 import type { NodeDataItem } from "./MindMapNodePanel";
 
@@ -285,7 +284,7 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
                   </div>
                 )}
                 <article className="max-w-none">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingContent}</ReactMarkdown>
+                  <MathMarkdown>{streamingContent}</MathMarkdown>
                 </article>
               </CardContent>
             </Card>

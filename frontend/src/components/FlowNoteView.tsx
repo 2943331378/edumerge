@@ -15,9 +15,7 @@ import {
   Sparkles, Plus, RotateCw, Trash2, Check, Loader2,
   FileText, Download, BarChart3,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeSanitize from "rehype-sanitize";
+import { MathMarkdown } from "@/components/MathMarkdown";
 
 interface Props {
   docId: number | null;
@@ -354,9 +352,9 @@ export function FlowNoteView({ docId, docStatus, embedded, onContextChange, onGe
                       "pamber-code:text-xs pamber-code:bg-muted/60 pamber-code:rounded pamber-code:px-1.5 pamber-code:py-0.5",
                       headerBg,
                     )}>
-                      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+                      <MathMarkdown sanitize>
                         {entry.content}
-                      </ReactMarkdown>
+                      </MathMarkdown>
                     </div>
 
                     {/* 来源片段 — 引用风格 */}

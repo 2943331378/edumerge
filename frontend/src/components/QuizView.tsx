@@ -25,6 +25,7 @@ import { EssayView } from "@/components/EssayView";
 import { ExamSimulatorView } from "@/components/ExamSimulatorView";
 import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
 import { saveProgress, loadProgress, clearProgress, quizProgressKey } from "@/lib/progressStorage";
+import { MathText } from "@/components/MathText";
 import { isAnswerMatch, isMultiCorrect, isAnsweredCorrect, isBlankAnswer } from "@/lib/answerJudge";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { getStoredToken } from "@/lib/auth-context";
@@ -1099,16 +1100,16 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 space-y-1">
                         <span className="text-[11px] font-medium text-primary/60 uppercase tracking-wider">Q{i + 1}</span>
-                        <p className="text-xs text-foreground/85 leading-relaxed">{quiz.question}</p>
+                        <p className="text-xs text-foreground/85 leading-relaxed"><MathText text={quiz.question} /></p>
                         <div className="flex flex-wrap gap-1 mt-1">
                           {quiz.options.map((opt, oi) => (
                             <span key={opt} className={`text-[11px] px-1.5 py-0.5 rounded ${opt === quiz.answer ? 'bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300' : 'bg-muted text-muted-foreground/70'}`}>
-                              <span className="font-medium mr-0.5">{String.fromCharCode(65 + oi)}.</span>{opt}
+                              <span className="font-medium mr-0.5">{String.fromCharCode(65 + oi)}.</span><MathText text={opt} />
                             </span>
                           ))}
                         </div>
                         {quiz.explanation && (
-                          <p className="text-[11px] text-muted-foreground/50 mt-1">解析: {quiz.explanation}</p>
+                          <p className="text-[11px] text-muted-foreground/50 mt-1">解析: <MathText text={quiz.explanation} /></p>
                         )}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -1203,7 +1204,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
 
           <Card className="rounded-2xl border-border/60 shadow-sm">
             <CardContent className="p-4 sm:p-6">
-              <p className="text-[13px] sm:text-sm leading-relaxed text-foreground/85">{quiz?.question}</p>
+              <p className="text-[13px] sm:text-sm leading-relaxed text-foreground/85"><MathText text={quiz?.question} /></p>
             </CardContent>
           </Card>
 
@@ -1236,7 +1237,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
                 )}>
                   {isAnswerMatch(activeSelected ?? "", quiz?.answer ?? "")
                     ? <><Check className="h-4 w-4 shrink-0" /><span>正确！</span></>
-                    : <><X className="h-4 w-4 shrink-0" /><span>正确答案: <strong>{quiz?.answer}</strong></span></>
+                    : <><X className="h-4 w-4 shrink-0" /><span>正确答案: <strong><MathText text={quiz?.answer} /></strong></span></>
                   }
                 </div>
               )}
@@ -1352,7 +1353,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
                       )}>{letter}</span>
                       {showCorrect && <Check className="h-4 w-4 shrink-0 text-teal-500" />}
                       {showWrong && <X className="h-4 w-4 shrink-0 text-destructive" />}
-                      <span>{opt}</span>
+                      <span><MathText text={opt} /></span>
                     </div>
                   </button>
                 );
@@ -1411,7 +1412,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
             <Card className="rounded-2xl border-border/40 bg-muted/10">
               <CardContent className="p-4">
                 <span className="text-[11px] font-medium text-muted-foreground/50 uppercase tracking-wider">解析</span>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{quiz.explanation}</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground"><MathText text={quiz.explanation} /></p>
               </CardContent>
             </Card>
           )}

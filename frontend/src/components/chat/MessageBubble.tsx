@@ -8,6 +8,7 @@ import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
+import { preprocessLatex } from "@/lib/latex";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { createFlowNote, markChatHelpful } from "@/lib/api";
@@ -73,13 +74,6 @@ function extractLanguage(child: unknown): string | undefined {
   const match = className.match(/language-([\w+-]+)/);
   if (match) return match[1];
   return className.replace(/^(language-|lang-)/, "") || undefined;
-}
-
-/** 将 \( \) \[ \] 转为 remarkMath 支持的 $ $$ */
-function preprocessLatex(text: string): string {
-  let result = text.replace(/\\\[([\s\S]*?)\\\]/g, (_, p1) => `$$\n${p1}\n$$`);
-  result = result.replace(/\\\((.+?)\\\)/g, (_, p1) => `$${p1}$`);
-  return result;
 }
 
 /** 代码块组件 — rehype-highlight 语法高亮 + 复制按钮 */

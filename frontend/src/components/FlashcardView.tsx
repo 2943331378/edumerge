@@ -22,6 +22,7 @@ import { listDecks, listFlashcardsByDeck, generateFlashcards as generateApi, del
 import { toast } from "sonner";
 import { saveProgress, loadProgress, clearProgress, flashcardProgressKey } from "@/lib/progressStorage";
 import { printFlashcards } from "@/lib/printExport";
+import { MathText } from "@/components/MathText";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { track } from "@/lib/analytics";
 
@@ -809,7 +810,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
                           <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
                         )}
                       </div>
-                      <p className="text-[13px] text-foreground/85 leading-relaxed font-medium">{card.question}</p>
+                      <p className="text-[13px] text-foreground/85 leading-relaxed font-medium"><MathText text={card.question} /></p>
                     </div>
 
                     {/* 分割线 */}
@@ -821,10 +822,10 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
                         <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
                         <span className="text-[11px] font-semibold text-teal-600/60 dark:text-teal-400/60 uppercase tracking-wider">答案</span>
                       </div>
-                      <p className="text-[13px] text-foreground/70 leading-relaxed">{card.answer}</p>
+                      <p className="text-[13px] text-foreground/70 leading-relaxed"><MathText text={card.answer} /></p>
                       {card.explanation && (
                         <p className="mt-2 text-[11px] text-muted-foreground/50 leading-relaxed italic">
-                          💡 {card.explanation}
+                          💡 <MathText text={card.explanation} />
                         </p>
                       )}
                     </div>
@@ -940,7 +941,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
               <CardContent className="flex flex-col items-center justify-center p-4 sm:p-8 h-full min-h-[260px] sm:min-h-[450px]">
                 <span className="text-[11px] font-medium text-muted-foreground/40 uppercase tracking-[0.2em] mb-3 sm:mb-6">问题</span>
                 <p className="text-base sm:text-3xl text-center leading-relaxed text-foreground/90 font-medium max-w-2xl">
-                  {card?.question}
+                  <MathText text={card?.question} />
                 </p>
                 <p className="mt-4 sm:mt-8 text-[11px] sm:text-xs text-muted-foreground/30">
                   点击翻转查看答案
@@ -970,7 +971,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
 
                   {/* Layer 1: 核心答案 — 大字醒目, 始终可见 */}
                   <p className="text-base sm:text-2xl leading-relaxed text-foreground/90 font-semibold tracking-tight max-w-xl">
-                    {answerSplit?.isShort ? card?.answer : answerSplit?.core}
+                    <MathText text={answerSplit?.isShort ? card?.answer : answerSplit?.core} />
                   </p>
 
                   {/* Layer 2: 可展开详情 — 仅长答案显示 */}
@@ -990,7 +991,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
                         style={{ maxHeight: expanded ? "600px" : "0px", opacity: expanded ? 1 : 0 }}
                       >
                         <p className="mt-3 text-sm sm:text-base font-normal text-foreground/70 leading-relaxed whitespace-pre-wrap">
-                          {answerSplit.detail}
+                          <MathText text={answerSplit.detail} />
                         </p>
 
                         {/* 解析区 — 独立卡片式设计 */}
@@ -1002,7 +1003,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
                               </div>
                               <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wider">解析</span>
                             </div>
-                            <p className="text-xs sm:text-sm leading-relaxed text-foreground/65">{card.explanation}</p>
+                            <p className="text-xs sm:text-sm leading-relaxed text-foreground/65"><MathText text={card.explanation} /></p>
                           </div>
                         )}
                       </div>
@@ -1018,7 +1019,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
                         </div>
                         <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wider">解析</span>
                       </div>
-                      <p className="text-xs sm:text-sm leading-relaxed text-foreground/65">{card.explanation}</p>
+                      <p className="text-xs sm:text-sm leading-relaxed text-foreground/65"><MathText text={card.explanation} /></p>
                     </div>
                   )}
                 </div>

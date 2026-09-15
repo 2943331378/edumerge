@@ -97,6 +97,7 @@ public class PromptPackBuilder {
         String trackLabel = ExamTrackRules.trackLabel(trackStr);
         return ExamPrompts.EXAM_NOTE_TEMPLATE
                 .replace("{TRACK_LABEL}", trackLabel)
+                .replace("{COMMON_RULES}", MathFormatRules.RULES)
                 .replace("{章节名}", sectionTitle);
     }
 

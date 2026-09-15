@@ -13,6 +13,8 @@ interface DrillQuizItem {
   explanation?: string;
 }
 
+import { MathText } from "@/components/MathText";
+
 export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: DrillQuizItem[] }) {
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [revealed, setRevealed] = useState<Record<number, boolean>>({});
@@ -114,15 +116,15 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
                   : "border-border bg-card hover:border-primary/30 hover:bg-muted/20"
               )}
             >
-              <p className="text-xs font-medium">{card.question}</p>
+              <p className="text-xs font-medium"><MathText text={card.question} /></p>
               {isRevealed && (
                 <>
                   <div className="mt-2 h-px bg-emerald-200 dark:bg-emerald-800" />
-                  <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400">{card.answer}</p>
+                  <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400"><MathText text={card.answer} /></p>
                   {card.explanation && (
                     <p className="mt-1.5 text-[11px] text-muted-foreground/60 flex items-start gap-1">
                       <Lightbulb className="h-3 w-3 shrink-0 mt-0.5" />
-                      {card.explanation}
+                      <MathText text={card.explanation} />
                     </p>
                   )}
                 </>
@@ -181,7 +183,7 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
           <div key={quiz.id} className="rounded-lg border border-border bg-card overflow-hidden">
             <div className="px-3 py-2 text-xs font-medium border-b border-border/50 flex items-start gap-1.5">
               <span className="text-muted-foreground/40 shrink-0">{idx + 1}.</span>
-              <span className="flex-1">{quiz.question}</span>
+              <span className="flex-1"><MathText text={quiz.question} /></span>
               <span className="text-[10px] text-muted-foreground/40 shrink-0 uppercase">{quizType}</span>
             </div>
             <div className="p-2">
@@ -209,7 +211,7 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
                         ? <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />
                         : <XCircle className="h-3 w-3 text-red-500 shrink-0" />
                       }
-                      <span>正确答案：{correctAnswer || "（无）"}</span>
+                      <span>正确答案：{correctAnswer ? <MathText text={correctAnswer} /> : "（无）"}</span>
                       {selected && selected.trim() !== correctAnswer?.trim() && (
                         <span className="text-red-400/70">，你的答案：{selected}</span>
                       )}
@@ -274,7 +276,7 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
                           {showResult && isCorrect && <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />}
                           {showResult && isSelected && !isCorrect && <XCircle className="h-3 w-3 text-red-500 shrink-0" />}
                           <span className="text-muted-foreground/40 w-5 text-center">{String.fromCharCode(65 + oi)}</span>
-                          {opt}
+                          <MathText text={opt} />
                         </span>
                       </button>
                     );
@@ -308,7 +310,7 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
                           {showResult && isCorrect && <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />}
                           {showResult && isSelected && !isCorrect && <XCircle className="h-3 w-3 text-red-500 shrink-0" />}
                           <span className="text-muted-foreground/40 w-5 text-center">{String.fromCharCode(65 + oi)}</span>
-                          {opt}
+                          <MathText text={opt} />
                         </span>
                       </button>
                     );
