@@ -202,7 +202,10 @@ export function EssayView({
       setQuestion(result.question);
       toast.success("题目已生成");
     } catch (err) {
-      toast.error((err as Error).message || "题目生成失败");
+      // 主动取消静默；超时/真实错误给出可读提示
+      if ((err as Error).name !== "AbortError") {
+        toast.error((err as Error).message || "题目生成失败");
+      }
     }
     setGeneratingQuestion(false);
   };

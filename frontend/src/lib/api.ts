@@ -825,7 +825,7 @@ export async function generateFlashcards(docId?: number, docUuid?: string, sessi
     method: "POST",
     body: JSON.stringify(body),
     signal,
-  });
+  }, 300_000);
 }
 
 export async function updateFlashcard(id: number, data: Partial<FlashcardItem>): Promise<void> {
@@ -958,7 +958,7 @@ export async function generateQuizzes(docId?: number, docUuid?: string, sessionI
     method: "POST",
     body: JSON.stringify(body),
     signal,
-  });
+  }, 300_000);
 }
 
 export async function updateQuiz(id: number, data: { question?: string; options?: string[]; answer?: string; explanation?: string }): Promise<void> {
@@ -1846,7 +1846,7 @@ export async function generateEssayQuestion(
     method: "POST",
     body: JSON.stringify(body),
     signal,
-  });
+  }, 180_000);
 }
 
 /** 提交批改 */
@@ -1863,11 +1863,12 @@ export async function gradeEssay(
   },
   signal?: AbortSignal,
 ): Promise<EssayRecord> {
+  // 判分为同步 LLM 长任务（逐点采分 + 生成报告）
   return request("/essays/grade", {
     method: "POST",
     body: JSON.stringify(body),
     signal,
-  });
+  }, 300_000);
 }
 
 /** 查询批改记录列表 */
