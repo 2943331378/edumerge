@@ -1,7 +1,9 @@
 package com.edumerge.controller;
 
+import com.edumerge.common.HubCategories;
 import com.edumerge.common.result.Result;
 import com.edumerge.dto.DocumentResponse;
+import com.edumerge.dto.HubListResponse;
 import com.edumerge.service.HubService;
 import com.edumerge.service.SubjectService;
 import lombok.extern.slf4j.Slf4j;
@@ -28,10 +30,25 @@ public class HubController {
         this.subjectService = subjectService;
     }
 
+    /** 广场列表（分页） */
     @GetMapping("/documents")
-    public Result<List<DocumentResponse>> list(@RequestParam(required = false) String category,
-                                                @RequestParam(required = false) String keyword) {
-        return Result.success(hubService.listHub(category, keyword));
+    public Result<HubListResponse> list(@RequestParam(required = false) String category,
+                                         @RequestParam(required = false) String keyword,
+                                         @RequestParam(defaultValue = "1") int page,
+                                         @RequestParam(defaultValue = "12") int size) {
+        return Result.success(hubService.listHub(category, keyword, page, size));
+    }
+
+    /** 预定义分类列表 */
+    @GetMapping("/categories")
+    public Result<List<String>> categories() {
+        return Result.success(HubCategories.ALL);
+    }
+
+    /** 文档预览（元信息 + 大纲章节） */
+    @GetMapping("/documents/{docId}/preview")
+    public Result<Map<String, Object>> preview(@PathVariable Long docId) {
+        return Result.success(hubService.preview(docId));
     }
 
     @GetMapping("/my-shares")
@@ -56,5 +73,12 @@ public class HubController {
     public Result<Void> share(@PathVariable Long docId, @RequestBody Map<String, String> body) {
         hubService.share(docId, body.get("category"), body.get("yearLabel"));
         return Result.success("已提交审核", null);
+    }
+
+    /** 撤回分享 */
+    @PostMapping("/documents/{docId}/unpublish")
+    public Result<Void> unpublish(@PathVariable Long docId) {
+        hubService.unpublish(docId);
+        return Result.success("已撤回分享", null);
     }
 }

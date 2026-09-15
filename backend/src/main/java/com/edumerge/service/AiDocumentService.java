@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,6 +37,8 @@ public class AiDocumentService {
     private final EmbeddingProducer embeddingProducer;
     private final ExecutorService asyncExecutor;
     private final String uploadDir;
+    private final org.springframework.data.redis.core.RedisTemplate<String, Object> redisTemplate;
+    private final int dailyQuota;
 
     @Autowired
     public AiDocumentService(AiDocumentGenerator generator,
@@ -44,7 +47,9 @@ public class AiDocumentService {
                              SessionService sessionService,
                              EmbeddingProducer embeddingProducer,
                              @Qualifier("asyncExecutor") ExecutorService asyncExecutor,
-                             @Value("${app.document.upload-dir:./uploads}") String uploadDir) {
+                             @Value("${app.document.upload-dir:./uploads}") String uploadDir,
+                             org.springframework.data.redis.core.RedisTemplate<String, Object> redisTemplate,
+                             @Value("${app.ai.docgen.daily-quota:10}") int dailyQuota) {
         this.generator = generator;
         this.documentService = documentService;
         this.documentMapper = documentMapper;
@@ -52,6 +57,38 @@ public class AiDocumentService {
         this.embeddingProducer = embeddingProducer;
         this.asyncExecutor = asyncExecutor;
         this.uploadDir = uploadDir;
+        this.redisTemplate = redisTemplate;
+        this.dailyQuota = dailyQuota;
+    }
+
+    // ═══════ 每日配额（按用户计，Redis 原子计数，跨实例一致） ═══════
+
+    private String quotaKey(Long userId) {
+        return "ai:docgen:quota:" + userId + ":" + java.time.LocalDate.now();
+    }
+
+    /** 当前已用次数 */
+    public int quotaUsed(Long userId) {
+        Object v = redisTemplate.opsForValue().get(quotaKey(userId));
+        return v == null ? 0 : Integer.parseInt(v.toString());
+    }
+
+    public int quotaLimit() {
+        return dailyQuota;
+    }
+
+    /** 消耗一次配额；超限抛异常（跨天自动重置，key 带日期且 26h 过期） */
+    public void consumeQuota(Long userId) {
+        Long used = redisTemplate.opsForValue().increment(quotaKey(userId));
+        if (used != null && used == 1L) {
+            redisTemplate.expire(quotaKey(userId), java.time.Duration.ofHours(26));
+        }
+        if (used != null && used > dailyQuota) {
+            // 回滚本次占用，避免超额计数
+            redisTemplate.opsForValue().decrement(quotaKey(userId));
+            throw new IllegalStateException("今日 AI 生成次数已用完（每日 " + dailyQuota
+                    + " 次），明天再来或先复习已生成的内容吧");
+        }
     }
 
     /** 主题 → 大纲（同步，单次 LLM 调用，用户确认前可编辑） */
@@ -101,6 +138,12 @@ public class AiDocumentService {
             try {
                 String markdown = generator.generateFullMarkdown(topic, outline);
 
+                // 用户可能在生成期间取消（文档已删除）→ 中止落盘
+                if (documentService.getById(docId) == null) {
+                    log.info("AI 生成任务已取消，跳过落盘: docId={}", docId);
+                    return;
+                }
+
                 Path uploadPath = Path.of(uploadDir).toAbsolutePath().normalize();
                 Files.createDirectories(uploadPath);
                 Path filePath = uploadPath.resolve(uuid + ".md");
@@ -124,6 +167,14 @@ public class AiDocumentService {
             } catch (Exception e) {
                 log.error("AI 生成文档失败: docId={}", docId, e);
                 documentService.updateStatus(docId, "FAILED", null, null, "AI 生成失败: " + e.getMessage());
+                // 失败也要在「我的文档」可见（可删除/重试），否则成为数据孤儿
+                try {
+                    if (documentService.getById(docId) != null) {
+                        sessionService.create(userId, docId, title);
+                    }
+                } catch (Exception ex) {
+                    log.debug("失败会话创建跳过（可能已存在）: docId={}", docId);
+                }
             }
         }, asyncExecutor);
 
@@ -132,6 +183,25 @@ public class AiDocumentService {
         result.put("documentId", uuid);
         result.put("status", "AI_GENERATING");
         return result;
+    }
+
+    /**
+     * 取消生成：删除占位文档（仅本人 + 仍在生成中）。
+     * 后台任务在落盘前会检查文档是否存在，已取消则中止。
+     */
+    @Transactional
+    public void cancel(Long userId, Long docId) {
+        Document doc = documentService.getById(docId);
+        if (doc == null) throw new IllegalArgumentException("文档不存在");
+        if (!doc.getUserId().equals(userId)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "无权操作此文档");
+        }
+        if (!"AI_GENERATING".equals(doc.getStatus())) {
+            throw new IllegalStateException("该任务已结束，无法取消");
+        }
+        documentService.delete(docId);
+        log.info("AI 生成任务已取消: docId={}, userId={}", docId, userId);
     }
 
     private String sanitizeTitle(String title) {

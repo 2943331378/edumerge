@@ -1100,12 +1100,48 @@ export async function reorderSubjectDocuments(id: number, documentIds: number[])
 
 // ===== 资料广场 (Content Hub) =====
 
-export async function listHubDocuments(category?: string, keyword?: string): Promise<DocRecord[]> {
+export interface HubListResponse {
+  items: DocRecord[];
+  total: number;
+  page: number;
+  size: number;
+  hasMore: boolean;
+}
+
+export async function listHubDocuments(category?: string, keyword?: string, page = 1, size = 12): Promise<HubListResponse> {
   const params = new URLSearchParams();
   if (category) params.set("category", category);
   if (keyword) params.set("keyword", keyword);
-  const qs = params.toString();
-  return request<DocRecord[]>(`/hub/documents${qs ? `?${qs}` : ""}`);
+  params.set("page", String(page));
+  params.set("size", String(size));
+  return request<HubListResponse>(`/hub/documents?${params.toString()}`);
+}
+
+/** 预定义分类（与后端 HubCategories 一致） */
+export async function getHubCategories(): Promise<string[]> {
+  return request<string[]>("/hub/categories");
+}
+
+export interface HubPreview {
+  id: number;
+  title: string;
+  description?: string | null;
+  category?: string | null;
+  yearLabel?: string | null;
+  sourceType?: string | null;
+  chunkCount?: number | null;
+  ownerName?: string;
+  createdAt?: string;
+  sections?: { title: string; summary: string }[];
+}
+
+export async function previewHubDocument(docId: number): Promise<HubPreview> {
+  return request<HubPreview>(`/hub/documents/${docId}/preview`);
+}
+
+/** 撤回分享（本人） */
+export async function unpublishHubDocument(docId: number): Promise<void> {
+  return request<void>(`/hub/documents/${docId}/unpublish`, { method: "POST" });
 }
 
 export async function joinHubDocument(docId: number, subjectId: number): Promise<number> {
@@ -1158,16 +1194,54 @@ export async function getAiGenerateStatus(docId: number): Promise<DocRecord> {
   return request<DocRecord>(`/documents/ai-generate/${docId}/status`);
 }
 
+/** 取消 AI 生成（删除占位文档） */
+export async function cancelAiGeneration(docId: number): Promise<void> {
+  return request<void>(`/documents/ai-generate/${docId}/cancel`, { method: "POST" });
+}
+
+/** 今日 AI 生成配额 */
+export async function getAiQuota(): Promise<{ used: number; limit: number; remaining: number }> {
+  return request<{ used: number; limit: number; remaining: number }>("/documents/ai-generate/quota");
+}
+
+// ===== 站内通知 =====
+
+export interface NotificationRecord {
+  id: number;
+  type: string;
+  title: string;
+  content?: string | null;
+  link?: string | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export async function listNotifications(limit = 20): Promise<NotificationRecord[]> {
+  return request<NotificationRecord[]>(`/notifications?limit=${limit}`);
+}
+
+export async function getUnreadNotificationCount(): Promise<number> {
+  return request<number>("/notifications/unread-count");
+}
+
+export async function markNotificationRead(id: number): Promise<void> {
+  return request<void>(`/notifications/${id}/read`, { method: "PUT" });
+}
+
+export async function markAllNotificationsRead(): Promise<void> {
+  return request<void>("/notifications/read-all", { method: "PUT" });
+}
+
 // ===== 广场审核（管理员） =====
 
 export async function listPendingHubDocuments(): Promise<DocRecord[]> {
   return request<DocRecord[]>("/admin/hub/pending");
 }
 
-export async function reviewHubDocument(docId: number, approve: boolean, reason?: string): Promise<void> {
+export async function reviewHubDocument(docId: number, approve: boolean, reason?: string, official?: boolean): Promise<void> {
   return request<void>(`/admin/hub/${docId}/review`, {
     method: "POST",
-    body: JSON.stringify({ approve, reason }),
+    body: JSON.stringify({ approve, reason, official }),
   });
 }
 
