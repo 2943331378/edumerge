@@ -2,12 +2,16 @@ package com.edumerge.controller;
 
 import com.edumerge.ai.AiNoteGenerator;
 import com.edumerge.common.result.Result;
+import com.edumerge.dto.GenerateNoteRequest;
+import com.edumerge.dto.NoteStreamRequest;
+import com.edumerge.dto.UpdateNoteRequest;
 import com.edumerge.entity.CardDeck;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.StudyNote;
 import com.edumerge.service.CardDeckService;
 import com.edumerge.service.DocumentService;
 import com.edumerge.service.StudyNoteService;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -85,41 +89,29 @@ public class StudyNoteController {
         return Result.success(null);
     }
 
-    // TODO: 替换 Map<String, String> 为 UpdateNoteRequest DTO（含 content, title 字段）
     @PutMapping("/{id}")
-    public Result<Map<String, Object>> update(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        String content = body.get("content");
-        String title = body.get("title");
-        if (content == null && title == null) {
+    public Result<Map<String, Object>> update(@PathVariable Long id, @RequestBody UpdateNoteRequest req) {
+        if (req.getContent() == null && req.getTitle() == null) {
             return Result.fail("content 和 title 不能同时为空");
         }
-        StudyNote updated = studyNoteService.update(id, content, title);
+        StudyNote updated = studyNoteService.update(id, req.getContent(), req.getTitle());
         return Result.success(studyNoteService.toMap(updated));
     }
 
-    // TODO: 替换 Map<String, String> 为 GenerateNoteRequest DTO（含 docId, requirements, sectionContext, startChunk, endChunk 字段）
     @PostMapping("/generate")
-    public Result<Map<String, Object>> generate(@RequestBody Map<String, String> body) {
-        String docIdStr = body.get("docId");
-        if (docIdStr == null || docIdStr.isBlank()) {
-            return Result.fail("docId 不能为空");
-        }
-        Long docId = Long.parseLong(docIdStr);
+    public Result<Map<String, Object>> generate(@Valid @RequestBody GenerateNoteRequest req) {
+        Long docId = req.getDocId();
         documentService.verifyOwnership(docId);
-        Integer startChunk = body.get("startChunk") != null ? Integer.parseInt(body.get("startChunk")) : null;
-        Integer endChunk = body.get("endChunk") != null ? Integer.parseInt(body.get("endChunk")) : null;
-        String studyMode = body.get("studyMode");
-        String examTrack = body.get("examTrack");
-        Map<String, Object> data = studyNoteService.generate(docId, body.get("requirements"), body.get("sectionContext"), startChunk, endChunk, studyMode, examTrack);
+        Map<String, Object> data = studyNoteService.generate(docId, req.getRequirements(), req.getSectionContext(),
+                req.getStartChunk(), req.getEndChunk(), req.getStudyMode(), req.getExamTrack());
         return Result.success(data);
     }
 
     /** 流式生成笔记 — SSE 逐 token 推送，前端实时渲染 */
-    // TODO: 替换 Map<String, String> 为 GenerateNoteRequest DTO（复用 /generate 的 DTO）
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(@RequestBody Map<String, String> body, HttpServletResponse response) {
+    public SseEmitter stream(@RequestBody NoteStreamRequest body, HttpServletResponse response) {
         // 学科模式：跨学科内全部文档生成一份综合笔记
-        String subjectIdStr = body.get("subjectId");
+        String subjectIdStr = body.getSubjectId();
         if (subjectIdStr != null && !subjectIdStr.isBlank()) {
             Long subjectId = Long.parseLong(subjectIdStr);
             subjectService.verifyOwnership(subjectId);
@@ -129,9 +121,9 @@ public class StudyNoteController {
                 err.completeWithError(new IllegalStateException("该学科下暂无可用文档"));
                 return err;
             }
-            String requirements = body.get("requirements");
-            String studyMode = body.get("studyMode");
-            String examTrack = body.get("examTrack");
+            String requirements = body.getRequirements();
+            String studyMode = body.getStudyMode();
+            String examTrack = body.getExamTrack();
 
             SseEmitter sEmitter = new SseEmitter(300_000L);
             AtomicBoolean sCancelled = new AtomicBoolean(false);
@@ -194,7 +186,7 @@ public class StudyNoteController {
             return sEmitter;
         }
 
-        String docIdStr = body.get("docId");
+        String docIdStr = body.getDocId();
         if (docIdStr == null || docIdStr.isBlank()) {
             SseEmitter err = new SseEmitter();
             err.completeWithError(new IllegalArgumentException("docId/subjectId 至少提供一个"));
@@ -210,12 +202,12 @@ public class StudyNoteController {
             return err;
         }
 
-        Integer startChunk = body.get("startChunk") != null ? Integer.parseInt(body.get("startChunk")) : null;
-        Integer endChunk = body.get("endChunk") != null ? Integer.parseInt(body.get("endChunk")) : null;
-        String requirements = body.get("requirements");
-        String sectionContext = body.get("sectionContext");
-        String studyMode = body.get("studyMode");
-        String examTrack = body.get("examTrack");
+        Integer startChunk = body.getStartChunk();
+        Integer endChunk = body.getEndChunk();
+        String requirements = body.getRequirements();
+        String sectionContext = body.getSectionContext();
+        String studyMode = body.getStudyMode();
+        String examTrack = body.getExamTrack();
 
         SseEmitter emitter = new SseEmitter(300_000L); // 5 分钟超时
         AtomicBoolean cancelled = new AtomicBoolean(false);

@@ -3,6 +3,7 @@ package com.edumerge.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.edumerge.ai.LectureGenerator;
+import com.edumerge.dto.LectureSceneUpdateRequest;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.Lecture;
 import com.edumerge.entity.LectureScene;
@@ -308,23 +309,23 @@ public class LectureService {
     }
 
     @Transactional
-    public Map<String, Object> updateScene(Long lectureId, int sceneNo, Map<String, Object> body) {
+    public Map<String, Object> updateScene(Long lectureId, int sceneNo, LectureSceneUpdateRequest body) {
         verifyOwnership(lectureId);
         LectureScene scene = getScene(lectureId, sceneNo);
         if (scene == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "场景不存在");
 
-        if (body.get("title") instanceof String title && !title.isBlank()) scene.setTitle(title.trim());
-        if (body.get("role") instanceof String role && !role.isBlank()) scene.setRole(role.trim());
-        if (body.get("template") instanceof String template && !template.isBlank()) scene.setTemplate(template.trim());
-        if (body.get("durationSec") instanceof Number duration) scene.setDurationSec(duration.intValue());
-        if (body.get("visual") instanceof Map<?, ?> visual) {
-            scene.setVisualJson(writeJson(visual));
+        if (body.getTitle() != null && !body.getTitle().isBlank()) scene.setTitle(body.getTitle().trim());
+        if (body.getRole() != null && !body.getRole().isBlank()) scene.setRole(body.getRole().trim());
+        if (body.getTemplate() != null && !body.getTemplate().isBlank()) scene.setTemplate(body.getTemplate().trim());
+        if (body.getDurationSec() != null) scene.setDurationSec(body.getDurationSec());
+        if (body.getVisual() != null) {
+            scene.setVisualJson(writeJson(body.getVisual()));
         }
-        if (body.get("narrationSegments") instanceof List<?> narration) {
-            scene.setNarrationJson(writeJson(narration));
+        if (body.getNarrationSegments() != null) {
+            scene.setNarrationJson(writeJson(body.getNarrationSegments()));
         }
-        if (body.get("sourceRefs") instanceof List<?> refs) {
-            scene.setSourceRefsJson(writeJson(refs));
+        if (body.getSourceRefs() != null) {
+            scene.setSourceRefsJson(writeJson(body.getSourceRefs()));
         }
         scene.setStatus(SCENE_STATUS_COMPLETE);
         scene.setErrorMsg(null);

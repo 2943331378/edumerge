@@ -25,7 +25,6 @@ public class DocumentChunk {
     private String content;
     private Integer tokenCount;
     private String embeddingStatus;
-    private Long milvusId;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

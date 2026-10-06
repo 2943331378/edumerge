@@ -3,6 +3,7 @@ package com.edumerge.config;
 import com.baomidou.mybatisplus.annotation.DbType;
 import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import org.apache.ibatis.reflection.MetaObject;
 import org.springframework.context.annotation.Bean;
@@ -12,14 +13,14 @@ import java.time.LocalDateTime;
 
 /**
  * MyBatis-Plus 配置类
- * 配置分页插件、类型处理器等
+ * 配置分页插件、乐观锁插件、公共字段填充等
  */
 @Configuration
 public class MyBatisPlusConfig {
 
     /**
      * MyBatis-Plus 拦截器配置
-     * 主要用于分页功能
+     * 分页 + 乐观锁
      */
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
@@ -33,6 +34,11 @@ public class MyBatisPlusConfig {
         paginationInterceptor.setMaxLimit(500L);
         
         interceptor.addInnerInterceptor(paginationInterceptor);
+
+        // 乐观锁拦截器 - 实体加 version 列 + @Version 字段后自动启用
+        // 当前无实体使用 @Version（并发写已由状态机原子抢占/唯一键兜底），
+        // 注册以提供能力：未来出现并发编辑丢失更新风险时，只需表加 version 列 + 实体加 @Version。
+        interceptor.addInnerInterceptor(new OptimisticLockerInnerInterceptor());
         
         return interceptor;
     }

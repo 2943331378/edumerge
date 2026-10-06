@@ -1,6 +1,17 @@
 -- ===== EduMerge 数据库初始化脚本 =====
 -- 合并所有增量变更，新设备首次执行即可获得完整表结构
 -- Spring Boot 通过 sql.init.continue-on-error=true 保证重复执行安全
+--
+-- ===== 设计约定（勿破坏）=====
+-- 1. 级联删除：业务主体表（users/documents）被删时，派生数据由外键 ON DELETE CASCADE 清理，
+--    消除孤儿行；此前 021~024 系新表因"应用层级联"未加 FK，现已统一补齐（见文件尾部增量段）。
+-- 2. 逻辑删除：仅"需要回收站/恢复语义"的表加 deleted 列（全局 logic-delete-field: deleted）；
+--    关联表/流水表（subject_documents、flashcard_review_logs、user_mastered_quizzes、
+--    document_chunks 等）为物理删除，不加 deleted 属有意设计，勿当缺陷修复。
+-- 3. JSON 列（options/answers_json/plan_json 等）结构由代码契约维护，变更须同步核对
+--    迁移脚本与读取方（历史上 migration_011/012 修复过 answer_details 格式，引以为戒）。
+-- 4. milvus 向量与 MySQL document_chunks 按 (document_id, chunk_index) 对齐，
+--    Milvus 主键为 autoID，无需回写 milvus_id（该死列已于 migration_025 清理）。
 
 -- ===== 创建数据库 =====
 CREATE DATABASE IF NOT EXISTS edumerge CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -112,7 +123,6 @@ CREATE TABLE IF NOT EXISTS document_chunks (
     content LONGTEXT NOT NULL COMMENT '分块内容',
     token_count INT COMMENT '令牌数量',
     embedding_status VARCHAR(20) DEFAULT 'PENDING' COMMENT '向量化状态：PENDING, PROCESSING, COMPLETED, FAILED',
-    milvus_id BIGINT COMMENT 'Milvus 中的向量ID',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
@@ -663,7 +673,8 @@ CREATE TABLE IF NOT EXISTS section_coverage (
     UNIQUE KEY uk_doc_section (doc_id, section_id),
     INDEX idx_sc_user (user_id),
     INDEX idx_sc_status (status),
-    FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE
+    FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='章节覆盖进度';
 
 -- ===== 学习者长期记忆表 (migration_006) =====
@@ -678,7 +689,9 @@ CREATE TABLE IF NOT EXISTS learner_memory (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_lm_user (user_id),
-    INDEX idx_lm_user_doc (user_id, doc_id)
+    INDEX idx_lm_user_doc (user_id, doc_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学习者长期记忆';
 
 -- ===== 主观题批改记录表 (migration_008) =====
@@ -695,7 +708,9 @@ CREATE TABLE IF NOT EXISTS essay_submissions (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     deleted TINYINT DEFAULT 0,
     INDEX idx_essay_doc (doc_id),
-    INDEX idx_essay_user (user_id)
+    INDEX idx_essay_user (user_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主观题批改记录';
 
 -- ===== 学习计划表 (migration_009, 无外键, 应用层级联删除) =====
@@ -711,7 +726,8 @@ CREATE TABLE IF NOT EXISTS study_plans (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted TINYINT DEFAULT 0,
-    INDEX idx_plan_user (user_id)
+    INDEX idx_plan_user (user_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学习计划';
 
 CREATE TABLE IF NOT EXISTS study_plan_items (
@@ -728,7 +744,8 @@ CREATE TABLE IF NOT EXISTS study_plan_items (
     completed_at DATETIME DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     deleted TINYINT DEFAULT 0,
-    INDEX idx_plan_item (plan_id)
+    INDEX idx_plan_item (plan_id),
+    FOREIGN KEY (plan_id) REFERENCES study_plans(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学习计划任务';
 
 -- ===== 模拟考试会话表 (migration_010 + 012, 无外键) =====
@@ -747,7 +764,8 @@ CREATE TABLE IF NOT EXISTS exam_sessions (
     submitted_at DATETIME DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     deleted TINYINT DEFAULT 0,
-    INDEX idx_exam_user (user_id)
+    INDEX idx_exam_user (user_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='模拟考试会话';
 
 -- ===== 演示文稿表 (migration_013 + 014 + 015, 无外键, 应用层级联删除) =====
@@ -770,7 +788,9 @@ CREATE TABLE IF NOT EXISTS slides (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_slide_doc (doc_id, deleted),
-    INDEX idx_slide_user (user_id, deleted)
+    INDEX idx_slide_user (user_id, deleted),
+    FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='演示文稿主表';
 
 CREATE TABLE IF NOT EXISTS slide_pages (
@@ -786,7 +806,8 @@ CREATE TABLE IF NOT EXISTS slide_pages (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uk_slide_page (slide_id, page_index, deleted),
-    INDEX idx_page_slide (slide_id, page_index, deleted)
+    INDEX idx_page_slide (slide_id, page_index, deleted),
+    FOREIGN KEY (slide_id) REFERENCES slides(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='演示文稿页表';
 
 -- ═══════════════════════════════════════════════════════════
@@ -842,5 +863,27 @@ ALTER TABLE mind_maps ADD INDEX idx_subject_id (subject_id);
 ALTER TABLE study_notes MODIFY COLUMN doc_id BIGINT NULL COMMENT '关联文档ID（学科级为 NULL）';
 ALTER TABLE study_notes ADD COLUMN subject_id BIGINT NULL COMMENT '学科空间ID（学科级笔记）' AFTER doc_id;
 ALTER TABLE study_notes ADD INDEX idx_subject_id (subject_id);
+
+-- ═══════════════════════════════════════════════════════════
+-- 设计债清理 (migration_025)：清除 document_chunks.milvus_id 死列
+-- 向量对齐按 (document_id, chunk_index) 约定，Milvus 主键为 autoID，无需回写
+-- ═══════════════════════════════════════════════════════════
+ALTER TABLE document_chunks DROP COLUMN milvus_id;
+
+-- ═══════════════════════════════════════════════════════════
+-- 设计债清理 (migration_025)：为 006~024 系新表补齐外键（对齐老表级联策略）
+-- 消除"应用层级联删除"遗漏导致的孤儿行；约束已存在时报错由 continue-on-error 吞掉
+-- ═══════════════════════════════════════════════════════════
+ALTER TABLE section_coverage ADD CONSTRAINT fk_sc_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE learner_memory ADD CONSTRAINT fk_lm_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE learner_memory ADD CONSTRAINT fk_lm_doc FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE;
+ALTER TABLE essay_submissions ADD CONSTRAINT fk_essay_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE essay_submissions ADD CONSTRAINT fk_essay_doc FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE;
+ALTER TABLE study_plans ADD CONSTRAINT fk_plan_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE study_plan_items ADD CONSTRAINT fk_plan_item FOREIGN KEY (plan_id) REFERENCES study_plans(id) ON DELETE CASCADE;
+ALTER TABLE exam_sessions ADD CONSTRAINT fk_exam_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE slides ADD CONSTRAINT fk_slide_doc FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE;
+ALTER TABLE slides ADD CONSTRAINT fk_slide_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE slide_pages ADD CONSTRAINT fk_slide_page_slide FOREIGN KEY (slide_id) REFERENCES slides(id) ON DELETE CASCADE;
 
 COMMIT;

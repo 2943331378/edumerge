@@ -2,6 +2,8 @@ package com.edumerge.controller;
 
 import com.edumerge.ai.AiSlideGenerator;
 import com.edumerge.common.result.Result;
+import com.edumerge.dto.RenameSlideRequest;
+import com.edumerge.dto.SlideRetryRequest;
 import com.edumerge.entity.Slide;
 import com.edumerge.entity.SlidePage;
 import com.edumerge.security.SecurityUtils;
@@ -215,9 +217,8 @@ public class SlideController {
     /** 重命名文稿 */
     @PatchMapping("/{slideId}")
     public Result<Void> rename(@PathVariable Long slideId,
-                               @RequestBody Map<String, Object> body) {
-        String title = body.get("title") instanceof String s ? s : null;
-        slideService.renameSlide(slideId, title);
+                               @RequestBody RenameSlideRequest req) {
+        slideService.renameSlide(slideId, req.getTitle());
         return Result.success(null);
     }
 
@@ -227,17 +228,10 @@ public class SlideController {
      */
     @PostMapping("/{slideId}/retry")
     public Result<Map<String, Object>> retry(@PathVariable Long slideId,
-                                             @RequestBody(required = false) Map<String, Object> body) {
+                                             @RequestBody(required = false) SlideRetryRequest req) {
         List<Integer> pageIndexes = null;
-        if (body != null) {
-            @SuppressWarnings("unchecked")
-            List<Object> idxList = (List<Object>) body.get("pageIndexes");
-            if (idxList != null && !idxList.isEmpty()) {
-                pageIndexes = new ArrayList<>();
-                for (Object o : idxList) {
-                    if (o instanceof Number n) pageIndexes.add(n.intValue());
-                }
-            }
+        if (req != null && req.getPageIndexes() != null && !req.getPageIndexes().isEmpty()) {
+            pageIndexes = req.getPageIndexes();
         }
         return Result.success(slideService.regeneratePages(
                 slideId, SecurityUtils.getCurrentUserId(), pageIndexes));

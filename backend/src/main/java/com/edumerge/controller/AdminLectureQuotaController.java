@@ -1,10 +1,10 @@
 package com.edumerge.controller;
 
 import com.edumerge.common.result.Result;
+import com.edumerge.dto.UpdateLectureQuotaRequest;
 import com.edumerge.service.LectureService;
-import org.springframework.http.HttpStatus;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -29,12 +29,8 @@ public class AdminLectureQuotaController {
 
     @PutMapping("/{userId}")
     public Result<List<Map<String, Object>>> update(@PathVariable Long userId,
-                                                    @RequestBody Map<String, Object> body) {
-        Object limitValue = body.get("limit");
-        if (!(limitValue instanceof Number)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "limit 必须为数字");
-        }
-        lectureService.updateQuotaLimit(userId, ((Number) limitValue).intValue());
+                                                    @Valid @RequestBody UpdateLectureQuotaRequest req) {
+        lectureService.updateQuotaLimit(userId, req.getLimit());
         return Result.success(lectureService.listQuotaUsers());
     }
 }
