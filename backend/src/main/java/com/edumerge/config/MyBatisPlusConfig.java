@@ -1,10 +1,14 @@
 package com.edumerge.config;
 
 import com.baomidou.mybatisplus.annotation.DbType;
+import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
+import org.apache.ibatis.reflection.MetaObject;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.time.LocalDateTime;
 
 /**
  * MyBatis-Plus 配置类
@@ -31,5 +35,25 @@ public class MyBatisPlusConfig {
         interceptor.addInnerInterceptor(paginationInterceptor);
         
         return interceptor;
+    }
+
+    /**
+     * 公共字段自动填充 — 使实体上的 @TableField(fill = FieldFill.INSERT_UPDATE) 生效。
+     * 此前未注册该 Bean，fill 注解形同虚设，时间戳仅靠数据库 DEFAULT / ON UPDATE CURRENT_TIMESTAMP 维护。
+     * strict 填充只作用于声明了 fill 的字段（如 updatedAt），对未标注的实体无影响。
+     */
+    @Bean
+    public MetaObjectHandler metaObjectHandler() {
+        return new MetaObjectHandler() {
+            @Override
+            public void insertFill(MetaObject metaObject) {
+                strictInsertFill(metaObject, "updatedAt", LocalDateTime.class, LocalDateTime.now());
+            }
+
+            @Override
+            public void updateFill(MetaObject metaObject) {
+                strictUpdateFill(metaObject, "updatedAt", LocalDateTime.class, LocalDateTime.now());
+            }
+        };
     }
 }

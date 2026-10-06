@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
     password VARCHAR(255) NOT NULL COMMENT '密码（加密后）',
     display_name VARCHAR(100) COMMENT '显示名称',
     status INT DEFAULT 1 COMMENT '用户状态：0=禁用，1=启用',
+    role VARCHAR(20) DEFAULT 'USER' COMMENT '角色: USER/ADMIN (migration_002)',
     deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0=未删除，1=已删除',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -40,6 +41,11 @@ CREATE TABLE IF NOT EXISTS documents (
     vector_count INT COMMENT '向量数量',
     page_count INT COMMENT '文档页数/幻灯片数/工作表数',
     subject_type VARCHAR(20) DEFAULT 'GENERAL' COMMENT '学科类型: ALGORITHM/MATH/PROGRAMMING/SCIENCE/THEORY/MEDICAL/HUMANITIES/GENERAL',
+    study_mode VARCHAR(20) DEFAULT 'UNDERSTAND' COMMENT '学习模式: UNDERSTAND|EXAM (migration_003)',
+    exam_track VARCHAR(40) DEFAULT NULL COMMENT '考试赛道: KAOYAN_ZHUANYE|KAOGONG_GONGJI|CUSTOM|... (migration_003)',
+    exam_date DATE DEFAULT NULL COMMENT '目标考试日期 (migration_003)',
+    suggested_exam_track VARCHAR(40) DEFAULT NULL COMMENT '分类器建议的考试赛道 (migration_003)',
+    suggested_study_mode VARCHAR(20) DEFAULT NULL COMMENT '分类器建议的学习模式 (migration_003)',
     archived TINYINT DEFAULT 0 COMMENT '归档标记: 0=活跃, 1=已归档',
     source_type VARCHAR(16) NOT NULL DEFAULT 'UPLOAD' COMMENT '来源: UPLOAD=用户上传 / OFFICIAL=官方资料 / AI_GENERATED=AI 生成',
     visibility VARCHAR(16) NOT NULL DEFAULT 'PRIVATE' COMMENT '可见性: PRIVATE / PUBLIC_PENDING=待审核 / PUBLIC=已上架 / REJECTED=审核拒绝',
@@ -144,6 +150,9 @@ CREATE TABLE IF NOT EXISTS chat_history (
     is_helpful INT COMMENT '用户反馈：1=有用，0=无用，null=未反馈',
     feedback_reason VARCHAR(500) COMMENT '反馈原因 (用户自定义)',
     activity_type VARCHAR(20) DEFAULT NULL COMMENT '活动上下文: notes/mindmap/flashcards/quiz/flownote',
+    mode VARCHAR(20) DEFAULT NULL COMMENT '导师模式: EXPLAIN|SOCRATIC|EXAM (migration_004)',
+    section_id VARCHAR(64) DEFAULT NULL COMMENT '聚焦章节ID (migration_004)',
+    parts_json JSON DEFAULT NULL COMMENT '结构化 parts (Agent 工具结果、确认卡片等) (migration_004)',
     deleted TINYINT DEFAULT 0 COMMENT '逻辑删除',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -197,6 +206,8 @@ CREATE TABLE IF NOT EXISTS card_decks (
     subject_id BIGINT NULL COMMENT '关联学科ID（单文档卡组为NULL）',
     title VARCHAR(200) NOT NULL COMMENT '组标题',
     type VARCHAR(20) NOT NULL COMMENT 'FLASHCARD / QUIZ / MIND_MAP / NOTE',
+    section_id VARCHAR(64) DEFAULT NULL COMMENT '大纲节点id (migration_003)',
+    study_mode VARCHAR(20) DEFAULT NULL COMMENT '学习模式: UNDERSTAND|EXAM (migration_003)',
     deleted TINYINT DEFAULT 0 COMMENT '逻辑删除',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -209,7 +220,8 @@ CREATE TABLE IF NOT EXISTS card_decks (
 -- ===== 思维导图表 =====
 CREATE TABLE IF NOT EXISTS mind_maps (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '思维导图ID',
-    doc_id BIGINT NOT NULL COMMENT '关联文档ID',
+    doc_id BIGINT NULL COMMENT '关联文档ID（学科级为 NULL）(migration_024)',
+    subject_id BIGINT NULL COMMENT '学科空间ID（学科级导图）(migration_024)',
     deck_id BIGINT NOT NULL COMMENT '关联卡片组ID',
     content TEXT NOT NULL COMMENT 'Markdown格式的树状思维导图',
     node_data JSON DEFAULT NULL COMMENT '增强节点数据 [{heading, technique, code, mistake, examRef}]',
@@ -219,13 +231,15 @@ CREATE TABLE IF NOT EXISTS mind_maps (
     FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE,
     FOREIGN KEY (deck_id) REFERENCES card_decks(id) ON DELETE CASCADE,
     INDEX idx_doc_id (doc_id),
+    INDEX idx_subject_id (subject_id),
     INDEX idx_deck_id (deck_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='思维导图表';
 
 -- ===== 学习笔记表 =====
 CREATE TABLE IF NOT EXISTS study_notes (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '学习笔记ID',
-    doc_id BIGINT NOT NULL COMMENT '关联文档ID',
+    doc_id BIGINT NULL COMMENT '关联文档ID（学科级为 NULL）(migration_024)',
+    subject_id BIGINT NULL COMMENT '学科空间ID（学科级笔记）(migration_024)',
     deck_id BIGINT NOT NULL COMMENT '关联卡片组ID',
     title VARCHAR(200) NOT NULL COMMENT '笔记标题',
     content LONGTEXT NOT NULL COMMENT 'Markdown格式的学习笔记',
@@ -236,6 +250,7 @@ CREATE TABLE IF NOT EXISTS study_notes (
     FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE,
     FOREIGN KEY (deck_id) REFERENCES card_decks(id) ON DELETE CASCADE,
     INDEX idx_doc_id (doc_id),
+    INDEX idx_subject_id (subject_id),
     INDEX idx_deck_id (deck_id),
     INDEX idx_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='学习笔记表';
@@ -250,6 +265,10 @@ CREATE TABLE IF NOT EXISTS flashcards (
     answer TEXT NOT NULL COMMENT '答案',
     explanation TEXT COMMENT '解析/知识扩展',
     source_segment TEXT COMMENT '内容源自文档的片段引用 (实现数据可追溯)',
+    section_id VARCHAR(64) DEFAULT NULL COMMENT '大纲节点id (migration_003)',
+    exam_point VARCHAR(200) DEFAULT NULL COMMENT '考点名称 (migration_003)',
+    card_type VARCHAR(30) DEFAULT NULL COMMENT '卡片类型: DEFINITION|COMPARISON|CLOZE|MNEMONIC|PITFALL|APPLICATION (migration_003)',
+    source_chunk_index INT DEFAULT NULL COMMENT '溯源chunk索引 (migration_003)',
     status VARCHAR(20) DEFAULT 'ACTIVE' COMMENT '状态: ACTIVE, ARCHIVED',
     difficulty INT DEFAULT 0 COMMENT '难度等级: 0=未评估, 1-5',
     review_count INT DEFAULT 0 COMMENT '复习次数',
@@ -279,6 +298,13 @@ CREATE TABLE IF NOT EXISTS quizzes (
     answer VARCHAR(500) NOT NULL COMMENT '正确答案',
     explanation TEXT COMMENT '解析/知识扩展',
     source_segment TEXT COMMENT '题目源自文档的片段引用 (实现数据可追溯)',
+    section_id VARCHAR(64) DEFAULT NULL COMMENT '大纲节点id (migration_003)',
+    exam_point VARCHAR(200) DEFAULT NULL COMMENT '考点名称 (migration_003)',
+    cognitive_level VARCHAR(20) DEFAULT NULL COMMENT '认知层级: remember|understand|apply|analyze (migration_003)',
+    source_chunk_index INT DEFAULT NULL COMMENT '溯源chunk索引 (migration_003)',
+    verify_status VARCHAR(20) DEFAULT 'UNVERIFIED' COMMENT '校验状态: UNVERIFIED|PASSED|FAILED|NEEDS_REVIEW (migration_003)',
+    verify_reason VARCHAR(500) DEFAULT NULL COMMENT '核验说明: 存疑原因或核实备注 (migration_007)',
+    verified_at DATETIME DEFAULT NULL COMMENT '最近核验时间 (migration_007)',
     quiz_type VARCHAR(20) DEFAULT 'SINGLE' COMMENT '题型: SINGLE=单选, FILL_BLANK=填空',
     difficulty INT DEFAULT 0 COMMENT '难度等级: 0=未评估, 1-5',
     status VARCHAR(20) DEFAULT 'ACTIVE' COMMENT '状态: ACTIVE, ARCHIVED',
@@ -469,8 +495,8 @@ CREATE TABLE IF NOT EXISTS auto_prepare_logs (
 
 -- ===== 初始化示例数据 =====
 -- 默认管理员账号: admin / admin123
-INSERT IGNORE INTO users (username, email, password, display_name, status)
-VALUES ('admin', 'admin@edumerge.com', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', '管理员', 1);
+INSERT IGNORE INTO users (username, email, password, display_name, status, role)
+VALUES ('admin', 'admin@edumerge.com', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', '管理员', 1, 'ADMIN');
 
 -- ===== 增量变更：quizzes 表新增 concept_id 列 =====
 ALTER TABLE quizzes ADD COLUMN concept_id BIGINT DEFAULT NULL COMMENT '关联知识概念ID (用于Agent诊断)';
@@ -605,5 +631,216 @@ CREATE TABLE IF NOT EXISTS user_model_routing (
     UNIQUE KEY uk_user_task (user_id, task_type),
     INDEX idx_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户模型选择';
+
+-- ═══════════════════════════════════════════════════════════
+-- 补齐 migration_003~015 引入、此前 schema.sql 遗漏的表
+-- 表结构取各迁移执行后的最终形态（含后续迁移追加的列/唯一键）
+-- ═══════════════════════════════════════════════════════════
+
+-- ===== 章节覆盖进度表 (migration_003) =====
+CREATE TABLE IF NOT EXISTS section_coverage (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    doc_id BIGINT NOT NULL COMMENT '关联文档ID',
+    user_id BIGINT NOT NULL COMMENT '用户ID',
+    section_id VARCHAR(64) NOT NULL COMMENT '大纲节点id, 如s1-2',
+    section_title VARCHAR(200) COMMENT '章节标题',
+    level INT DEFAULT 1 COMMENT '大纲层级',
+    weight VARCHAR(20) DEFAULT 'normal' COMMENT '权重: high/normal',
+    start_chunk INT DEFAULT 0 COMMENT '起始chunk索引',
+    end_chunk INT DEFAULT 0 COMMENT '结束chunk索引',
+    key_concepts_json JSON COMMENT '考点清单JSON',
+    quiz_target INT DEFAULT 15 COMMENT '目标题目数',
+    card_target INT DEFAULT 20 COMMENT '目标卡片数',
+    quiz_count INT DEFAULT 0 COMMENT '已生成题目数',
+    card_count INT DEFAULT 0 COMMENT '已生成卡片数',
+    covered_concepts_json JSON COMMENT '已覆盖考点JSON',
+    status VARCHAR(20) DEFAULT 'PENDING' COMMENT 'PENDING|GENERATING|PARTIAL|READY|FAILED',
+    mastery INT DEFAULT 0 COMMENT '掌握度 0-100',
+    last_generated_at DATETIME COMMENT '最近生成时间',
+    deleted TINYINT DEFAULT 0 COMMENT '逻辑删除',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_doc_section (doc_id, section_id),
+    INDEX idx_sc_user (user_id),
+    INDEX idx_sc_status (status),
+    FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='章节覆盖进度';
+
+-- ===== 学习者长期记忆表 (migration_006) =====
+CREATE TABLE IF NOT EXISTS learner_memory (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    doc_id BIGINT NULL COMMENT '关联文档（全局记忆为 NULL）',
+    kind VARCHAR(30) NOT NULL COMMENT '记忆类型: PREF=偏好 WEAK=薄弱点 FACT=学习事实 GOAL=目标',
+    content VARCHAR(500) NOT NULL COMMENT '记忆内容',
+    evidence VARCHAR(500) NULL COMMENT '证据来源',
+    deleted TINYINT DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_lm_user (user_id),
+    INDEX idx_lm_user_doc (user_id, doc_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学习者长期记忆';
+
+-- ===== 主观题批改记录表 (migration_008) =====
+CREATE TABLE IF NOT EXISTS essay_submissions (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL COMMENT '用户ID',
+    doc_id BIGINT NOT NULL COMMENT '关联文档ID',
+    question TEXT COMMENT '题目内容',
+    answer TEXT COMMENT '学生作答',
+    score INT DEFAULT NULL COMMENT '批改评分 0-100',
+    feedback_json JSON COMMENT '批改结果JSON',
+    source_segment VARCHAR(1000) COMMENT '题目溯源片段',
+    section_id VARCHAR(64) DEFAULT NULL COMMENT '大纲节点id',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    deleted TINYINT DEFAULT 0,
+    INDEX idx_essay_doc (doc_id),
+    INDEX idx_essay_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主观题批改记录';
+
+-- ===== 学习计划表 (migration_009, 无外键, 应用层级联删除) =====
+CREATE TABLE IF NOT EXISTS study_plans (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL COMMENT '用户ID',
+    title VARCHAR(200) DEFAULT NULL COMMENT '计划标题',
+    target_date DATE DEFAULT NULL COMMENT '目标考试日期',
+    daily_minutes INT DEFAULT 60 COMMENT '每日计划时长(分钟)',
+    days INT DEFAULT 7 COMMENT '计划天数',
+    status VARCHAR(16) DEFAULT 'ACTIVE' COMMENT 'ACTIVE|COMPLETED',
+    plan_json JSON COMMENT '完整计划JSON备份',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted TINYINT DEFAULT 0,
+    INDEX idx_plan_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学习计划';
+
+CREATE TABLE IF NOT EXISTS study_plan_items (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    plan_id BIGINT NOT NULL COMMENT '计划ID',
+    day_index INT NOT NULL COMMENT '第几天(1-based)',
+    sort_order INT DEFAULT 0 COMMENT '当天排序',
+    doc_id BIGINT DEFAULT NULL COMMENT '关联文档ID(可空)',
+    concept_name VARCHAR(128) DEFAULT NULL COMMENT '概念/考点名',
+    activity_type VARCHAR(32) NOT NULL COMMENT 'READ_NOTE|REVIEW_CARDS|TAKE_QUIZ|WRITE_ESSAY',
+    title VARCHAR(200) NOT NULL COMMENT '任务标题',
+    estimated_minutes INT DEFAULT 15 COMMENT '预计分钟',
+    status VARCHAR(16) DEFAULT 'PENDING' COMMENT 'PENDING|DONE|SKIPPED',
+    completed_at DATETIME DEFAULT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    deleted TINYINT DEFAULT 0,
+    INDEX idx_plan_item (plan_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学习计划任务';
+
+-- ===== 模拟考试会话表 (migration_010 + 012, 无外键) =====
+CREATE TABLE IF NOT EXISTS exam_sessions (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL COMMENT '用户ID',
+    title VARCHAR(200) DEFAULT NULL COMMENT '模考标题',
+    exam_track VARCHAR(40) DEFAULT NULL COMMENT '考试赛道',
+    total_questions INT DEFAULT 0 COMMENT '总题数',
+    time_limit_minutes INT DEFAULT 30 COMMENT '限时(分钟)',
+    quiz_ids_json JSON NULL COMMENT '组卷题目ID快照 [quizId,...] (migration_012)',
+    answers_json JSON COMMENT '作答JSON [{quizId, selected, correct}]',
+    score_percent DECIMAL(5,2) DEFAULT 0 COMMENT '正确率 0-100',
+    report_json JSON COMMENT '考后分析报告JSON',
+    status VARCHAR(16) DEFAULT 'IN_PROGRESS' COMMENT 'IN_PROGRESS|SUBMITTED',
+    submitted_at DATETIME DEFAULT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    deleted TINYINT DEFAULT 0,
+    INDEX idx_exam_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='模拟考试会话';
+
+-- ===== 演示文稿表 (migration_013 + 014 + 015, 无外键, 应用层级联删除) =====
+CREATE TABLE IF NOT EXISTS slides (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    doc_id BIGINT NOT NULL COMMENT '所属文档ID',
+    user_id BIGINT NOT NULL COMMENT '所属用户ID',
+    section_id BIGINT DEFAULT NULL COMMENT '大纲章节ID(可选)',
+    title VARCHAR(255) NOT NULL COMMENT '演示文稿标题',
+    deck_id BIGINT DEFAULT NULL COMMENT '关联卡片组ID(走统一资产列表时使用)',
+    status VARCHAR(16) NOT NULL DEFAULT 'GENERATING' COMMENT 'GENERATING|COMPLETE|PARTIAL|FAILED',
+    total_pages INT NOT NULL DEFAULT 0 COMMENT '总页数',
+    study_mode VARCHAR(16) DEFAULT NULL COMMENT '学习模式 UNDERSTAND|EXAM',
+    exam_track VARCHAR(16) DEFAULT NULL COMMENT '考试方向(考公/考研等)',
+    section_context TEXT NULL COMMENT '生成参数: 章节上下文 (migration_014)',
+    start_chunk INT NULL COMMENT '生成参数: 起始chunk (migration_014)',
+    end_chunk INT NULL COMMENT '生成参数: 结束chunk (migration_014)',
+    quota_cost INT NOT NULL DEFAULT 0 COMMENT '消耗配额次数(页数)',
+    deleted TINYINT DEFAULT 0 COMMENT '逻辑删除',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_slide_doc (doc_id, deleted),
+    INDEX idx_slide_user (user_id, deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='演示文稿主表';
+
+CREATE TABLE IF NOT EXISTS slide_pages (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    slide_id BIGINT NOT NULL COMMENT '所属文稿ID',
+    page_index INT NOT NULL COMMENT '页码(1-based)',
+    page_title VARCHAR(255) DEFAULT NULL COMMENT '页标题',
+    html_content MEDIUMTEXT NOT NULL COMMENT '单页HTML(已sanitize后落库)',
+    anim_markers JSON DEFAULT NULL COMMENT '页内动画标记列表(data-anim 与 .anim 统计)',
+    status VARCHAR(16) NOT NULL DEFAULT 'COMPLETE' COMMENT 'COMPLETE|FAILED',
+    error_msg VARCHAR(512) DEFAULT NULL COMMENT '失败原因(FAILED时)',
+    deleted TINYINT DEFAULT 0 COMMENT '逻辑删除',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_slide_page (slide_id, page_index, deleted),
+    INDEX idx_page_slide (slide_id, page_index, deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='演示文稿页表';
+
+-- ═══════════════════════════════════════════════════════════
+-- 增量变更：为「已用旧版 schema.sql 建库且未跑齐 migration」的存量库补列。
+-- 全新库由上方 CREATE 语句直接建成最终形态，以下 ALTER 会因 Duplicate column 报错，
+-- 与本文件既有的增量变更段同样依赖 sql.init.continue-on-error=true 吞掉重复错误。
+-- ═══════════════════════════════════════════════════════════
+
+-- users 表新增 role 列 (migration_002)
+ALTER TABLE users ADD COLUMN role VARCHAR(20) DEFAULT 'USER' COMMENT '角色: USER/ADMIN';
+
+-- documents 表新增应试模式列 (migration_003)
+ALTER TABLE documents
+  ADD COLUMN study_mode VARCHAR(20) DEFAULT 'UNDERSTAND' COMMENT '学习模式: UNDERSTAND|EXAM',
+  ADD COLUMN exam_track VARCHAR(40) DEFAULT NULL COMMENT '考试赛道: KAOYAN_ZHUANYE|KAOGONG_GONGJI|CUSTOM|...',
+  ADD COLUMN exam_date DATE DEFAULT NULL COMMENT '目标考试日期',
+  ADD COLUMN suggested_exam_track VARCHAR(40) DEFAULT NULL COMMENT '分类器建议的考试赛道',
+  ADD COLUMN suggested_study_mode VARCHAR(20) DEFAULT NULL COMMENT '分类器建议的学习模式';
+
+-- chat_history 表新增导师模式列 (migration_004)
+ALTER TABLE chat_history
+  ADD COLUMN mode VARCHAR(20) DEFAULT NULL COMMENT '导师模式: EXPLAIN|SOCRATIC|EXAM',
+  ADD COLUMN section_id VARCHAR(64) DEFAULT NULL COMMENT '聚焦章节ID',
+  ADD COLUMN parts_json JSON DEFAULT NULL COMMENT '结构化 parts (Agent 工具结果、确认卡片等)';
+
+-- flashcards 表新增章节/应试列 (migration_003)
+ALTER TABLE flashcards
+  ADD COLUMN section_id VARCHAR(64) DEFAULT NULL COMMENT '大纲节点id',
+  ADD COLUMN exam_point VARCHAR(200) DEFAULT NULL COMMENT '考点名称',
+  ADD COLUMN card_type VARCHAR(30) DEFAULT NULL COMMENT '卡片类型: DEFINITION|COMPARISON|CLOZE|MNEMONIC|PITFALL|APPLICATION',
+  ADD COLUMN source_chunk_index INT DEFAULT NULL COMMENT '溯源chunk索引';
+
+-- quizzes 表新增章节/应试/核验列 (migration_003 + 007)
+ALTER TABLE quizzes
+  ADD COLUMN section_id VARCHAR(64) DEFAULT NULL COMMENT '大纲节点id',
+  ADD COLUMN exam_point VARCHAR(200) DEFAULT NULL COMMENT '考点名称',
+  ADD COLUMN cognitive_level VARCHAR(20) DEFAULT NULL COMMENT '认知层级: remember|understand|apply|analyze',
+  ADD COLUMN source_chunk_index INT DEFAULT NULL COMMENT '溯源chunk索引',
+  ADD COLUMN verify_status VARCHAR(20) DEFAULT 'UNVERIFIED' COMMENT '校验状态: UNVERIFIED|PASSED|FAILED|NEEDS_REVIEW',
+  ADD COLUMN verify_reason VARCHAR(500) DEFAULT NULL COMMENT '核验说明: 存疑原因或核实备注',
+  ADD COLUMN verified_at DATETIME DEFAULT NULL COMMENT '最近核验时间';
+
+-- card_decks 表新增章节/学习模式列 (migration_003)
+ALTER TABLE card_decks
+  ADD COLUMN section_id VARCHAR(64) DEFAULT NULL COMMENT '大纲节点id',
+  ADD COLUMN study_mode VARCHAR(20) DEFAULT NULL COMMENT '学习模式: UNDERSTAND|EXAM';
+
+-- mind_maps / study_notes 放开 doc_id 并支持学科级 (migration_024)
+ALTER TABLE mind_maps MODIFY COLUMN doc_id BIGINT NULL COMMENT '关联文档ID（学科级为 NULL）';
+ALTER TABLE mind_maps ADD COLUMN subject_id BIGINT NULL COMMENT '学科空间ID（学科级导图）' AFTER doc_id;
+ALTER TABLE mind_maps ADD INDEX idx_subject_id (subject_id);
+
+ALTER TABLE study_notes MODIFY COLUMN doc_id BIGINT NULL COMMENT '关联文档ID（学科级为 NULL）';
+ALTER TABLE study_notes ADD COLUMN subject_id BIGINT NULL COMMENT '学科空间ID（学科级笔记）' AFTER doc_id;
+ALTER TABLE study_notes ADD INDEX idx_subject_id (subject_id);
 
 COMMIT;

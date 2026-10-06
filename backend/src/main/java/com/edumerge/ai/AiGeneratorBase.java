@@ -49,7 +49,7 @@ public abstract class AiGeneratorBase {
     @Autowired
     protected DocumentChunkMapper documentChunkMapper;
 
-    @Value("${app.rag.similarity-threshold:0.7}")
+    @Value("${app.rag.similarity-threshold:0.35}")
     protected double similarityThreshold;
 
     /** 从 Milvus 检索指定文档的核心语义块 (生成任务不用 minScore 过滤, 直接取 top-K) */
