@@ -24,6 +24,8 @@ milvus:
   port: 19530
 
 app:
+  jwt:
+    secret: dev-local-edumerge-jwt-secret-2026  # 本地固定密钥，避免每次重启都要重新登录
   slides:
     enabled: true  # 本地开发启用演示文稿功能
 

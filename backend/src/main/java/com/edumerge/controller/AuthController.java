@@ -6,6 +6,7 @@ import com.edumerge.dto.CreateUserRequest;
 import com.edumerge.dto.ForgotPasswordRequest;
 import com.edumerge.dto.LoginRequest;
 import com.edumerge.dto.LoginResponse;
+import com.edumerge.dto.LogoutRequest;
 import com.edumerge.dto.RefreshTokenRequest;
 import com.edumerge.dto.ResetPasswordRequest;
 import com.edumerge.dto.SendRegisterCodeRequest;
@@ -30,14 +31,17 @@ public class AuthController {
     private final JwtUtils jwtUtils;
     private final PasswordResetService passwordResetService;
     private final EmailVerificationService emailVerificationService;
+    private final com.edumerge.security.TokenBlacklistService tokenBlacklistService;
 
     public AuthController(UserService userService, JwtUtils jwtUtils,
                           PasswordResetService passwordResetService,
-                          EmailVerificationService emailVerificationService) {
+                          EmailVerificationService emailVerificationService,
+                          com.edumerge.security.TokenBlacklistService tokenBlacklistService) {
         this.userService = userService;
         this.jwtUtils = jwtUtils;
         this.passwordResetService = passwordResetService;
         this.emailVerificationService = emailVerificationService;
+        this.tokenBlacklistService = tokenBlacklistService;
     }
 
     /** 发送注册邮箱验证码 — 邮箱已注册则拒绝 */
@@ -74,7 +78,7 @@ public class AuthController {
         return Result.success("登录成功", buildLoginResponse(user));
     }
 
-    /** 刷新 access token — 用 refresh token 换取新的 access token */
+    /** 刷新 access token — 用 refresh token 换取新的 access token（同时轮换新 refresh token） */
     @PostMapping("/refresh")
     public Result<LoginResponse> refresh(@Valid @RequestBody RefreshTokenRequest req) {
         String refreshToken = req.getRefreshToken();
@@ -90,6 +94,36 @@ public class AuthController {
 
         log.info("Token 刷新成功: userId={}", userId);
         return Result.success("Token 刷新成功", buildLoginResponse(user));
+    }
+
+    /**
+     * 登出 — 拉黑当前 access token 与请求体内的 refreshToken（前端随后清理本地凭证）。
+     * 在 /auth/** 白名单下，匿名调用等价于无操作，幂等。
+     */
+    @PostMapping("/logout")
+    public Result<Void> logout(@RequestHeader(value = org.springframework.http.HttpHeaders.AUTHORIZATION,
+                                              required = false) String authHeader,
+                               @RequestBody(required = false) LogoutRequest req) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            blacklistUntilExpiry(authHeader.substring(7));
+        }
+        if (req != null) {
+            blacklistUntilExpiry(req.getRefreshToken());
+        }
+        return Result.success("已登出", null);
+    }
+
+    /** token 有效则拉黑至其自然过期时间；已过期/非法则无需处理 */
+    private void blacklistUntilExpiry(String token) {
+        if (token == null || token.isBlank()) return;
+        try {
+            if (!jwtUtils.validateToken(token)) return;
+            long remainingMs = jwtUtils.parseToken(token).getExpiration().getTime()
+                    - System.currentTimeMillis();
+            tokenBlacklistService.blacklist(token, java.time.Duration.ofMillis(remainingMs));
+        } catch (Exception e) {
+            log.debug("登出拉黑失败 (忽略): {}", e.getMessage());
+        }
     }
 
     /** 发送密码重置验证码 — 无论邮箱是否注册都返回统一成功（防枚举） */

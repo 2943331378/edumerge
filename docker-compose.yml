@@ -163,6 +163,7 @@ services:
       - MILVUS_HOST=milvus-standalone
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
       - AI_API_KEY=${AI_API_KEY}
+      - JWT_SECRET=${JWT_SECRET:?请在 .env 中设置 JWT_SECRET（JWT 签名密钥，缺失拒绝启动）}
       - SERVER_PORT=8085
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       - APP_UPLOAD_DIR=/data/uploads

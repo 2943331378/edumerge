@@ -62,6 +62,35 @@ function clearAuthAndRedirect() {
 }
 
 /**
+ * 服务端登出 — 拉黑当前 access/refresh token（后端 /auth/logout 黑名单）。
+ * best-effort：失败不阻断本地登出（本地清理总是执行）。
+ */
+export async function logoutApi(): Promise<void> {
+  try {
+    const rt = localStorage.getItem("edumerge_refresh_token") ?? sessionStorage.getItem("edumerge_refresh_token");
+    await fetch(`${BASE}/auth/logout`, {
+      method: "POST",
+      headers: getAuthHeaders(),
+      body: JSON.stringify(rt ? { refreshToken: rt } : {}),
+    });
+  } catch {
+    // 本地清理兜底，网络失败不阻断登出
+  }
+}
+
+/** 流式接口非 2xx 时解析后端 message（业务异常已改为 4xx 且 body 仍为 {code,message,data}） */
+async function streamError(res: Response): Promise<Error> {
+  let message = `HTTP ${res.status}`;
+  try {
+    const json = JSON.parse(await res.text());
+    if (json?.message) message = json.message;
+  } catch {
+    // 非 JSON 响应（如网关错误页）保持状态码提示
+  }
+  return new Error(message);
+}
+
+/**
  * 统一请求封装。
  * @param timeoutMs 超时（毫秒，默认 30s）。后端同步执行 LLM 的慢接口
  *                  （知识图谱/思维导图/笔记生成等）必须显式放大，否则会被超时取消。
@@ -435,11 +464,11 @@ export async function chatStream(message: string, documentId?: string, sessionId
         });
         if (retryRes.ok && retryRes.body) return retryRes.body;
         clearAuthAndRedirect();
-        throw new Error(retryRes.body ? `HTTP ${retryRes.status}` : "服务器未返回数据流");
+        throw await streamError(retryRes);
       }
       clearAuthAndRedirect();
     }
-    throw new Error(`HTTP ${res.status}`);
+    throw await streamError(res);
   }
   if (!res.body) throw new Error("服务器未返回数据流");
   return res.body;
@@ -477,11 +506,11 @@ export async function chatStreamV2(message: string, documentId?: string, session
         });
         if (retryRes.ok && retryRes.body) return retryRes.body;
         clearAuthAndRedirect();
-        throw new Error(retryRes.body ? `HTTP ${retryRes.status}` : "服务器未返回数据流");
+        throw await streamError(retryRes);
       }
       clearAuthAndRedirect();
     }
-    throw new Error(`HTTP ${res.status}`);
+    throw await streamError(res);
   }
   if (!res.body) throw new Error("服务器未返回数据流");
   return res.body;
@@ -507,11 +536,11 @@ export async function confirmAction(actionId: string, signal?: AbortSignal): Pro
         });
         if (retryRes.ok && retryRes.body) return retryRes.body;
         clearAuthAndRedirect();
-        throw new Error(`HTTP ${retryRes.status}`);
+        throw await streamError(retryRes);
       }
       clearAuthAndRedirect();
     }
-    throw new Error(`HTTP ${res.status}`);
+    throw await streamError(res);
   }
   if (!res.body) throw new Error("服务器未返回数据流");
   return res.body;
@@ -1635,7 +1664,7 @@ export interface ChapterGenerateResult {
 }
 
 export async function getStudyProfile(docId: number): Promise<StudyProfile> {
-  return request<StudyProfile>(`/documents/${docId}/study-profile`);
+  return request<StudyProfile>(`/exam/documents/${docId}/study-profile`);
 }
 
 export async function updateStudyProfile(docId: number, data: {
@@ -1643,14 +1672,14 @@ export async function updateStudyProfile(docId: number, data: {
   examTrack?: string;
   examDate?: string;
 }): Promise<void> {
-  return request<void>(`/documents/${docId}/study-profile`, {
+  return request<void>(`/exam/documents/${docId}/study-profile`, {
     method: "PUT",
     body: JSON.stringify(data),
   });
 }
 
 export async function getSections(docId: number): Promise<SectionCoverageData> {
-  return request<SectionCoverageData>(`/documents/${docId}/sections`);
+  return request<SectionCoverageData>(`/exam/documents/${docId}/sections`);
 }
 
 export async function generateChapter(
@@ -1665,7 +1694,7 @@ export async function generateChapter(
   }
 ): Promise<ChapterGenerateResult> {
   return request<ChapterGenerateResult>(
-    `/documents/${docId}/sections/${sectionId}/generate`,
+    `/exam/documents/${docId}/sections/${sectionId}/generate`,
     { method: "POST", body: JSON.stringify(data) }
   );
 }

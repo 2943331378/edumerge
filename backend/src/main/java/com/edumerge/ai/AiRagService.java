@@ -375,9 +375,16 @@ public class AiRagService {
     public List<EmbeddingMatch<TextSegment>> retrieveMatchesByDocUuids(String userMessage, List<String> docUuids, String sectionId) {
         long totalStart = System.currentTimeMillis();
 
-        // ── 检索缓存: 同范围 + 同 query → 秒回 ──
+        // ── 检索缓存: 同用户 + 同范围 + 同 query → 秒回 ──
+        // key 携带 userId: 消除跨用户共享缓存面（此前仅依赖上游 verifyOwnership 兜底）
+        String userKey;
+        try {
+            userKey = String.valueOf(SecurityUtils.getCurrentUserId());
+        } catch (Exception e) {
+            userKey = "anon"; // 无安全上下文（后台任务）时退化为共享，与历史行为一致
+        }
         String scopeKey = (docUuids != null && !docUuids.isEmpty()) ? String.join(",", docUuids) : "global";
-        String cacheKey = "rag:cache:" + scopeKey + ":" + hashQuery(userMessage);
+        String cacheKey = "rag:cache:" + userKey + ":" + scopeKey + ":" + hashQuery(userMessage);
         try {
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> cached = (List<Map<String, Object>>) redisCache.get(cacheKey);

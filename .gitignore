@@ -24,6 +24,7 @@ logs/
 .cursor/
 
 # 根目录环境变量（含密钥）
+.env
 .env.production
 .env.baota
 
