@@ -7,18 +7,24 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 基于 IP 的 API 限流过滤器 — 滑动窗口计数器
+ * 基于 IP 的 API 限流过滤器 — 固定窗口计数器
+ *
+ * 计数走 Redis（Lua 原子 INCR + 首次 PEXPIRE），多实例部署下限流全局生效；
+ * Redis 不可用时熔断 30s 并回退进程内存计数，避免 Redis 故障拖慢所有请求。
  *
  * 保护敏感端点免受暴力破解和恶意刷接口：
  * - /auth/login: 10 次/分钟 (防暴力破解)
@@ -32,7 +38,32 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    /** IP → 滑动窗口状态 */
+    private final StringRedisTemplate stringRedisTemplate;
+
+    public RateLimitFilter(StringRedisTemplate stringRedisTemplate) {
+        this.stringRedisTemplate = stringRedisTemplate;
+    }
+
+    /** Redis 限流 key 前缀（与其他业务 key 前缀风格一致） */
+    private static final String REDIS_KEY_PREFIX = "ratelimit:";
+
+    /**
+     * 原子限流脚本: INCR 计数, 首次命中时 PEXPIRE 设窗口。
+     * 用 Lua 保证 INCR + PEXPIRE 原子性, 避免 EXPIRE 单独执行失败导致计数 key 永不过期。
+     */
+    private static final DefaultRedisScript<Long> RATE_LIMIT_SCRIPT = new DefaultRedisScript<>(
+            "local c = redis.call('INCR', KEYS[1]) "
+                    + "if c == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end "
+                    + "return c",
+            Long.class);
+
+    /** Redis 熔断时长: 连接异常后 30s 内不再尝试 Redis, 期间全部走内存兜底 */
+    private static final long REDIS_DOWN_RETRY_MS = 30_000;
+
+    /** Redis 熔断截止时间戳 (0 = Redis 正常); 单写者场景, volatile 保证可见性 */
+    private volatile long redisDownUntil = 0L;
+
+    /** IP → 窗口计数状态（Redis 故障时的内存兜底） */
     private final ConcurrentHashMap<String, WindowCounter> counters = new ConcurrentHashMap<>();
 
     /** 端点限流配置（key 含 HTTP method，避免 GET 查询被 POST 限制误伤） */
@@ -68,8 +99,43 @@ public class RateLimitFilter extends OncePerRequestFilter {
         RateLimit limit = ENDPOINT_LIMITS.getOrDefault(endpoint, GLOBAL_LIMIT);
 
         String counterKey = clientIp + ":" + getLimitKey(endpoint);
+
+        if (!tryAcquire(counterKey, limit)) {
+            log.warn("[限流] IP={} 触发限流: {} ({}次/{}秒)", clientIp, endpoint,
+                    limit.maxRequests, limit.windowMs / 1000);
+            sendTooManyRequests(response);
+            return;
+        }
+
+        filterChain.doFilter(request, response);
+    }
+
+    /**
+     * 尝试获取一次配额：优先 Redis（多实例共享计数），Redis 故障时熔断降级内存计数
+     */
+    private boolean tryAcquire(String counterKey, RateLimit limit) {
+        long now = System.currentTimeMillis();
+        if (now >= redisDownUntil) {
+            try {
+                Long count = stringRedisTemplate.execute(
+                        RATE_LIMIT_SCRIPT,
+                        List.of(REDIS_KEY_PREFIX + counterKey),
+                        String.valueOf(limit.windowMs()));
+                return count == null || count <= limit.maxRequests;
+            } catch (Exception e) {
+                // 熔断: 30s 内不再尝试 Redis, 避免 Redis 宕机时每个请求都等待连接超时
+                redisDownUntil = now + REDIS_DOWN_RETRY_MS;
+                log.warn("[限流] Redis 不可用, 降级为内存限流 ({}s 内不再尝试 Redis): {}",
+                        REDIS_DOWN_RETRY_MS / 1000, e.getMessage());
+            }
+        }
+        return tryAcquireLocal(counterKey, limit);
+    }
+
+    /** 内存兜底限流（原实现逻辑，仅在 Redis 熔断期间使用） */
+    private boolean tryAcquireLocal(String counterKey, RateLimit limit) {
         WindowCounter counter = counters.computeIfAbsent(counterKey,
-                k -> new WindowCounter(limit.windowMs));
+                k -> new WindowCounter(limit.windowMs()));
 
         // 防止内存泄漏: map 超过阈值时清理过期条目
         if (counters.size() > 10_000) {
@@ -78,14 +144,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                     now - entry.getValue().windowStart > entry.getValue().windowMs * 2);
         }
 
-        if (!counter.tryAcquire(limit.maxRequests)) {
-            log.warn("[限流] IP={} 触发限流: {} ({}次/{}秒)", clientIp, endpoint,
-                    limit.maxRequests, limit.windowMs / 1000);
-            sendTooManyRequests(response);
-            return;
-        }
-
-        filterChain.doFilter(request, response);
+        return counter.tryAcquire(limit.maxRequests);
     }
 
     @Override
@@ -127,7 +186,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         ));
     }
 
-    /** 滑动窗口计数器 */
+    /** 固定窗口计数器 */
     static class WindowCounter {
         private final long windowMs;
         private volatile long windowStart;
@@ -153,5 +212,5 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
     }
 
-    record RateLimit(int maxRequests, long windowMs) {}
+    record RateLimit(int maxRequests, int windowMs) {}
 }

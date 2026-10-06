@@ -72,7 +72,7 @@ public class MilvusVectorStoreConfig {
     @Value("${app.rag.top-k:5}")
     private int topK;
 
-    @Value("${app.rag.similarity-threshold:0.7}")
+    @Value("${app.rag.similarity-threshold:0.35}")
     private double similarityThreshold;
 
     /**

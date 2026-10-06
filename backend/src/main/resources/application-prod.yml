@@ -33,7 +33,7 @@ spring:
 milvus:
   host: ${MILVUS_HOST:milvus-standalone}
   port: 19530
-  database: ${MILVUS_DATABASE:default}
+  database: ${MILVUS_DATABASE:edumerge}
   timeout: 60000
 
 # 生产环境仍使用 DeepSeek (通过环境变量可切换为其他兼容 API)
