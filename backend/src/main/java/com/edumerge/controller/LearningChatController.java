@@ -3,6 +3,7 @@ package com.edumerge.controller;
 import com.edumerge.ai.AiRagService;
 import com.edumerge.dto.ChatContextResponse;
 import com.edumerge.dto.ChatStreamRequest;
+import com.edumerge.dto.UpdatePreferencesRequest;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.DocumentOutline;
 import com.edumerge.entity.LearnerMemory;
@@ -330,9 +331,9 @@ public class LearningChatController {
     }
 
     @PutMapping("/v2/preferences")
-    public Result<Void> updatePreferences(@RequestBody Map<String, String> prefs) {
+    public Result<Void> updatePreferences(@RequestBody UpdatePreferencesRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
-        learnerMemoryService.updatePreferences(userId, prefs);
+        learnerMemoryService.updatePreferences(userId, req);
         return Result.success("偏好已更新", null);
     }
 

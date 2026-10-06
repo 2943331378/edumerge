@@ -1,6 +1,7 @@
 package com.edumerge.controller;
 
 import com.edumerge.common.result.Result;
+import com.edumerge.dto.AgentPlanRequest;
 import com.edumerge.security.SecurityUtils;
 import com.edumerge.service.AgentService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -22,13 +23,13 @@ public class AgentController {
 
     /** 触发 Agent 诊断 — SSE 流式返回进度 */
     @PostMapping(value = "/plan", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter plan(@RequestBody Map<String, String> body,
+    public SseEmitter plan(@RequestBody AgentPlanRequest req,
                            HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-cache");
         response.setHeader("X-Accel-Buffering", "no");
 
         Long userId = SecurityUtils.getCurrentUserId();
-        String trigger = body.getOrDefault("trigger", "manual");
+        String trigger = req.getTrigger() != null ? req.getTrigger() : "manual";
 
         SseEmitter emitter = new SseEmitter(300_000L);
         var cancelled = new java.util.concurrent.atomic.AtomicBoolean(false);

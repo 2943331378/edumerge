@@ -19,6 +19,9 @@ import com.edumerge.mapper.QuizMapper;
 import com.edumerge.mapper.StudyNoteMapper;
 import com.edumerge.mapper.UserMapper;
 import com.edumerge.security.SecurityUtils;
+import com.edumerge.dto.UpdateUserRoleRequest;
+import com.edumerge.dto.UpdateUserStatusRequest;
+import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -227,11 +230,8 @@ public class AdminController {
     /** PUT /api/admin/users/{id}/role — 修改用户角色 */
     @PutMapping("/users/{id}/role")
     public Result<String> updateUserRole(@PathVariable Long id,
-                                         @RequestBody Map<String, String> body) {
-        String newRole = body.get("role");
-        if (newRole == null || (!"ADMIN".equals(newRole) && !"USER".equals(newRole))) {
-            return Result.fail(400, "role 必须为 ADMIN 或 USER");
-        }
+                                         @Valid @RequestBody UpdateUserRoleRequest req) {
+        String newRole = req.getRole();
         User user = userMapper.selectById(id);
         if (user == null) return Result.fail(404, "用户不存在");
         user.setRole(newRole);
@@ -244,11 +244,8 @@ public class AdminController {
     /** PUT /api/admin/users/{id}/status — 启用/禁用用户 */
     @PutMapping("/users/{id}/status")
     public Result<String> toggleUserStatus(@PathVariable Long id,
-                                           @RequestBody Map<String, Integer> body) {
-        Integer newStatus = body.get("status");
-        if (newStatus == null || (newStatus != 0 && newStatus != 1)) {
-            return Result.fail(400, "status 必须为 0(禁用) 或 1(启用)");
-        }
+                                           @Valid @RequestBody UpdateUserStatusRequest req) {
+        Integer newStatus = req.getStatus();
         User user = userMapper.selectById(id);
         if (user == null) return Result.fail(404, "用户不存在");
         user.setStatus(newStatus);

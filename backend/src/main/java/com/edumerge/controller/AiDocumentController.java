@@ -2,11 +2,14 @@ package com.edumerge.controller;
 
 import com.edumerge.ai.AiDocumentGenerator;
 import com.edumerge.common.result.Result;
+import com.edumerge.dto.AiDocumentGenerateRequest;
+import com.edumerge.dto.AiOutlineRequest;
 import com.edumerge.dto.DtoMapper;
 import com.edumerge.dto.DocumentResponse;
 import com.edumerge.entity.Document;
 import com.edumerge.service.AiDocumentService;
 import com.edumerge.service.DocumentService;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -35,36 +38,19 @@ public class AiDocumentController {
 
     /** 主题 → 大纲（用户确认前可编辑） */
     @PostMapping("/ai-generate/outline")
-    public Result<Map<String, Object>> outline(@RequestBody Map<String, String> body) {
-        String topic = body.get("topic");
-        if (topic == null || topic.isBlank()) {
-            throw new IllegalArgumentException("topic 不能为空");
-        }
-        return Result.success("大纲已生成", aiDocumentService.generateOutline(topic.trim()));
+    public Result<Map<String, Object>> outline(@Valid @RequestBody AiOutlineRequest req) {
+        return Result.success("大纲已生成", aiDocumentService.generateOutline(req.getTopic().trim()));
     }
 
     /** 确认大纲 → 异步生成全文并进入处理管线 */
     @PostMapping("/ai-generate")
-    public Result<Map<String, Object>> generate(@RequestBody Map<String, Object> body) {
-        String topic = str(body.get("topic"));
-        String title = str(body.get("title"));
-        String description = str(body.get("description"));
-        if (topic == null || title == null) {
-            throw new IllegalArgumentException("topic/title 不能为空");
-        }
-        Object sectionsObj = body.get("sections");
-        if (!(sectionsObj instanceof List<?> list) || list.isEmpty()) {
-            throw new IllegalArgumentException("sections 不能为空");
-        }
+    public Result<Map<String, Object>> generate(@Valid @RequestBody AiDocumentGenerateRequest req) {
         List<AiDocumentGenerator.Section> sections = new ArrayList<>();
-        for (Object o : list) {
-            if (o instanceof Map<?, ?> s) {
-                Object t = s.get("title");
-                if (t != null && !t.toString().isBlank()) {
-                    sections.add(new AiDocumentGenerator.Section(
-                            t.toString().trim(),
-                            s.get("summary") == null ? "" : s.get("summary").toString().trim()));
-                }
+        for (AiDocumentGenerateRequest.Section s : req.getSections()) {
+            if (s.getTitle() != null && !s.getTitle().isBlank()) {
+                sections.add(new AiDocumentGenerator.Section(
+                        s.getTitle().trim(),
+                        s.getSummary() == null ? "" : s.getSummary().trim()));
             }
         }
         if (sections.isEmpty()) {
@@ -74,7 +60,7 @@ public class AiDocumentController {
         // 每日配额（按用户，Redis 原子计数）
         aiDocumentService.consumeQuota(userId);
         Map<String, Object> task = aiDocumentService.createGenerationTask(
-                userId, topic.trim(), title.trim(), description, sections);
+                userId, req.getTopic().trim(), req.getTitle().trim(), req.getDescription(), sections);
         return Result.success("AI 生成任务已启动", task);
     }
 
@@ -101,9 +87,5 @@ public class AiDocumentController {
         int used = aiDocumentService.quotaUsed(userId);
         int limit = aiDocumentService.quotaLimit();
         return Result.success(Map.of("used", used, "limit", limit, "remaining", Math.max(limit - used, 0)));
-    }
-
-    private String str(Object o) {
-        return o == null ? null : o.toString().trim();
     }
 }

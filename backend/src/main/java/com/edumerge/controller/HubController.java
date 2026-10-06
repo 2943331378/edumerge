@@ -3,9 +3,12 @@ package com.edumerge.controller;
 import com.edumerge.common.HubCategories;
 import com.edumerge.common.result.Result;
 import com.edumerge.dto.DocumentResponse;
+import com.edumerge.dto.HubJoinRequest;
 import com.edumerge.dto.HubListResponse;
+import com.edumerge.dto.HubShareRequest;
 import com.edumerge.service.HubService;
 import com.edumerge.service.SubjectService;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -58,20 +61,16 @@ public class HubController {
 
     /** 一键加入学科（引用官方/共建资料，不复制本体） */
     @PostMapping("/documents/{docId}/join")
-    public Result<Integer> join(@PathVariable Long docId, @RequestBody Map<String, Object> body) {
+    public Result<Integer> join(@PathVariable Long docId, @Valid @RequestBody HubJoinRequest req) {
         hubService.getJoinableDoc(docId);
-        Object subjectIdObj = body.get("subjectId");
-        if (!(subjectIdObj instanceof Number num)) {
-            throw new IllegalArgumentException("subjectId 不能为空");
-        }
-        int added = subjectService.addDocuments(num.longValue(), List.of(docId));
+        int added = subjectService.addDocuments(req.getSubjectId(), List.of(docId));
         return Result.success("已加入学科", added);
     }
 
     /** 分享自己的文档到广场（进入待审核） */
     @PostMapping("/documents/{docId}/share")
-    public Result<Void> share(@PathVariable Long docId, @RequestBody Map<String, String> body) {
-        hubService.share(docId, body.get("category"), body.get("yearLabel"));
+    public Result<Void> share(@PathVariable Long docId, @RequestBody HubShareRequest req) {
+        hubService.share(docId, req.getCategory(), req.getYearLabel());
         return Result.success("已提交审核", null);
     }
 

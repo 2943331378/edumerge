@@ -2,11 +2,15 @@ package com.edumerge.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.common.result.Result;
+import com.edumerge.dto.CreateFolderRequest;
+import com.edumerge.dto.MoveDocumentRequest;
+import com.edumerge.dto.UpdateFolderRequest;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.DocumentFolder;
 import com.edumerge.mapper.DocumentFolderMapper;
 import com.edumerge.mapper.DocumentMapper;
 import com.edumerge.security.SecurityUtils;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -68,15 +72,12 @@ public class DocumentFolderController {
      * 创建文件夹
      */
     @PostMapping
-    public Result<Map<String, Object>> create(@RequestBody Map<String, Object> body) {
+    public Result<Map<String, Object>> create(@Valid @RequestBody CreateFolderRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
-        String name = (String) body.get("name");
-        if (name == null || name.isBlank()) {
-            return Result.fail("文件夹名称不能为空");
-        }
-        String color = body.get("color") != null ? (String) body.get("color") : "#6366f1";
-        Long parentId = body.get("parentId") != null ? Long.valueOf(body.get("parentId").toString()) : null;
-        Integer sortOrder = body.get("sortOrder") != null ? Integer.valueOf(body.get("sortOrder").toString()) : 0;
+        String name = req.getName();
+        String color = req.getColor() != null ? req.getColor() : "#6366f1";
+        Long parentId = req.getParentId();
+        Integer sortOrder = req.getSortOrder() != null ? req.getSortOrder() : 0;
 
         DocumentFolder folder = DocumentFolder.builder()
                 .userId(userId)
@@ -102,7 +103,7 @@ public class DocumentFolderController {
      * 更新文件夹（名称、颜色、排序）
      */
     @PutMapping("/{id}")
-    public Result<Void> update(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+    public Result<Void> update(@PathVariable Long id, @RequestBody UpdateFolderRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
         DocumentFolder folder = folderMapper.selectById(id);
         if (folder == null || !folder.getUserId().equals(userId)) {
@@ -111,13 +112,12 @@ public class DocumentFolderController {
 
         DocumentFolder update = new DocumentFolder();
         update.setId(id);
-        if (body.containsKey("name")) {
-            String name = (String) body.get("name");
-            if (name == null || name.isBlank()) return Result.fail("名称不能为空");
-            update.setName(name.trim());
+        if (req.getName() != null) {
+            if (req.getName().isBlank()) return Result.fail("名称不能为空");
+            update.setName(req.getName().trim());
         }
-        if (body.containsKey("color")) update.setColor((String) body.get("color"));
-        if (body.containsKey("sortOrder")) update.setSortOrder(Integer.valueOf(body.get("sortOrder").toString()));
+        if (req.getColor() != null) update.setColor(req.getColor());
+        if (req.getSortOrder() != null) update.setSortOrder(req.getSortOrder());
         folderMapper.updateById(update);
         return Result.success("已更新", null);
     }
@@ -150,14 +150,14 @@ public class DocumentFolderController {
      * 移动文档到文件夹
      */
     @PutMapping("/documents/{docId}/move")
-    public Result<Void> moveDocument(@PathVariable Long docId, @RequestBody Map<String, Object> body) {
+    public Result<Void> moveDocument(@PathVariable Long docId, @RequestBody MoveDocumentRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
         Document doc = documentMapper.selectById(docId);
         if (doc == null || !doc.getUserId().equals(userId)) {
             return Result.fail("文档不存在");
         }
 
-        Long folderId = body.get("folderId") != null ? Long.valueOf(body.get("folderId").toString()) : null;
+        Long folderId = req != null ? req.getFolderId() : null;
 
         // 验证目标文件夹存在且属于当前用户
         if (folderId != null) {

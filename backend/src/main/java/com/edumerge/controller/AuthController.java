@@ -6,8 +6,10 @@ import com.edumerge.dto.CreateUserRequest;
 import com.edumerge.dto.ForgotPasswordRequest;
 import com.edumerge.dto.LoginRequest;
 import com.edumerge.dto.LoginResponse;
+import com.edumerge.dto.RefreshTokenRequest;
 import com.edumerge.dto.ResetPasswordRequest;
 import com.edumerge.dto.SendRegisterCodeRequest;
+import com.edumerge.dto.ToggleAutoPrepareRequest;
 import com.edumerge.dto.UserResponse;
 import com.edumerge.entity.User;
 import com.edumerge.security.JwtUtils;
@@ -73,13 +75,9 @@ public class AuthController {
     }
 
     /** 刷新 access token — 用 refresh token 换取新的 access token */
-    // TODO: 替换 Map<String, String> 为 RefreshTokenRequest DTO（仅含 refreshToken 字段）
     @PostMapping("/refresh")
-    public Result<LoginResponse> refresh(@RequestBody java.util.Map<String, String> body) {
-        String refreshToken = body.get("refreshToken");
-        if (refreshToken == null || refreshToken.isBlank()) {
-            return Result.fail(ResultCode.INVALID_CREDENTIALS.getCode(), "缺少 refreshToken");
-        }
+    public Result<LoginResponse> refresh(@Valid @RequestBody RefreshTokenRequest req) {
+        String refreshToken = req.getRefreshToken();
         if (!jwtUtils.validateToken(refreshToken) || !jwtUtils.isRefreshToken(refreshToken)) {
             return Result.fail(ResultCode.INVALID_CREDENTIALS.getCode(), "refreshToken 无效或已过期");
         }
@@ -130,14 +128,13 @@ public class AuthController {
     }
 
     @PutMapping("/profile/auto-prepare")
-    public Result<UserResponse> toggleAutoPrepare(@RequestBody java.util.Map<String, Object> body) {
+    public Result<UserResponse> toggleAutoPrepare(@RequestBody ToggleAutoPrepareRequest req) {
         Long userId = SecurityUtils.getCurrentUserId();
         User user = userService.getById(userId);
         if (user == null) {
             return Result.fail(ResultCode.USER_NOT_EXIST.getCode(), "用户不存在");
         }
-        Object enabled = body.get("enabled");
-        int value = (enabled instanceof Boolean && (Boolean) enabled) ? 1 : 0;
+        int value = Boolean.TRUE.equals(req.getEnabled()) ? 1 : 0;
         user.setAutoPrepare(value);
         userService.updateById(user);
         return Result.success(toResponse(user));

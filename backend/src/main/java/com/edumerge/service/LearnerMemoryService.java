@@ -1,6 +1,7 @@
 package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.edumerge.dto.UpdatePreferencesRequest;
 import com.edumerge.entity.ChatHistory;
 import com.edumerge.entity.Flashcard;
 import com.edumerge.entity.LearnerMemory;
@@ -173,16 +174,17 @@ public class LearnerMemoryService {
      * 更新用户偏好
      */
     @Transactional
-    public void updatePreferences(Long userId, Map<String, String> prefs) {
-        if (prefs.containsKey("defaultMode")) {
+    public void updatePreferences(Long userId, UpdatePreferencesRequest prefs) {
+        if (prefs.getDefaultMode() != null) {
             upsert(userId, null, "PREF",
-                    "defaultMode=" + prefs.get("defaultMode") + "，用户偏好此教学模式", null);
+                    "defaultMode=" + prefs.getDefaultMode() + "，用户偏好此教学模式", null);
         }
-        if (prefs.containsKey("detailLevel")) {
+        if (prefs.getDetailLevel() != null) {
             upsert(userId, null, "PREF",
-                    "detailLevel=" + prefs.get("detailLevel") + "，用户偏好此详细程度", null);
+                    "detailLevel=" + prefs.getDetailLevel() + "，用户偏好此详细程度", null);
         }
-        log.info("偏好已更新: userId={}, prefs={}", userId, prefs);
+        log.info("偏好已更新: userId={}, defaultMode={}, detailLevel={}",
+                userId, prefs.getDefaultMode(), prefs.getDetailLevel());
     }
 
     // ═══════ 内部工具 ═══════

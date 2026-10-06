@@ -4,9 +4,11 @@ import com.edumerge.common.result.Result;
 import com.edumerge.dto.DtoMapper;
 import com.edumerge.dto.DocumentResponse;
 import com.edumerge.dto.OutlineResponse;
+import com.edumerge.dto.RenameDocumentRequest;
 import com.edumerge.entity.Document;
 import com.edumerge.security.SecurityUtils;
 import com.edumerge.service.DocumentService;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -65,15 +67,10 @@ public class DocumentController {
         return Result.success(documentService.listChunks(docId));
     }
 
-    // TODO: 替换 Map<String, String> 为 RenameDocumentRequest DTO（仅含 title 字段）
     @PutMapping("/{id}")
-    public Result<Void> rename(@PathVariable Long id, @RequestBody Map<String, String> body) {
+    public Result<Void> rename(@PathVariable Long id, @Valid @RequestBody RenameDocumentRequest req) {
         documentService.verifyOwnership(id);
-        String title = body.get("title");
-        if (title == null || title.isBlank()) {
-            return Result.fail("标题不能为空");
-        }
-        documentService.rename(id, title.trim());
+        documentService.rename(id, req.getTitle().trim());
         return Result.success("已重命名", null);
     }
 

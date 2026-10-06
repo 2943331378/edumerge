@@ -6,6 +6,7 @@ import com.edumerge.ai.tutor.ToolContext;
 import com.edumerge.ai.tutor.ToolRegistry;
 import com.edumerge.ai.tutor.TutorRuntime;
 import com.edumerge.dto.ChatStreamRequest;
+import com.edumerge.dto.ConfirmActionRequest;
 import com.edumerge.entity.Flashcard;
 import com.edumerge.entity.Quiz;
 import com.edumerge.enums.TutorMode;
@@ -166,11 +167,11 @@ public class TutorChatController {
     }
 
     @PostMapping(value = "/actions/confirm", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter confirmAction(@RequestBody Map<String, String> body, HttpServletResponse response) {
+    public SseEmitter confirmAction(@RequestBody ConfirmActionRequest body, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-cache");
         response.setHeader("X-Accel-Buffering", "no");
 
-        String actionId = body.get("actionId");
+        String actionId = body.getActionId();
         if (actionId == null || actionId.isBlank()) {
             SseEmitter err = new SseEmitter();
             err.completeWithError(new IllegalArgumentException("缺少 actionId"));

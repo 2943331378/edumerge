@@ -1,9 +1,13 @@
 package com.edumerge.controller;
 
 import com.edumerge.common.result.Result;
+import com.edumerge.dto.LectureDraftRequest;
+import com.edumerge.dto.LectureSceneUpdateRequest;
+import com.edumerge.dto.RenameLectureRequest;
 import com.edumerge.entity.Lecture;
 import com.edumerge.service.LectureService;
 import com.edumerge.security.SecurityUtils;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -45,20 +49,19 @@ public class LectureController {
     }
 
     @PostMapping("/draft")
-    public Result<Map<String, Object>> draft(@RequestBody Map<String, Object> body) {
-        Long docId = longValue(body.get("docId"));
-        if (docId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "docId 不能为空");
+    public Result<Map<String, Object>> draft(@Valid @RequestBody LectureDraftRequest req) {
+        Long docId = req.getDocId();
         Lecture lecture = lectureService.createDraft(
                 docId,
-                stringValue(body.get("title")),
-                stringListValue(body.get("sectionIds")),
-                stringValue(body.get("rangeLabel")),
-                stringValue(body.get("sectionContext")),
-                intValue(body.get("startChunk")),
-                intValue(body.get("endChunk")),
-                intValue(body.get("targetMinutes")),
-                stringValue(body.get("tone")),
-                stringValue(body.get("examTrack")));
+                req.getTitle(),
+                req.getSectionIds(),
+                req.getRangeLabel(),
+                req.getSectionContext(),
+                req.getStartChunk(),
+                req.getEndChunk(),
+                req.getTargetMinutes(),
+                req.getTone(),
+                req.getExamTrack());
         return Result.success(lectureService.getDetail(lecture.getId()));
     }
 
@@ -78,8 +81,8 @@ public class LectureController {
     }
 
     @PutMapping("/{lectureId}")
-    public Result<Void> rename(@PathVariable Long lectureId, @RequestBody Map<String, Object> body) {
-        lectureService.rename(lectureId, stringValue(body.get("title")));
+    public Result<Void> rename(@PathVariable Long lectureId, @RequestBody RenameLectureRequest req) {
+        lectureService.rename(lectureId, req.getTitle());
         return Result.success(null);
     }
 
@@ -92,8 +95,8 @@ public class LectureController {
     @PutMapping("/{lectureId}/scene/{sceneNo}")
     public Result<Map<String, Object>> updateScene(@PathVariable Long lectureId,
                                                    @PathVariable int sceneNo,
-                                                   @RequestBody Map<String, Object> body) {
-        return Result.success(lectureService.updateScene(lectureId, sceneNo, body));
+                                                   @RequestBody LectureSceneUpdateRequest req) {
+        return Result.success(lectureService.updateScene(lectureId, sceneNo, req));
     }
 
     @PostMapping("/{lectureId}/scene/{sceneNo}/regenerate")
@@ -233,33 +236,4 @@ public class LectureController {
         try { emitter.complete(); } catch (Exception ignored) {}
     }
 
-    private Long longValue(Object value) {
-        if (value instanceof Number n) return n.longValue();
-        if (value instanceof String s && !s.isBlank()) {
-            try { return Long.parseLong(s.trim()); } catch (NumberFormatException ignored) {}
-        }
-        return null;
-    }
-
-    private Integer intValue(Object value) {
-        if (value instanceof Number n) return n.intValue();
-        if (value instanceof String s && !s.isBlank()) {
-            try { return Integer.parseInt(s.trim()); } catch (NumberFormatException ignored) {}
-        }
-        return null;
-    }
-
-    private String stringValue(Object value) {
-        return value instanceof String s ? s : null;
-    }
-
-    @SuppressWarnings("unchecked")
-    private List<String> stringListValue(Object value) {
-        if (!(value instanceof List<?> list)) return null;
-        List<String> result = new ArrayList<>();
-        for (Object item : list) {
-            if (item instanceof String s && !s.isBlank()) result.add(s.trim());
-        }
-        return result.isEmpty() ? null : result;
-    }
 }
