@@ -1,6 +1,7 @@
 package com.edumerge.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.edumerge.common.result.Result;
 import com.edumerge.entity.ChatHistory;
 import com.edumerge.entity.Document;
@@ -71,8 +72,10 @@ public class AdminController {
 
     /** GET /api/admin/users — 全量用户列表（含文档数、近期活跃） */
     @GetMapping("/users")
-    public Result<List<AdminUserResponse>> listUsers() {
-        log.info("[管理员] 查询全量用户列表");
+    public Result<List<AdminUserResponse>> listUsers(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        log.info("[管理员] 查询用户列表: page={}, size={}", page, size);
         Long adminId = SecurityUtils.getCurrentUserId();
 
         // 批量查询文档数：按用户分组
@@ -100,9 +103,18 @@ public class AdminController {
         Map<Long, Long> reviewCountByUser = recentReviews.stream()
                 .collect(Collectors.groupingBy(FlashcardReviewLog::getUserId, Collectors.counting()));
 
-        // 查询用户（未删除）
-        List<User> users = userMapper.selectList(
-                new LambdaQueryWrapper<User>().eq(User::getDeleted, 0).orderByAsc(User::getId));
+        // 查询用户（未删除）；传 page 时分页（size 默认 50），不传保持全量（兼容现有看板前端统计）
+        List<User> users;
+        if (page != null) {
+            int pageSize = size != null && size > 0 ? size : 50;
+            users = userMapper.selectPage(
+                    new Page<>(page, pageSize),
+                    new LambdaQueryWrapper<User>().eq(User::getDeleted, 0).orderByAsc(User::getId))
+                    .getRecords();
+        } else {
+            users = userMapper.selectList(
+                    new LambdaQueryWrapper<User>().eq(User::getDeleted, 0).orderByAsc(User::getId));
+        }
 
         List<AdminUserResponse> resp = users.stream().map(u -> {
             long docCount = docCountByUser.getOrDefault(u.getId(), 0L);
@@ -257,10 +269,20 @@ public class AdminController {
 
     /** GET /api/admin/documents — 全量文档列表（含用户信息） */
     @GetMapping("/documents")
-    public Result<List<AdminDocumentResponse>> listDocuments() {
-        log.info("[管理员] 查询全量文档列表");
-        List<Document> docs = documentMapper.selectList(
-                new LambdaQueryWrapper<Document>().eq(Document::getDeleted, 0).orderByDesc(Document::getCreatedAt));
+    public Result<List<AdminDocumentResponse>> listDocuments(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        log.info("[管理员] 查询文档列表: page={}, size={}", page, size);
+        // 传 page 时分页（size 默认 50），不传保持全量（兼容现有前端消费）
+        List<Document> docs;
+        LambdaQueryWrapper<Document> wrapper = new LambdaQueryWrapper<Document>()
+                .eq(Document::getDeleted, 0).orderByDesc(Document::getCreatedAt);
+        if (page != null) {
+            int pageSize = size != null && size > 0 ? size : 50;
+            docs = documentMapper.selectPage(new Page<>(page, pageSize), wrapper).getRecords();
+        } else {
+            docs = documentMapper.selectList(wrapper);
+        }
         Map<Long, User> userMap = new HashMap<>();
         List<AdminDocumentResponse> resp = docs.stream().map(d -> {
             User u = userMap.computeIfAbsent(d.getUserId(), userMapper::selectById);
@@ -459,11 +481,11 @@ public class AdminController {
         return Result.success(resp);
     }
 
-    /** GET /api/admin/users/export — 导出用户列表 CSV */
+    /** GET /api/admin/users/export — 导出用户列表 CSV（导出始终为全量，不分页） */
     @GetMapping(value = "/users/export", produces = "text/csv; charset=UTF-8")
     public String exportUsers() {
         log.info("[管理员] 导出用户列表 CSV");
-        List<AdminUserResponse> users = listUsers().getData();
+        List<AdminUserResponse> users = listUsers(null, null).getData();
         StringBuilder sb = new StringBuilder();
         sb.append("﻿"); // BOM for Excel UTF-8
         sb.append("ID,用户名,显示名,邮箱,角色,状态,文档数,最近上传,近期测验(14d),近期闪卡(14d),活跃度,注册日期\n");

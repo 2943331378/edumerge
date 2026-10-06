@@ -86,6 +86,9 @@ password: test123
 
 - 后端按 `controller`、`service`、`ai`、`security`、`mq`、`config`、`store`、`entity`、`mapper`、`dto` 分层。
 - REST 统一返回 `Result<T>`，`code=0` 表示成功，非 0 表示业务或系统异常。
+- 业务异常（`BusinessException`）由 `GlobalExceptionHandler.resolveHttpStatus` 映射 HTTP 状态码：code 带 4xx/5xx 语义按其返回，其余按 400。新增业务异常不得返回 HTTP 200。
+- API 版本化策略：前后端同仓同发布，默认不加 `/v1` 前缀；发生不兼容契约变更时按 `/chat/v2` 先例为新端点使用版本后缀，旧路径保留一个发布周期后下线。
+- 管理端列表接口（/admin/users、/admin/documents）支持可选 `page`/`size`（默认全量，兼容看板前端统计语义）；新增聚合统计必须服务端化，禁止前端全量拉取后自行推导。
 - AI 生成器继承 `AiGeneratorBase`，通过 Milvus 或 MySQL 降级检索文档上下文。
 - SSE 使用 `SseEmitter` 时禁止多线程并发 `send()`；`[DONE]` 发送后延迟约 500ms 再 `complete()`，避免 `ERR_INCOMPLETE_CHUNKED_ENCODING`。
 - 前端 AI 生成统一使用 `AbortController`。React StrictMode 下 cleanup 中不要直接 abort，应使用 `mountedRef` 和回调守卫避免误杀第二次 mount 的请求。
@@ -99,7 +102,7 @@ password: test123
 - Maven 编译大量源码时可能 OOM；失败时设置 `MAVEN_OPTS=-Xmx2G`。
 - Next.js 16 的 API 与 14/15 有差异，遇到行为异常先查阅 `node_modules/next/dist/docs/`。
 - Mermaid 渲染必须使用 `securityLevel: "strict"`，渲染完成后清理临时 DOM 节点。
-- `JWT_SECRET` 等敏感配置必须通过环境变量覆盖，不要把默认开发密钥用于生产。
+- `JWT_SECRET` 生产必须强随机注入（compose 已用 `:?` 强制，缺失拒绝启动）；`application-dev.yml` 的固定本地密钥仅供开发，不要带进生产。
 
 ## 测试规范
 

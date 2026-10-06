@@ -174,9 +174,11 @@ langchain4j:
 # ===== 应用自定义配置 =====
 app:
   jwt:
-    secret: ${JWT_SECRET:edumerge-jwt-secret-key-2026-for-hs256}
-    expiration-ms: 604800000   # 7d (access token)
-    refresh-expiration-ms: 604800000  # 7d (refresh token)
+    # 生产必须通过 JWT_SECRET 环境变量注入强密钥（docker-compose 已用 :? 强制，缺失即拒启）。
+    # 留空时 JwtUtils 运行时随机生成 — 重启后所有 token 失效；本地开发固定值见 application-dev.yml。
+    secret: ${JWT_SECRET:}
+    expiration-ms: 7200000      # 2h (access token；过期后前端 401 自动走 /auth/refresh)
+    refresh-expiration-ms: 604800000  # 7d (refresh token；每次 /auth/refresh 轮换新值)
 
   slides:
     enabled: ${SLIDES_ENABLED:false}  # 演示文稿功能开关(上线期双保险), dev profile 覆盖为 true

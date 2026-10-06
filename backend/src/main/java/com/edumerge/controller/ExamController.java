@@ -20,10 +20,12 @@ import java.util.Map;
 
 /**
  * 应试模式 API — Phase 1 核心端点
+ * 基路径 /exam：此前空 @RequestMapping 占用根命名空间（/documents/** 与 DocumentController
+ * 语义重叠），现统一收拢到 /exam 之下（/exam/documents/{docId}/...、/exam/today）。
  */
 @Slf4j
 @RestController
-@RequestMapping
+@RequestMapping("/exam")
 @RequiredArgsConstructor
 public class ExamController {
 
@@ -101,7 +103,7 @@ public class ExamController {
 
     // ===== 今日任务 =====
 
-    @GetMapping("/exam/today")
+    @GetMapping("/today")
     public Result<Map<String, Object>> getTodayTasks(
             @RequestParam(required = false) Long docId) {
         Long userId = SecurityUtils.getCurrentUserId();

@@ -33,13 +33,29 @@ public class GlobalExceptionHandler {
     /**
      * 处理业务异常 (BusinessException)
      * 业务逻辑中主动抛出的异常
+     *
+     * 状态码映射：业务 code 携带 4xx/5xx 语义时按其返回（前端 request() 同时判 res.ok 与 code，
+     * 非 2xx 分支读取 body.message 展示，已确认兼容）；4001~4012 一律 400。
      */
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<Result<?>> handleBusinessException(BusinessException e) {
         log.warn("业务异常: code={}, message={}", e.getCode(), e.getMessage());
+        int httpStatus = resolveHttpStatus(e.getCode());
         return ResponseEntity
-                .status(HttpStatus.OK)
+                .status(httpStatus)
                 .body(Result.fail(e.getCode(), e.getMessage()));
+    }
+
+    /** 业务错误码 → HTTP 状态码（保持 code 原值随 body 透出） */
+    private int resolveHttpStatus(Integer code) {
+        if (code == null) return HttpStatus.BAD_REQUEST.value();
+        int c = code;
+        if (c == 401) return HttpStatus.UNAUTHORIZED.value();
+        if (c == 403) return HttpStatus.FORBIDDEN.value();
+        if (c == 404) return HttpStatus.NOT_FOUND.value();
+        if (c >= 500 && c < 600) return HttpStatus.INTERNAL_SERVER_ERROR.value();
+        // 其余业务码（400/4001~4012 等）按 400 客户端错误处理
+        return HttpStatus.BAD_REQUEST.value();
     }
 
     /**
