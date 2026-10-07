@@ -187,14 +187,17 @@ export function MermaidDiagram({ code }: Props) {
   }
 
   return (
-    <div
-      ref={containerRef}
-      className={cn(
-        "relative my-4 flex justify-center overflow-x-auto rounded-lg border border-border/30 bg-background/50 px-4 py-3 [&>svg]:max-w-full [&>svg]:h-auto",
-        rendering && "min-h-[80px]",
-      )}
-    >
-      {/* 异步渲染占位 — SVG 到达时不再突跳 */}
+    <div className="relative my-4">
+      {/* mermaid 写入目标：React 永不管理此容器的子节点，innerHTML 替换才安全 */}
+      <div
+        ref={containerRef}
+        className={cn(
+          "flex justify-center overflow-x-auto rounded-lg border border-border/30 bg-background/50 px-4 py-3 [&>svg]:max-w-full [&>svg]:h-auto",
+          rendering && "min-h-[80px]",
+        )}
+      />
+      {/* 异步渲染占位 — 必须在写入目标之外：innerHTML 会摧毁容器内全部子节点，
+          若占位是 React 管理的子节点，渲染完成 removeChild 即抛 DOMException */}
       {rendering && (
         <div className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground/50" />
