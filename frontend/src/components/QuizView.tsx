@@ -13,7 +13,7 @@
 import { useState, useEffect, useRef, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, XCircle, Pencil, Download, Clock, PenLine, Timer, Activity, Loader2 } from "lucide-react";
+import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, Pencil, Download, Clock, PenLine, Timer, Activity, Loader2 } from "lucide-react";
 import { GenerationProgress, QUIZ_PHASES } from "@/components/GenerationProgress";
 import { GenerationResultCard } from "@/components/GenerationResultCard";
 import { cn } from "@/lib/utils";
@@ -241,6 +241,8 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
   }, []);
 
   const cancelGeneration = () => {
+    // 只有本实例发起的任务才可取消：跨挂载任务由发起方持 AbortController
+    if (!abortRef.current && !isGenerating) return;
     if (abortRef.current) {
       abortRef.current.abort();
       abortRef.current = null;
@@ -729,16 +731,11 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
                 导出
               </Button>
             )}
-            {generating && !isGenerating ? (
-              /* 跨挂载生成中：本实例未启动任务（如在别的步骤触发），禁用态防误触发 */
+            {generating || isGenerating ? (
+              /* 生成中仅作状态指示：取消入口唯一收敛在进度卡内，避免同屏两个同名动作 */
               <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8" disabled>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 生成中…
-              </Button>
-            ) : isGenerating ? (
-              <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={cancelGeneration}>
-                <XCircle className="h-3.5 w-3.5" />
-                取消生成
               </Button>
             ) : (
               <Button size="sm" className="rounded-xl gap-1.5 h-8" onClick={handleGenerate} disabled={!sessionId && !subjectId}>
@@ -769,36 +766,37 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
         )}
         <div className="flex-1 overflow-y-auto p-6">
           {decks.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full gap-6 text-muted-foreground">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/60">
-                <HelpCircle className="h-7 w-7 text-muted-foreground/40" />
-              </div>
-              <div className="text-center space-y-1.5">
-                <p className="text-sm font-medium">尚无测试题组</p>
-                <p className="text-xs text-muted-foreground/50 max-w-xs">
-                  AI 将从文档中提取核心概念生成测试题，帮助你验证学习效果
-                </p>
-              </div>
-              {loading ? (
+            loading || isGenerating || generating ? (
+              /* 生成中只呈现进度卡：不再与空状态说明文案同时出现（同一件事说两遍） */
+              <div className="flex flex-col items-center justify-center h-full gap-6 text-muted-foreground">
                 <GenerationProgress
                   phases={QUIZ_PHASES}
                   title="正在生成测试题"
                   status="running"
-                  onCancel={cancelGeneration}
+                  onCancel={isGenerating ? cancelGeneration : undefined}
                 />
-              ) : (
-                <>
-                  <Button onClick={handleGenerate} disabled={!sessionId && !subjectId} className="rounded-xl gap-2 h-10">
-                    <Sparkles className="h-4 w-4" />一键生成学习任务
-                  </Button>
-                  {subjectId && (
-                    <p className="text-xs text-muted-foreground/60 max-w-xs text-center">
-                      将创建「学科综合测验」：从本学科全部文档中跨文档出题
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full gap-6 text-muted-foreground">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/60">
+                  <HelpCircle className="h-7 w-7 text-muted-foreground/40" />
+                </div>
+                <div className="text-center space-y-1.5">
+                  <p className="text-sm font-medium">尚无测试题组</p>
+                  <p className="text-xs text-muted-foreground/50 max-w-xs">
+                    AI 将从文档中提取核心概念生成测试题，帮助你验证学习效果
+                  </p>
+                </div>
+                <Button onClick={handleGenerate} disabled={!sessionId && !subjectId} className="rounded-xl gap-2 h-10">
+                  <Sparkles className="h-4 w-4" />一键生成学习任务
+                </Button>
+                {subjectId && (
+                  <p className="text-xs text-muted-foreground/60 max-w-xs text-center">
+                    将创建「学科综合测验」：从本学科全部文档中跨文档出题
+                  </p>
+                )}
+              </div>
+            )
           ) : isGenerating ? (
             <GenerationProgress
               phases={QUIZ_PHASES}
