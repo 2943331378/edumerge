@@ -154,10 +154,12 @@ logging:
     max-history: 30
 
 # ===== Milvus 向量数据库配置 =====
+# database 固定 default：生产集合实际建在 default 库（2026-10-07 502 事故根因——
+# Milvus 启动即连指定 database，不存在则上下文启动失败、容器崩溃循环）。
 milvus:
   host: ${MILVUS_HOST:localhost}
   port: 19530
-  database: edumerge
+  database: ${MILVUS_DATABASE:default}
   timeout: 30000
 
 # ===== LangChain4j 配置 =====

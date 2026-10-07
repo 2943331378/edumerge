@@ -33,7 +33,8 @@ spring:
 milvus:
   host: ${MILVUS_HOST:milvus-standalone}
   port: 19530
-  database: ${MILVUS_DATABASE:edumerge}
+  # default 与生产 Milvus 实际库对齐（集合在 default 库；改为不存在的库名会导致启动即崩）
+  database: ${MILVUS_DATABASE:default}
   timeout: 60000
 
 # 生产环境仍使用 DeepSeek (通过环境变量可切换为其他兼容 API)
