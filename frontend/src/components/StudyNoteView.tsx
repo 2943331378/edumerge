@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState, useRef, useMemo } from "react";
-import type { Components } from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { MathMarkdown } from "@/components/MathMarkdown";
 import { toast } from "sonner";
 import { Clipboard, Download, Loader2, MoreHorizontal, NotebookText, Pencil, Save, Sparkles, Trash2, X, XCircle } from "lucide-react";
@@ -35,6 +37,24 @@ import { ChartPlaceholder } from "@/components/ChartPlaceholder";
 import { Skeleton } from "@/components/ui/skeleton";
 import { diffLines, type Change } from "diff";
 
+// rehype-sanitize 默认 schema 不保留 code 元素的 class 属性，
+// 需要扩展以支持 Mermaid 语言类名检测
+const sanitizeSchema = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    code: [...(defaultSchema.attributes?.code ?? []), "className"],
+  },
+};
+
+/**
+ * 跨挂载共享进行中的生成 AbortController。
+ * 切换步骤不中断生成（既有约定），重新进入视图后仍能取消（状态连续性）。
+ * key = note:{docId | s{subjectId}}，onDone/onError/取消时清除。
+ */
+const ACTIVE_NOTE_ABORTS = new Map<string, AbortController>();
+const noteAbortKey = (docId: number | null, subjectId: number | null) =>
+  `note:${docId ?? `s${subjectId}`}`;
 interface Props {
   docId: number | null;
   /** 学科空间 ID：有值时进入学科模式（跨文档综合笔记），docId 相关能力停用 */
@@ -145,18 +165,18 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
   const streamingContentRef = useRef("");
   const rafIdRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const generatingRef = useRef(generating);
-  generatingRef.current = generating;
+  const previewRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef(true);
 
-  // Cleanup: 重置 generating 状态（不 abort 请求 — React double-mount 会误杀）
+  // Cleanup: 只做本地资源回收。生成状态（generating）存于 sessionCache，
+  // 不在卸载时清除 — 任务在后台继续，跨步骤/跨挂载状态连续由缓存保证。
+  // （不 abort 请求的既有约定保持不变，React double-mount 安全：缓存幂等）
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       prevCounterRef.current = undefined;
       if (rafIdRef.current !== null) cancelAnimationFrame(rafIdRef.current);
-      if (generatingRef.current) onGeneratingChange?.(false);
     };
   }, []);
 
@@ -228,11 +248,34 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
     return () => { cancelled = true; };
   }, [docId, subjectId]);
 
+  // 实时预览区随内容增长滚到底部（瞬时滚动，避免 smooth 被高频打断）
+  useEffect(() => {
+    const el = previewRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [streamingContent]);
+
+  // 生成任务在本视图卸载期间完成时（缓存 generating 翻转）→ 自动拉取最新结果
+  const prevGeneratingRef = useRef(generating);
+  useEffect(() => {
+    const was = prevGeneratingRef.current;
+    prevGeneratingRef.current = generating;
+    if (was && !generating && (docId || subjectId)) {
+      listNoteHistory(docId ?? undefined, subjectId ?? undefined)
+        .then((list) => { if (mountedRef.current) loadHistory(list); })
+        .catch(() => { /* 静默：下次进入会重试 */ });
+    }
+  }, [generating, docId, subjectId]);
+
   const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   // 切换文档重置生成冷却
   useEffect(() => { lastGenerateAtRef.current = 0; }, [docId, subjectId]);
   const handleGenerate = () => {
-    if ((!docId && !subjectId) || generating) return;
+    if (!docId && !subjectId) return;
+    if (generating) {
+      // 跨挂载防重：缓存层 generating 为真（含在别的步骤里触发的生成）时给出明确反馈
+      toast.info("正在生成中，请稍候");
+      return;
+    }
     const now = Date.now();
     if (now - lastGenerateAtRef.current < 30_000) {
       toast.info("生成过于频繁，请稍后再试");
@@ -240,7 +283,9 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
     }
     lastGenerateAtRef.current = now;
     const controller = new AbortController();
+    const abortKey = noteAbortKey(docId, subjectId);
     abortRef.current = controller;
+    ACTIVE_NOTE_ABORTS.set(abortKey, controller);
     const timeoutId = setTimeout(() => controller.abort(), 290_000);
     onGeneratingChange?.(true);
     streamingContentRef.current = "";
@@ -259,14 +304,29 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
       onToken: (token) => {
         if (!mountedRef.current || abortRef.current !== controller) return;
         streamingContentRef.current += token;
-        setStreamingContent(streamingContentRef.current);
+        // rAF 合帧：每帧最多一次 setState，长文流式不因逐 token 重渲卡顿
+        if (rafIdRef.current === null) {
+          rafIdRef.current = requestAnimationFrame(() => {
+            rafIdRef.current = null;
+            if (mountedRef.current && abortRef.current === controller) {
+              setStreamingContent(streamingContentRef.current);
+            }
+          });
+        }
       },
       onProgress: (progress) => {
         if (mountedRef.current && abortRef.current === controller) setStreamingProgress(progress);
       },
-      onDone: async (meta) => {
+      onDone: async () => {
         clearTimeout(timeoutId);
-        if (!mountedRef.current || abortRef.current !== controller) return;
+        if (abortRef.current !== controller) return; // 过期回调（新一轮生成已取代）
+        abortRef.current = null;
+        ACTIVE_NOTE_ABORTS.delete(abortKey);
+        // 缓存层无条件回写（父组件 setState 天然安全）— 跨步骤状态连续性的关键
+        onGeneratingChange?.(false);
+        onGenerated?.();
+        onTriggerConsumed?.(); // 成功消费
+        if (!mountedRef.current) return; // 视图层更新只对挂载中的实例生效
         setStreamingContent(null);
         setStreamingError(null);
         setStreamingProgress(0);
@@ -274,23 +334,19 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
         const list = await listNoteHistory(docId ?? undefined, subjectId ?? undefined);
         if (!mountedRef.current) return;
         loadHistory(list);
-        onGenerated?.();
-        onTriggerConsumed?.(); // 成功消费
         setShowResultCard(true);
-        if (abortRef.current === controller) {
-          abortRef.current = null;
-          onGeneratingChange?.(false);
-        }
       },
       onError: (msg) => {
         clearTimeout(timeoutId);
-        if (!mountedRef.current || abortRef.current !== controller) return;
+        // 失败/取消不计入 30s 冷却 — 保证错误态的「重新生成」永远可用
+        lastGenerateAtRef.current = 0;
+        if (abortRef.current !== controller) return;
+        abortRef.current = null;
+        ACTIVE_NOTE_ABORTS.delete(abortKey);
+        onGeneratingChange?.(false);
+        if (!mountedRef.current) return;
         setStreamingError(msg || "生成中断");
         onTriggerConsumed?.(); // 失败也消费，避免下次进入重复触发
-        if (abortRef.current === controller) {
-          abortRef.current = null;
-          onGeneratingChange?.(false);
-        }
       },
     });
   };
@@ -313,16 +369,19 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
   }, [generateTrigger?.counter]);
 
   const cancelGeneration = () => {
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
-      setStreamingContent(null);
-      setStreamingError(null);
-      streamingContentRef.current = "";
-      onGeneratingChange?.(false);
-      onTriggerConsumed?.(); // 取消也消费
-      toast.info("已取消生成");
-    }
+    // 跨挂载取消：本实例未启动的生成（如切换步骤期间触发的）从注册表取
+    const key = noteAbortKey(docId, subjectId);
+    const controller = abortRef.current ?? ACTIVE_NOTE_ABORTS.get(key);
+    if (!controller) return;
+    controller.abort();
+    abortRef.current = null;
+    ACTIVE_NOTE_ABORTS.delete(key);
+    setStreamingContent(null);
+    setStreamingError(null);
+    streamingContentRef.current = "";
+    onGeneratingChange?.(false);
+    onTriggerConsumed?.(); // 取消也消费
+    toast.info("已取消生成");
   };
 
   const switchVersion = (idx: number) => {
@@ -437,7 +496,24 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
         title="正在生成学习笔记"
         status="running"
         onCancel={cancelGeneration}
-      />
+      >
+        {/* 实时预览区 — 流式可见，把「等待」变成「观看」 */}
+        {streamingContent ? (
+          <div className="overflow-hidden rounded-xl border border-border/50 bg-card/70 text-left">
+            <div className="flex items-center justify-between border-b border-border/40 px-3 py-1.5 text-[11px] text-muted-foreground/60">
+              <span>实时预览</span>
+              <span className="tabular-nums">{streamingContent.length} 字</span>
+            </div>
+            <div ref={previewRef} className="max-h-56 overflow-y-auto px-3 py-2.5">
+              <article className="prose prose-sm dark:prose-invert max-w-none text-xs leading-relaxed text-foreground/70">
+                <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, sanitizeSchema]]} components={markdownComponents}>
+                  {streamingContent}
+                </ReactMarkdown>
+              </article>
+            </div>
+          </div>
+        ) : null}
+      </GenerationProgress>
     );
   }
 
@@ -449,6 +525,7 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
         title="生成学习笔记"
         status="error"
         errorMessage={streamingError}
+        onRetry={handleGenerate}
       />
     );
   }
@@ -629,7 +706,7 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
           </div>
         ) : (
           <div className="bg-[--surface-paper] dark:bg-background min-h-full">
-            <article className="max-w-3xl mx-auto px-6 sm:px-12 py-8 sm:py-12">
+            <article className="max-w-3xl mx-auto px-6 sm:px-12 py-8 sm:py-12 animate-fade-in-up">
               <MathMarkdown sanitize components={markdownComponents}>
                 {note.content}
               </MathMarkdown>

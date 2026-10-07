@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef } from "react";
 import { cn } from "@/lib/utils";
-import { Loader2, XCircle, CheckCircle2 } from "lucide-react";
+import { RotateCw, XCircle, CheckCircle2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { ThinkingBookLoader } from "@/components/brand/ThinkingBookLoader";
 
 export interface GenerationPhase {
@@ -24,6 +25,8 @@ export interface GenerationProgressProps {
   successMessage?: string;
   /** 错误消息 */
   errorMessage?: string;
+  /** 失败时的重试回调 — 三态规范：错误态必须给下一步动作 */
+  onRetry?: () => void;
   /** 自定义子内容（如显示已生成数量） */
   children?: React.ReactNode;
 }
@@ -43,6 +46,7 @@ export function GenerationProgress({
   onCancel,
   successMessage,
   errorMessage,
+  onRetry,
   children,
 }: GenerationProgressProps) {
   const [phaseIndex, setPhaseIndex] = useState(0);
@@ -108,6 +112,14 @@ export function GenerationProgress({
           <p className="text-sm text-destructive">{errorMessage}</p>
         )}
       </div>
+
+      {/* 错误恢复路径 — 重试（三态规范：错误必须可操作） */}
+      {status === "error" && onRetry && (
+        <Button variant="outline" size="sm" className="rounded-xl gap-1.5" onClick={onRetry}>
+          <RotateCw className="h-3.5 w-3.5" />
+          重新生成
+        </Button>
+      )}
 
       {/* 阶段指示器（仅 running 状态） */}
       {status === "running" && phases.length > 1 && (

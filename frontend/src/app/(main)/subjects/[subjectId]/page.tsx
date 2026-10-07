@@ -20,8 +20,10 @@ import { isAnsweredCorrect } from "@/lib/answerJudge";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Overlay } from "@/components/ui/overlay";
 import { AppShell } from "@/components/shell/AppShell";
 import { SubjectSidebarContent } from "@/components/shell/view-panels";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { toast } from "sonner";
 import {
   ArrowLeft, Loader2, FileText, Plus, X, ArrowUp, ArrowDown,
@@ -59,9 +61,15 @@ export default function SubjectDetailPage() {
   const [docs, setDocs] = useState<DocRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<TabKey>("docs");
+  // Tab 保活（仅 quiz/flashcard/chat）：首次访问才挂载，切走时 CSS 隐藏不卸载 — 状态/滚动不丢
+  const [tabVisited, setTabVisited] = useState<Set<TabKey>>(() => new Set(["docs"]));
+  useEffect(() => {
+    setTabVisited((prev) => (prev.has(tab) ? prev : new Set(prev).add(tab)));
+  }, [tab]);
   const [showAddPanel, setShowAddPanel] = useState(false);
   const [allDocs, setAllDocs] = useState<DocRecord[]>([]);
   const [editingSubject, setEditingSubject] = useState(false);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   useEffect(() => {
     if (!auth.loading && !auth.token) router.replace("/login");
@@ -112,6 +120,13 @@ export default function SubjectDetailPage() {
   };
 
   const handleRemove = async (docId: number) => {
+    const doc = docs.find((d) => d.id === docId);
+    const ok = await confirm({
+      title: `移出文档「${doc?.fileName ?? ""}」？`,
+      description: "仅从本学科移出，文档本体与已生成内容不受影响，可随时重新添加。",
+      confirmLabel: "移出",
+    });
+    if (!ok) return;
     try {
       await removeSubjectDocument(subjectId, docId);
       toast.success("已移出学科");
@@ -135,12 +150,9 @@ export default function SubjectDetailPage() {
     }
   };
 
-  // 进入学习：写 pending action 后回主页，主页自动打开该文档的学习流
+  // 进入学习：深链直达主页该文档的学习流（/?doc=&step=，sessionStorage 兜底机制仍在）
   const handleStudy = (docId: number) => {
-    try {
-      sessionStorage.setItem("edumerge_pending_action", JSON.stringify({ step: 1, docId }));
-    } catch { /* ignore */ }
-    router.push("/");
+    router.push(`/?doc=${docId}&step=1`);
   };
 
   if (auth.loading || !auth.token) {
@@ -168,7 +180,7 @@ export default function SubjectDetailPage() {
           <h1 className="font-brand-heading text-lg font-semibold truncate">
             {subject?.name ?? "学科空间"}
           </h1>
-          <span className="text-xs text-muted-foreground shrink-0">{docs.length} 份文档</span>
+          <span className="hidden sm:inline text-xs text-muted-foreground shrink-0">{docs.length} 份文档</span>
           {subject?.targetExamDate && (
             <span className="hidden sm:inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 shrink-0">
               <CalendarDays className="h-3 w-3" />
@@ -185,13 +197,13 @@ export default function SubjectDetailPage() {
             <Pencil className="h-3.5 w-3.5" />
           </Button>
         </div>
-        <nav className="flex items-center gap-1">
+        <nav className="flex min-w-0 items-center gap-1 overflow-x-auto px-1">
           {TABS.map((t) => (
             <Button
               key={t.key}
               variant={tab === t.key ? "default" : "ghost"}
               size="sm"
-              className="rounded-xl gap-1.5"
+              className="shrink-0 rounded-xl gap-1.5"
               onClick={() => setTab(t.key)}
             >
               {t.icon}
@@ -206,83 +218,96 @@ export default function SubjectDetailPage() {
           <div className="flex items-center justify-center py-20">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
-        ) : tab === "docs" ? (
-          <DocsTab
-            subjectId={subjectId}
-            docs={docs}
-            showAddPanel={showAddPanel}
-            addableDocs={addableDocs}
-            onOpenAddPanel={openAddPanel}
-            onCloseAddPanel={() => setShowAddPanel(false)}
-            onAdd={handleAdd}
-            onRemove={handleRemove}
-            onMove={handleMove}
-            onStudy={handleStudy}
-          />
-        ) : tab === "quiz" ? (
-          <div className="flex-1 min-h-0">
-            <QuizView
-              docId={null}
-              docUuid={null}
-              sessionId={null}
-              subjectId={subjectId}
-              docNameMap={Object.fromEntries(docs.map((d) => [d.id, d.fileName.replace(/\.[^.]+$/, "")]))}
-            />
-          </div>
-        ) : tab === "flashcard" ? (
-          <div className="flex-1 min-h-0">
-            <FlashcardView
-              docId={null}
-              docUuid={null}
-              sessionId={null}
-              subjectId={subjectId}
-              docNameMap={Object.fromEntries(docs.map((d) => [d.id, d.fileName.replace(/\.[^.]+$/, "")]))}
-            />
-          </div>
-        ) : tab === "chat" ? (
-          <div className="flex-1 min-h-0">
-            <ChatRoom docUuid={null} docId={null} subjectId={subjectId} activityType="SUBJECT_CHAT" contextHint={null} />
-          </div>
-        ) : tab === "mindmap" ? (
-          <div className="flex-1 min-h-0">
-            <MindMapView docId={null} subjectId={subjectId} docStatus="COMPLETED" />
-          </div>
-        ) : tab === "concept" ? (
-          <div className="flex-1 min-h-0">
-            <KnowledgeGraphPage
-              sessions={docs.map((d) => ({ id: d.id, fileName: d.fileName, title: d.fileName, docId: d.id }))}
-              onSelectSession={() => { /* 学科模式统一走 onSelectDocument */ }}
-              onSelectDocument={handleStudy}
-              onOpenChat={() => setTab("chat")}
-              subjectId={subjectId}
-            />
-          </div>
-        ) : tab === "note" ? (
-          <div className="flex-1 min-h-0">
-            <StudyNoteView docId={null} subjectId={subjectId} docStatus="COMPLETED" />
-          </div>
-        ) : tab === "exam" ? (
-          <div className="flex-1 min-h-0">
-            <ExamSimulatorView
-              docId={null}
-              docUuid={null}
-              sessionId={null}
-              subjectDocIds={docs.map((d) => d.id)}
-              onClose={() => setTab("docs")}
-            />
-          </div>
         ) : (
-          <StatsTab subjectId={subjectId} />
+          <>
+            {/* 保活容器（仅 quiz/flashcard/chat）：切走时 CSS 隐藏不卸载 — 答题/对话上下文不丢 */}
+            {tabVisited.has("quiz") && (
+              <div className={cn("flex-1 min-h-0", tab === "quiz" ? "block" : "hidden")}>
+                <QuizView
+                  docId={null}
+                  docUuid={null}
+                  sessionId={null}
+                  subjectId={subjectId}
+                  docNameMap={Object.fromEntries(docs.map((d) => [d.id, d.fileName.replace(/\.[^.]+$/, "")]))}
+                />
+              </div>
+            )}
+            {tabVisited.has("flashcard") && (
+              <div className={cn("flex-1 min-h-0", tab === "flashcard" ? "block" : "hidden")}>
+                <FlashcardView
+                  docId={null}
+                  docUuid={null}
+                  sessionId={null}
+                  subjectId={subjectId}
+                  docNameMap={Object.fromEntries(docs.map((d) => [d.id, d.fileName.replace(/\.[^.]+$/, "")]))}
+                />
+              </div>
+            )}
+            {tabVisited.has("chat") && (
+              <div className={cn("flex-1 min-h-0", tab === "chat" ? "block" : "hidden")}>
+                <ChatRoom docUuid={null} docId={null} subjectId={subjectId} activityType="SUBJECT_CHAT" contextHint={null} />
+              </div>
+            )}
+            {tab === "docs" && (
+              <DocsTab
+                subjectId={subjectId}
+                docs={docs}
+                showAddPanel={showAddPanel}
+                addableDocs={addableDocs}
+                onOpenAddPanel={openAddPanel}
+                onCloseAddPanel={() => setShowAddPanel(false)}
+                onAdd={handleAdd}
+                onRemove={handleRemove}
+                onMove={handleMove}
+                onStudy={handleStudy}
+              />
+            )}
+            {tab === "mindmap" && (
+              <div className="flex-1 min-h-0">
+                <MindMapView docId={null} subjectId={subjectId} docStatus="COMPLETED" />
+              </div>
+            )}
+            {tab === "concept" && (
+              <div className="flex-1 min-h-0">
+                <KnowledgeGraphPage
+                  sessions={docs.map((d) => ({ id: d.id, fileName: d.fileName, title: d.fileName, docId: d.id }))}
+                  onSelectSession={() => { /* 学科模式统一走 onSelectDocument */ }}
+                  onSelectDocument={handleStudy}
+                  onOpenChat={() => setTab("chat")}
+                  subjectId={subjectId}
+                />
+              </div>
+            )}
+            {tab === "note" && (
+              <div className="flex-1 min-h-0">
+                <StudyNoteView docId={null} subjectId={subjectId} docStatus="COMPLETED" />
+              </div>
+            )}
+            {tab === "exam" && (
+              <div className="flex-1 min-h-0">
+                <ExamSimulatorView
+                  docId={null}
+                  docUuid={null}
+                  sessionId={null}
+                  subjectDocIds={docs.map((d) => d.id)}
+                  onClose={() => setTab("docs")}
+                />
+              </div>
+            )}
+            {tab === "stats" && <StatsTab subjectId={subjectId} />}
+          </>
         )}
       </main>
 
-      {editingSubject && subject && (
+      {subject && (
         <SubjectEditPanel
+          open={editingSubject}
           subject={subject}
           onClose={() => setEditingSubject(false)}
           onSaved={(s) => { setSubject(s); setEditingSubject(false); }}
         />
       )}
+      {confirmDialog}
     </div>
     </AppShell>
   );
@@ -291,8 +316,9 @@ export default function SubjectDetailPage() {
 // ═══════ 学科信息编辑面板 ═══════
 
 function SubjectEditPanel({
-  subject, onClose, onSaved,
+  open, subject, onClose, onSaved,
 }: {
+  open: boolean;
   subject: SubjectRecord;
   onClose: () => void;
   onSaved: (s: SubjectRecord) => void;
@@ -302,6 +328,16 @@ function SubjectEditPanel({
   const [color, setColor] = useState(subject.color || "#c2410c");
   const [targetExamDate, setTargetExamDate] = useState(subject.targetExamDate ?? "");
   const [saving, setSaving] = useState(false);
+
+  // 常挂载（支持出场动画）→ 每次打开时从 subject 重置表单，避免残留上次输入
+  useEffect(() => {
+    if (!open) return;
+    setName(subject.name);
+    setDescription(subject.description ?? "");
+    setColor(subject.color || "#c2410c");
+    setTargetExamDate(subject.targetExamDate ?? "");
+    setSaving(false);
+  }, [open, subject]);
 
   const handleSave = async () => {
     if (!name.trim()) { toast.error("学科名称不能为空"); return; }
@@ -323,9 +359,12 @@ function SubjectEditPanel({
   };
 
   return (
-    <>
-      <div className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="fixed z-[61] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(92vw,460px)] rounded-2xl bg-card border border-border shadow-lg p-5 flex flex-col gap-4">
+    <Overlay
+      open={open}
+      onClose={onClose}
+      label="编辑学科信息"
+      contentClassName="rounded-2xl bg-card border border-border shadow-lg p-5 flex flex-col gap-4"
+    >
         <div className="flex items-center justify-between">
           <p className="text-sm font-medium">编辑学科信息</p>
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
@@ -376,8 +415,7 @@ function SubjectEditPanel({
             {saving ? "保存中..." : "保存"}
           </Button>
         </div>
-      </div>
-    </>
+    </Overlay>
   );
 }
 
@@ -472,6 +510,7 @@ function DocRow({
   const [chapters, setChapters] = useState<{ id: string; title: string }[]>([]);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [loadingChapters, setLoadingChapters] = useState(false);
+  const [chaptersError, setChaptersError] = useState(false);
   const [loadedOnce, setLoadedOnce] = useState(false);
 
   // 恢复本地勾选进度
@@ -487,26 +526,31 @@ function DocRow({
     try { localStorage.setItem(storageKey, JSON.stringify(Array.from(next))); } catch { /* ignore */ }
   };
 
-  const handleToggleExpand = async () => {
+  const loadChapters = async () => {
+    setLoadingChapters(true);
+    setChaptersError(false);
+    try {
+      const outline = await getDocumentOutline(doc.id);
+      const sections = outline?.outline?.sections ?? [];
+      const flat: { id: string; title: string }[] = [];
+      for (const s of sections) {
+        if (s.title) flat.push({ id: s.id ?? s.title, title: s.title });
+        for (const c of s.children ?? []) {
+          if (c.title) flat.push({ id: c.id ?? c.title, title: `· ${c.title}` });
+        }
+      }
+      setChapters(flat);
+    } catch {
+      setChaptersError(true); // 加载失败 ≠ 没有大纲，必须可见且可重试
+    }
+    setLoadingChapters(false);
+    setLoadedOnce(true);
+  };
+
+  const handleToggleExpand = () => {
     const next = !expanded;
     setExpanded(next);
-    if (next && !loadedOnce) {
-      setLoadingChapters(true);
-      try {
-        const outline = await getDocumentOutline(doc.id);
-        const sections = outline?.outline?.sections ?? [];
-        const flat: { id: string; title: string }[] = [];
-        for (const s of sections) {
-          if (s.title) flat.push({ id: s.id ?? s.title, title: s.title });
-          for (const c of s.children ?? []) {
-            if (c.title) flat.push({ id: c.id ?? c.title, title: `· ${c.title}` });
-          }
-        }
-        setChapters(flat);
-      } catch { /* 无大纲静默 */ }
-      setLoadingChapters(false);
-      setLoadedOnce(true);
-    }
+    if (next && !loadedOnce) loadChapters();
   };
 
   const toggleChapter = (id: string) => {
@@ -557,7 +601,7 @@ function DocRow({
           <Button variant="ghost" size="icon" className="h-7 w-7" disabled={index === total - 1} onClick={() => onMove(index, 1)}>
             <ArrowDown className="h-3.5 w-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => onRemove(doc.id)}>
+          <Button variant="ghost" size="icon" className="h-7 w-7 max-md:h-11 max-md:w-11 text-destructive hover:text-destructive" onClick={() => onRemove(doc.id)}>
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -568,6 +612,17 @@ function DocRow({
           {loadingChapters ? (
             <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
               <Loader2 className="h-3 w-3 animate-spin" /> 加载章节...
+            </div>
+          ) : chaptersError ? (
+            <div className="flex items-center justify-between text-xs py-1">
+              <span className="text-destructive/80">章节大纲加载失败</span>
+              <button
+                type="button"
+                onClick={loadChapters}
+                className="rounded px-1.5 py-1 font-medium text-primary hover:bg-primary/10 transition-colors"
+              >
+                重试
+              </button>
             </div>
           ) : chapters.length === 0 ? (
             <p className="text-xs text-muted-foreground py-1">该文档暂无章节大纲（处理完成后自动生成）。</p>
@@ -606,6 +661,8 @@ function StatsTab({ subjectId }: { subjectId: number }) {
   const [weakness, setWeakness] = useState<WeaknessItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [practicing, setPracticing] = useState(false);
+  // 错题条目受控展开（替代原生 details，可主题化+入场动画）
+  const [expandedErrors, setExpandedErrors] = useState<Set<number>>(new Set());
 
   const loadErrorBook = useCallback(() => {
     listErrorBookBySubject(subjectId).then((eb) => setErrorBook(eb)).catch(() => {});
@@ -646,11 +703,11 @@ function StatsTab({ subjectId }: { subjectId: number }) {
           ) : (
             <div className="flex flex-col gap-2">
               {weakness.map((w) => (
-                <div key={w.deckId} className="flex items-center gap-3">
+                <div key={w.deckId} className="flex items-center gap-3 animate-in fade-in duration-300">
                   <span className="text-xs text-muted-foreground w-24 truncate">卡组 #{w.deckId}</span>
                   <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
                     <div
-                      className={`h-full rounded-full ${w.accuracyRate >= 80 ? "bg-lime-500" : w.accuracyRate >= 60 ? "bg-amber-500" : "bg-red-500"}`}
+                      className={`h-full rounded-full transition-all duration-700 ease-out ${w.accuracyRate >= 80 ? "bg-lime-500" : w.accuracyRate >= 60 ? "bg-amber-500" : "bg-red-500"}`}
                       style={{ width: `${w.accuracyRate}%` }}
                     />
                   </div>
@@ -679,18 +736,35 @@ function StatsTab({ subjectId }: { subjectId: number }) {
             />
           ) : (
             <div className="flex flex-col gap-2">
-              {errorBook.map((q) => (
-                <details key={q.quizId} className="rounded-xl bg-card border border-border/50 shadow-sm px-4 py-3">
-                  <summary className="text-sm cursor-pointer select-none">
-                    <span className="text-destructive text-xs mr-2">错 {q.errorCount} 次</span>
-                    {q.question}
-                  </summary>
-                  <div className="mt-2 text-xs text-muted-foreground whitespace-pre-wrap">
-                    <div className="mb-1"><span className="font-medium text-foreground">正确答案：</span>{q.answer}</div>
-                    {q.explanation && <div><span className="font-medium text-foreground">解析：</span>{q.explanation}</div>}
+              {errorBook.map((q) => {
+                const open = expandedErrors.has(q.quizId);
+                return (
+                  <div key={q.quizId} className="rounded-xl bg-card border border-border/50 shadow-sm overflow-hidden">
+                    <button
+                      type="button"
+                      className="w-full px-4 py-3 text-left text-sm cursor-pointer select-none hover:bg-muted/30 transition-colors flex items-center gap-2"
+                      onClick={() => setExpandedErrors((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(q.quizId)) next.delete(q.quizId); else next.add(q.quizId);
+                        return next;
+                      })}
+                      aria-expanded={open}
+                    >
+                      <ChevronRight className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground/50 transition-transform duration-200", open && "rotate-90")} />
+                      <span className="min-w-0 flex-1">
+                        <span className="text-destructive text-xs mr-2">错 {q.errorCount} 次</span>
+                        {q.question}
+                      </span>
+                    </button>
+                    {open && (
+                      <div className="border-t border-border/50 px-4 py-3 text-xs text-muted-foreground whitespace-pre-wrap animate-in fade-in duration-200">
+                        <div className="mb-1"><span className="font-medium text-foreground">正确答案：</span>{q.answer}</div>
+                        {q.explanation && <div><span className="font-medium text-foreground">解析：</span>{q.explanation}</div>}
+                      </div>
+                    )}
                   </div>
-                </details>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

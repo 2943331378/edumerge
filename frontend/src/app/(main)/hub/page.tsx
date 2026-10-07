@@ -15,6 +15,8 @@ import { AppShell } from "@/components/shell/AppShell";
 import { HubSidebarContent } from "@/components/shell/view-panels";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Overlay } from "@/components/ui/overlay";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { toast } from "sonner";
 import {
   ArrowLeft, Loader2, Search, Globe, Sparkles, Send, Plus, X,
@@ -86,7 +88,10 @@ export default function HubPage() {
       </header>
 
       <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 flex flex-col outline-none">
-        {tab === "hub" ? <HubTab /> : tab === "ai" ? <AiTab /> : <MySharesTab />}
+        {/* Tab 切换 150ms 淡入，替代整块瞬跳 */}
+        <div key={tab} className="flex-1 min-h-0 flex flex-col animate-in fade-in duration-150">
+          {tab === "hub" ? <HubTab /> : tab === "ai" ? <AiTab /> : <MySharesTab />}
+        </div>
       </main>
     </div>
     </AppShell>
@@ -104,10 +109,17 @@ function HubTab() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [category, setCategory] = useState("");
   const [keyword, setKeyword] = useState("");
+  // 搜索防抖 300ms — 输入即搜（原每键直发请求），清空自动恢复
+  const [debouncedKeyword, setDebouncedKeyword] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedKeyword(keyword), 300);
+    return () => clearTimeout(t);
+  }, [keyword]);
   const [categories, setCategories] = useState<string[]>([]);
   const [subjects, setSubjects] = useState<SubjectRecord[]>([]);
   const [joinFor, setJoinFor] = useState<number | null>(null); // 展开学科选择的 docId
   const [joining, setJoining] = useState(false);
+  const [joinedIds, setJoinedIds] = useState<Set<number>>(new Set()); // 本次会话已加入的资料（操作结果可见）
   const [previewOf, setPreviewOf] = useState<number | null>(null);
   const [preview, setPreview] = useState<HubPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -117,7 +129,7 @@ function HubTab() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const resp = await listHubDocuments(category || undefined, keyword || undefined, 1, PAGE_SIZE);
+      const resp = await listHubDocuments(category || undefined, debouncedKeyword || undefined, 1, PAGE_SIZE);
       setDocs(resp.items);
       setTotal(resp.total);
       setHasMore(resp.hasMore);
@@ -127,7 +139,7 @@ function HubTab() {
     } finally {
       setLoading(false);
     }
-  }, [category, keyword]);
+  }, [category, debouncedKeyword]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -151,6 +163,7 @@ function HubTab() {
   };
 
   const openJoin = async (docId: number) => {
+    if (joinedIds.has(docId)) return; // 已加入的资料不再展开选择器
     setJoinFor(joinFor === docId ? null : docId);
     try {
       setSubjects(await listSubjects());
@@ -162,6 +175,8 @@ function HubTab() {
     try {
       await joinHubDocument(docId, subjectId);
       toast.success("已加入学科，可直接生成测验/闪卡");
+      // 操作结果可见化：按钮变为「已加入」而非保持可重复点击
+      setJoinedIds((prev) => new Set(prev).add(docId));
       setJoinFor(null);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "加入失败");
@@ -193,8 +208,7 @@ function HubTab() {
             <Input
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && load()}
-              placeholder="搜索资料标题…"
+              placeholder="搜索资料标题…（输入即搜）"
               className="pl-8 rounded-xl"
             />
           </div>
@@ -254,9 +268,15 @@ function HubTab() {
                     <Button size="sm" variant="outline" className="rounded-xl gap-1.5" onClick={() => openPreview(d.id)}>
                       <Eye className="h-3.5 w-3.5" /> 预览
                     </Button>
-                    <Button size="sm" className="rounded-xl gap-1.5" onClick={() => openJoin(d.id)}>
-                      <Plus className="h-3.5 w-3.5" /> 加入学习
-                    </Button>
+                    {joinedIds.has(d.id) ? (
+                      <Button size="sm" variant="outline" className="rounded-xl gap-1.5 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" disabled>
+                        <CheckCircle2 className="h-3.5 w-3.5" /> 已加入
+                      </Button>
+                    ) : (
+                      <Button size="sm" className="rounded-xl gap-1.5" onClick={() => openJoin(d.id)}>
+                        <Plus className="h-3.5 w-3.5" /> 加入学习
+                      </Button>
+                    )}
                   </div>
                 </div>
                 {joinFor === d.id && (
@@ -292,31 +312,34 @@ function HubTab() {
         )}
       </div>
 
-      {previewOf != null && (
-        <HubPreviewPanel
-          loading={previewLoading}
-          preview={preview}
-          onClose={() => { setPreviewOf(null); setPreview(null); }}
-          onJoin={() => { const id = previewOf; setPreviewOf(null); if (id != null) openJoin(id); }}
-        />
-      )}
+      <HubPreviewPanel
+        open={previewOf != null}
+        loading={previewLoading}
+        preview={preview}
+        onClose={() => { setPreviewOf(null); setPreview(null); }}
+        onJoin={() => { const id = previewOf; setPreviewOf(null); if (id != null) openJoin(id); }}
+      />
     </div>
   );
 }
 
 /** 资料预览弹层：元信息 + 大纲目录 + 快速加入 */
 function HubPreviewPanel({
-  loading, preview, onClose, onJoin,
+  open, loading, preview, onClose, onJoin,
 }: {
+  open: boolean;
   loading: boolean;
   preview: HubPreview | null;
   onClose: () => void;
   onJoin: () => void;
 }) {
   return (
-    <>
-      <div className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="fixed z-[61] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(94vw,620px)] max-h-[80vh] rounded-2xl bg-card border border-border shadow-lg flex flex-col overflow-hidden">
+    <Overlay
+      open={open}
+      onClose={onClose}
+      label="资料预览"
+      contentClassName="w-[min(94vw,620px)] max-h-[80vh] rounded-2xl bg-card border border-border shadow-lg flex flex-col overflow-hidden"
+    >
         <div className="flex items-center justify-between px-5 py-3 border-b border-border/50 shrink-0">
           <p className="text-sm font-medium truncate">{preview?.title ?? "资料预览"}</p>
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
@@ -374,8 +397,7 @@ function HubPreviewPanel({
             </div>
           </>
         )}
-      </div>
-    </>
+    </Overlay>
   );
 }
 
@@ -648,6 +670,7 @@ function MySharesTab() {
   const [yearLabel, setYearLabel] = useState("");
   const [categories, setCategories] = useState<string[]>([]);
   const [revoking, setRevoking] = useState<number | null>(null);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -677,6 +700,12 @@ function MySharesTab() {
 
   /** 撤回分享（待审核/已上架/未通过 → 恢复私有，可改分类后重新分享） */
   const handleUnpublish = async (docId: number) => {
+    const ok = await confirm({
+      title: "撤回这份分享？",
+      description: "撤回后资料将从广场下架，恢复为私有文档，可随时重新分享。",
+      confirmLabel: "撤回",
+    });
+    if (!ok) return;
     setRevoking(docId);
     try {
       await unpublishHubDocument(docId);
@@ -766,6 +795,7 @@ function MySharesTab() {
           </div>
         )}
       </div>
+      {confirmDialog}
     </div>
   );
 }
@@ -776,6 +806,17 @@ function ShareDocPicker({ shareDocId, setShareDocId }: {
 }) {
   const [docs, setDocs] = useState<DocRecord[]>([]);
   const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  // 点击外部收起浮层（原仅按钮再点或选中才关，浮层会滞留）
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [open]);
 
   useEffect(() => {
     (async () => {
@@ -789,7 +830,7 @@ function ShareDocPicker({ shareDocId, setShareDocId }: {
 
   const picked = docs.find((d) => d.id === shareDocId);
   return (
-    <div className="relative">
+    <div className="relative" ref={wrapRef}>
       <button
         onClick={() => setOpen(!open)}
         className="w-full flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 px-3 py-2 text-sm text-left"

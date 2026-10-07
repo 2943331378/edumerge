@@ -166,8 +166,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <h1 className="text-base font-semibold text-foreground">
               {navItems.find((n) => pathname === n.href || (n.href !== "/admin" && pathname.startsWith(n.href)))?.label ?? "管理端"}
             </h1>
-            <span className="text-xs text-muted-foreground">
-              / {navItems.find((n) => pathname === n.href || (n.href !== "/admin" && pathname.startsWith(n.href)))?.label ?? ""}
+            {/* h1 已含当前页名 — 原面包屑重复渲染同名，去重为区域标注 */}
+            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+              Admin
             </span>
           </div>
           <div className="flex items-center gap-4">

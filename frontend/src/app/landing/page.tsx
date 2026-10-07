@@ -81,6 +81,24 @@ const ARTIFACTS = [
 export default function LandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // 移动全屏菜单：打开时锁 body 滚动（防背景穿透）+ Esc 关闭
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [mobileMenuOpen]);
+
   return (
     <div className="relative min-h-screen bg-background text-foreground">
       <FloatingOrbs />
@@ -129,7 +147,7 @@ export default function LandingPage() {
 
       {/* Mobile full-screen menu */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-background md:hidden">
+        <div className="fixed inset-0 z-50 flex flex-col bg-background md:hidden animate-in fade-in duration-200">
           <FloatingOrbs />
           <div className="relative z-10 flex items-center justify-between px-5 py-4">
             <BrandMark variant="navbar" />

@@ -51,6 +51,8 @@ export function TodayActionCard({
 }: TodayActionCardProps) {
   const [data, setData] = useState<LearnerDashboardResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
   const [dismissed, setDismissed] = useState(true);
   const [exiting, setExiting] = useState(false);
 
@@ -62,18 +64,21 @@ export function TodayActionCard({
     if (dismissed || !hasSessions) return;
     let cancelled = false;
     setLoading(true);
+    setError(false);
     getLearnerDashboard()
       .then((d) => {
         if (!cancelled) setData(d);
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) setError(true);
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [dismissed, hasSessions]);
+  }, [dismissed, hasSessions, reloadToken]);
 
   const handleDismiss = () => {
     setExiting(true);
@@ -85,6 +90,24 @@ export function TodayActionCard({
   };
 
   if (dismissed || !hasSessions || loading) return null;
+
+  // 加载失败 → 给出可见的错误与重试出口（不伪装成"没有到期"）
+  if (error) {
+    return (
+      <div className="relative z-30 mx-3 mt-2 md:mx-4">
+        <div className="flex items-center gap-2 rounded-lg border border-destructive/15 bg-destructive/5 px-3 py-1.5">
+          <p className="text-xs text-destructive/80 flex-1 min-w-0 truncate">复习提醒加载失败</p>
+          <button
+            type="button"
+            onClick={() => setReloadToken((t) => t + 1)}
+            className="text-xs font-medium text-primary hover:bg-primary/10 rounded px-1.5 py-1 transition-colors shrink-0"
+          >
+            重试
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // 只关心到期闪卡
   const totalDue = data?.dueDocs?.reduce((sum, d) => sum + d.dueCount, 0) ?? 0;

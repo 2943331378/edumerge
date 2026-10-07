@@ -7,6 +7,7 @@ import {
   type NotificationRecord,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { StateBlock } from "@/components/ui/state-block";
 import { Bell, Check, Loader2 } from "lucide-react";
 
 /** 站内通知铃铛：未读红点 + 下拉列表（审核结果等） */
@@ -16,6 +17,7 @@ export function NotificationBell() {
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<NotificationRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const refreshUnread = useCallback(() => {
@@ -38,15 +40,52 @@ export function NotificationBell() {
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [open]);
 
-  const handleOpen = async () => {
-    const next = !open;
-    setOpen(next);
-    if (!next) return;
+  // Esc 关闭
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  // 进出场状态机：关闭后短暂保留播出场动画（120ms），再卸载
+  const [renderPanel, setRenderPanel] = useState(false);
+  const [panelExiting, setPanelExiting] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setRenderPanel(true);
+      setPanelExiting(false);
+      return;
+    }
+    if (!renderPanel) return;
+    setPanelExiting(true);
+    const t = setTimeout(() => {
+      setRenderPanel(false);
+      setPanelExiting(false);
+    }, 120);
+    return () => clearTimeout(t);
+  }, [open, renderPanel]);
+
+  const loadNotifications = useCallback(async () => {
     setLoading(true);
+    setError(false);
     try {
       setItems(await listNotifications(20));
-    } catch { /* 静默 */ }
+    } catch {
+      setError(true); // 加载失败必须可见且可重试，不伪装成"暂无通知"
+    }
     setLoading(false);
+  }, []);
+
+  const handleOpen = () => {
+    const next = !open;
+    setOpen(next);
+    if (next) loadNotifications();
   };
 
   const handleItemClick = async (n: NotificationRecord) => {
@@ -86,8 +125,15 @@ export function NotificationBell() {
         )}
       </button>
 
-      {open && (
-        <div className="absolute right-0 top-10 z-50 w-[min(92vw,360px)] max-h-[70vh] rounded-xl border border-border bg-card shadow-lg flex flex-col overflow-hidden">
+      {renderPanel && (
+        <div
+          className={cn(
+            "absolute right-0 top-10 z-50 w-[min(92vw,360px)] max-h-[70vh] rounded-xl border border-border bg-card shadow-lg flex flex-col overflow-hidden",
+            panelExiting
+              ? "animate-out fade-out zoom-out-95 duration-100"
+              : "animate-in fade-in zoom-in-95 duration-150",
+          )}
+        >
           <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-border/50 shrink-0">
             <span className="text-sm font-medium">通知</span>
             {unread > 0 && (
@@ -105,6 +151,13 @@ export function NotificationBell() {
               <div className="flex items-center justify-center py-8">
                 <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
               </div>
+            ) : error ? (
+              <StateBlock
+                compact
+                variant="error"
+                title="通知加载失败"
+                onRetry={loadNotifications}
+              />
             ) : items.length === 0 ? (
               <p className="text-xs text-muted-foreground text-center py-8">暂无通知</p>
             ) : (

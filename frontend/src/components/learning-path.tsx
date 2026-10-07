@@ -33,6 +33,8 @@ interface LearningPathProps {
   steps: StepDef[];
   currentStep: number;
   completedSteps: Set<number>;
+  /** 生成中的步骤（缓存层任务状态）— 呼吸环指示，跨步骤可见 */
+  generatingSteps?: Set<number>;
   onStepClick: (step: number) => void;
 }
 
@@ -43,8 +45,9 @@ interface LearningPathProps {
  * - 折叠态：3 个阶段标签 + 当前子步骤高亮
  * - 展开态：6 步细项，按阶段分组
  * - 阶段完成态：该阶段内全部子步完成才亮「完成」
+ * - 生成中：对应步骤呼吸环（animate-tab-glow），后台任务跨步骤可见
  */
-export function LearningPath({ steps, currentStep, completedSteps, onStepClick }: LearningPathProps) {
+export function LearningPath({ steps, currentStep, completedSteps, generatingSteps, onStepClick }: LearningPathProps) {
   const [collapsed, setCollapsed] = useState(true);
 
   const currentPhase = getPhaseForStep(currentStep);
@@ -113,9 +116,11 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
                           "h-2 w-2 rounded-full transition-colors",
                           completedSteps.has(sid)
                             ? "bg-lime-500"
-                            : sid === currentStep && isCurrent
-                              ? "bg-primary"
-                              : "bg-muted-foreground/40",
+                            : generatingSteps?.has(sid)
+                              ? "bg-primary animate-tab-glow"
+                              : sid === currentStep && isCurrent
+                                ? "bg-primary"
+                                : "bg-muted-foreground/40",
                         )}
                       />
                     ))}
@@ -188,6 +193,7 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
                   if (!step) return null;
                   const isCompleted = completedSteps.has(step.id);
                   const isActive = currentStep === step.id;
+                  const isGenerating = generatingSteps?.has(step.id) ?? false;
                   const StepIcon = step.icon;
 
                   return (
@@ -203,7 +209,7 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
                         isCompleted && !isActive && "hover:bg-lime-500/5",
                         !isCompleted && !isActive && "hover:bg-muted/40",
                       )}
-                      aria-label={`步骤 ${step.id}：${step.label}${isCompleted ? '（已完成）' : isActive ? '（进行中）' : ''}`}
+                      aria-label={`步骤 ${step.id}：${step.label}${isCompleted ? '（已完成）' : isGenerating ? '（生成中）' : isActive ? '（进行中）' : ''}`}
                       aria-current={isActive ? "step" : undefined}
                     >
                       {/* 图标 */}
@@ -212,7 +218,8 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
                           "flex h-7 w-7 items-center justify-center rounded-lg transition-all duration-300",
                           isCompleted && "bg-lime-500/10 text-lime-600 dark:text-lime-400",
                           isActive && "bg-primary/10 text-primary shadow-[0_0_10px_-3px] shadow-primary/25",
-                          !isCompleted && !isActive && "text-muted-foreground/30 group-hover:text-muted-foreground/50",
+                          isGenerating && !isCompleted && "text-primary/70 animate-tab-glow",
+                          !isCompleted && !isActive && !isGenerating && "text-muted-foreground/30 group-hover:text-muted-foreground/50",
                         )}
                       >
                         {isCompleted ? (
@@ -226,8 +233,9 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
                         className={cn(
                           "text-[10px] font-medium leading-tight whitespace-nowrap transition-colors",
                           isActive && "text-foreground",
+                          isGenerating && !isActive && "text-primary/70",
                           isCompleted && "text-lime-700/80 dark:text-lime-500/80",
-                          !isActive && !isCompleted && "text-muted-foreground/40",
+                          !isActive && !isCompleted && !isGenerating && "text-muted-foreground/40",
                         )}
                       >
                         {step.label}
@@ -240,7 +248,9 @@ export function LearningPath({ steps, currentStep, completedSteps, onStepClick }
                             ? "bg-lime-500/40"
                             : isActive
                               ? "bg-primary shadow-[0_0_6px] shadow-primary/20"
-                              : "bg-transparent",
+                              : isGenerating
+                                ? "bg-primary/60 animate-tab-glow"
+                                : "bg-transparent",
                         )}
                       />
                     </button>

@@ -12,6 +12,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
+import { StateBlock } from "@/components/ui/state-block";
 import { Card, CardContent } from "@/components/ui/card";
 import { GenerationProgress } from "@/components/GenerationProgress";
 import type { GenerationPhase } from "@/components/GenerationProgress";
@@ -133,6 +134,7 @@ export function EssayView({
   // 列表
   const [essays, setEssays] = useState<EssayRecord[]>([]);
   const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState(false);
 
   // 练习
   const [question, setQuestion] = useState("");
@@ -163,11 +165,12 @@ export function EssayView({
   const loadList = useCallback(async () => {
     if (!docId) return;
     setListLoading(true);
+    setListError(false);
     try {
       const data = await listEssays(docId);
       setEssays(data);
     } catch {
-      setEssays([]);
+      setListError(true); // 加载失败 ≠ 没有记录，必须可见且可重试
     }
     setListLoading(false);
   }, [docId]);
@@ -758,6 +761,18 @@ export function EssayView({
     );
   }
 
+  // 列表加载失败 — 可见的错误 + 重试（不伪装成空态）
+  if (listError) {
+    return (
+      <StateBlock
+        variant="error"
+        title="批改记录加载失败"
+        description="网络或服务异常，请重试。"
+        onRetry={loadList}
+      />
+    );
+  }
+
   // 空态
   if (essays.length === 0) {
     return (
@@ -868,7 +883,7 @@ export function EssayView({
                       {/* 删除按钮 */}
                       <button
                         type="button"
-                        className="shrink-0 p-1 rounded-lg text-muted-foreground/20 hover:text-destructive hover:bg-destructive/5 opacity-0 group-hover:opacity-100 transition-all"
+                        className="shrink-0 p-1 max-md:p-0 max-md:opacity-100 max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center rounded-lg text-muted-foreground/20 hover:text-destructive hover:bg-destructive/5 opacity-0 group-hover:opacity-100 transition-all"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleDelete(essay.id);

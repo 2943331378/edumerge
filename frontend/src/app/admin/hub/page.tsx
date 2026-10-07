@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { listPendingHubDocuments, reviewHubDocument, type DocRecord } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { toast } from "sonner";
 import { ArrowLeft, Loader2, Inbox, Check, X, ShieldCheck } from "lucide-react";
 
@@ -14,6 +15,7 @@ export default function AdminHubPage() {
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [officialIds, setOfficialIds] = useState<Set<number>>(new Set());
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -38,6 +40,15 @@ export default function AdminHubPage() {
   };
 
   const handleReview = async (docId: number, approve: boolean, rejectReason?: string) => {
+    // 上架是对外可见的不可当场撤销操作，需确认；拒绝已有原因表单作为显式二次步骤
+    if (approve) {
+      const ok = await confirm({
+        title: "通过并上架这份资料？",
+        description: "上架后资料将公开展示在资料广场，所有用户可见并可直接加入学习。",
+        confirmLabel: "通过上架",
+      });
+      if (!ok) return;
+    }
     try {
       await reviewHubDocument(docId, approve, rejectReason, officialIds.has(docId));
       toast.success(approve
@@ -131,6 +142,7 @@ export default function AdminHubPage() {
           )}
         </div>
       </main>
+      {confirmDialog}
     </div>
   );
 }

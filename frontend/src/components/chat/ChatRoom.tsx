@@ -76,6 +76,9 @@ export function ChatRoom({ docUuid, docId, subjectId = null, activityType, conte
   const listRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const lastQuery = useRef<string>("");
+  // 流式 token rAF 合帧缓冲 — 每帧最多一次 setState，长回答不因逐 token 重渲卡顿
+  const pendingTokensRef = useRef("");
+  const tokenFlushRafRef = useRef<number | null>(null);
   const titledRef = useRef(false); // 是否已用首条消息命名
   const activeIdRef = useRef(activeId);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -220,14 +223,16 @@ export function ChatRoom({ docUuid, docId, subjectId = null, activityType, conte
     if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
     if (nearBottom || !showScrollBtn) {
-      scrollToBottom(true);
+      // 流式期间瞬时跟随（smooth 会被高频打断产生拖拽感），完成/新消息时平滑
+      scrollToBottom(!loading);
     }
-  }, [messages]);
+  }, [messages, loading, showScrollBtn]);
 
   // Abort in-flight stream on unmount
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      if (tokenFlushRafRef.current !== null) cancelAnimationFrame(tokenFlushRafRef.current);
     };
   }, []);
 
@@ -291,11 +296,21 @@ export function ChatRoom({ docUuid, docId, subjectId = null, activityType, conte
         if (activeIdRef.current !== convId) continue;
         if (data.token) {
           resetStreamTimeout();
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantMsgId ? { ...m, content: m.content + (data.token as string) } : m
-            )
-          );
+          // rAF 合帧：token 先进缓冲，每帧一次批量入列
+          pendingTokensRef.current += data.token as string;
+          if (tokenFlushRafRef.current === null) {
+            tokenFlushRafRef.current = requestAnimationFrame(() => {
+              tokenFlushRafRef.current = null;
+              const chunk = pendingTokensRef.current;
+              if (!chunk) return;
+              pendingTokensRef.current = "";
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m
+                )
+              );
+            });
+          }
         } else if (data.activity) {
           const act = data.activity as { kind: string; title: string; status: string; detail?: string };
           if (act.kind === "tool") {

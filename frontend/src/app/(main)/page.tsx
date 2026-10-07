@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
@@ -35,13 +34,14 @@ import { useGlobalKeyboard } from "@/hooks/useGlobalKeyboard";
 import { useSessionState } from "@/hooks/useSessionState";
 import { useStepNavigation } from "@/hooks/useStepNavigation";
 import { useUploadState, type UploadCompleteInfo } from "@/hooks/useUploadState";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { track } from "@/lib/analytics";
 import { toast } from "sonner";
 import {
   Upload, NotebookText, GitFork, Layers, HelpCircle,
   MessageSquare, ChevronLeft, ChevronRight,
   FileText, Loader2, X, Menu, Search, LogOut, User, BookOpen,
-  CheckCircle2, Folder, PanelLeftClose, Sparkles, SlidersHorizontal,
+  CheckCircle2, Folder, PanelLeftClose, Sparkles, SlidersHorizontal, RotateCw,
 } from "lucide-react";
 import { LectureGenerateModal, LectureViewModal } from "@/components/lecture/LectureGenerateModal";
 import { LectureListModal } from "@/components/lecture/LectureListModal";
@@ -121,25 +121,11 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
           </h3>
         </div>
 
-        {/* 中央动画区域 */}
+        {/* 中央动画区域 — 精简为 2 个常驻动画（外轨道 + 中心呼吸），降低移动端注意力税与耗电 */}
         <div className="relative flex items-center justify-center h-28 mb-6">
           {/* 轨道环 */}
           <div className="absolute inset-0 flex items-center justify-center">
             <div className="w-24 h-24 rounded-full border border-dashed border-amber-300/30 dark:border-amber-500/15 animate-[spin_12s_linear_infinite]" />
-          </div>
-          <div className="absolute inset-2 flex items-center justify-center">
-            <div className="w-16 h-16 rounded-full border border-dashed border-border/30 dark:border-border/20 animate-[spin_8s_linear_infinite_reverse]" />
-          </div>
-          {/* 轨道上的粒子 */}
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="w-24 h-24 animate-[spin_12s_linear_infinite]">
-              <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-blue-400 shadow-sm shadow-blue-400/40" />
-            </div>
-          </div>
-          <div className="absolute inset-2 flex items-center justify-center">
-            <div className="w-16 h-16 animate-[spin_8s_linear_infinite_reverse]">
-              <div className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-blue-400/70 shadow-sm shadow-blue-400/30" />
-            </div>
           </div>
           {/* 中心图标 */}
           <div className="relative z-10">
@@ -223,7 +209,7 @@ function ProcessingStatusCard({ fileName, status, chunkCount }: {
 
 export default function HomePage() {
   const auth = useAuth();
-  const router = useRouter();
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   const { currentStep, setCurrentStep, goStep, goNext, goPrev } = useStepNavigation();
 
@@ -387,7 +373,13 @@ export default function HomePage() {
     dismissFolderSuggestion();
   }, [folderSuggestion, sessions, loadSessions, loadFolders, dismissFolderSuggestion]);
 
-  const { uploading, uploadProgress, handleUpload } = useUploadState(loadSessions, setActiveSession, setCurrentStep, handleUploadComplete);
+  const { uploading, uploadProgress, handleUpload, cancelUpload } = useUploadState(
+    loadSessions,
+    setActiveSession,
+    setCurrentStep,
+    handleUploadComplete,
+    !!activeSession,
+  );
 
   // Folder CRUD callbacks
   const handleCreateFolder = useCallback(async (name: string, color: string) => {
@@ -539,6 +531,21 @@ export default function HomePage() {
   const note = activeCache?.note ?? null;
   const completedSteps = activeCache?.completedSteps ?? EMPTY_STEPS;
 
+  // 生成中的步骤集合 — 缓存层任务状态跨步骤/跨挂载可见（呼吸环指示）
+  const generatingSteps = useMemo(() => {
+    const s = new Set<number>();
+    if (activeCache?.noteGenerating) s.add(2);
+    if (activeCache?.mindMapGenerating) s.add(3);
+    if (activeCache?.flashcardGenerating) s.add(4);
+    if (activeCache?.quizGenerating) s.add(5);
+    return s;
+  }, [
+    activeCache?.noteGenerating,
+    activeCache?.mindMapGenerating,
+    activeCache?.flashcardGenerating,
+    activeCache?.quizGenerating,
+  ]);
+
   // Step hints — show contextual hint on first visit to each step
   const [stepHintVisible, setStepHintVisible] = useState(false);
   useEffect(() => {
@@ -627,6 +634,29 @@ export default function HomePage() {
     } catch { /* ignore */ }
   }, [sessions]);
 
+  // 深链直达：/?doc=&step=&graph= — 学科页「进入学习」、看板快捷操作等入口。
+  // 消费后清 URL 防刷新重复触发；sessionStorage pending action 仍作兜底（语义不变）。
+  useEffect(() => {
+    if (sessions.length === 0) return;
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const docParam = params.get("doc");
+    const stepParam = Number(params.get("step"));
+    const graphParam = params.get("graph");
+    if (!docParam && !stepParam && !graphParam) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    try { sessionStorage.removeItem("edumerge_pending_action"); } catch { /* ignore */ }
+    if (graphParam === "1") {
+      setShowKnowledgeGraph(true);
+      return;
+    }
+    if (docParam) {
+      const s = sessions.find((x) => String(x.docId) === docParam);
+      if (s) setActiveSession(s);
+    }
+    if (stepParam >= 1 && stepParam <= STEPS.length) setCurrentStep(stepParam);
+  }, [sessions, setActiveSession, setCurrentStep]);
+
   // 文档向量化异步处理中，自适应轮询（处理中 2s，空闲停止）
   useEffect(() => {
     const hasPending = sessions.some(
@@ -653,7 +683,7 @@ export default function HomePage() {
         toast.success("文档处理完成！", {
           description: `「${s.fileName ?? s.title}」已就绪`,
           action: {
-            label: "开始学习",
+            label: "生成笔记",
             onClick: () => {
               handleSelectSession(s.id);
               setCurrentStep(2);
@@ -722,20 +752,10 @@ export default function HomePage() {
       return !v;
     });
   }, []);
+  // TutorWorkspace overlay 自带移动端底部抽屉形态 — 不再跳整页路由，保持学习上下文
   const openTutor = useCallback(() => {
-    if (window.innerWidth < 768) {
-      sessionStorage.setItem("edumerge_tutor_context", JSON.stringify({
-        docUuid: activeSession?.docUuid ?? null,
-        docId: activeSession?.docId ?? null,
-        activityType: STEP_ACTIVITY_MAP[currentStep] ?? null,
-        contextHint: chatContext || null,
-        docName: activeSession ? (activeSession.fileName ?? activeSession.title) : null,
-      }));
-      router.push("/tutor");
-    } else {
-      setChatOpen(true);
-    }
-  }, [activeSession, currentStep, chatContext, router]);
+    setChatOpen(true);
+  }, []);
   const toggleShortcuts = useCallback(() => setShortcutsOpen((v) => !v), []);
   useGlobalKeyboard({
     onGoStep: goStep,
@@ -795,7 +815,7 @@ export default function HomePage() {
             </div>
           );
         }
-        // 已选中文档但处理失败 → 显示错误提示
+        // 已选中文档但处理失败 → 显示错误提示 + 恢复路径（重试/删除）
         if (activeSession && activeSession.docStatus === "FAILED") {
           return (
             <div className="flex-1 flex flex-col items-center justify-center gap-4 p-4 md:p-8">
@@ -804,7 +824,34 @@ export default function HomePage() {
                   <X className="h-7 w-7 text-destructive" />
                 </div>
                 <h2 className="text-lg font-semibold text-foreground">文档处理失败</h2>
-                <p className="text-sm text-muted-foreground">「{activeSession.fileName ?? activeSession.title}」处理时出错，请重新上传。</p>
+                <p className="text-sm text-muted-foreground">「{activeSession.fileName ?? activeSession.title}」处理时出错，可重新解析或删除后重新上传。</p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  size="sm"
+                  className="rounded-xl gap-1.5"
+                  onClick={() => handleRetryDocument(activeSession.id)}
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                  重新解析
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="rounded-xl gap-1.5 text-destructive hover:text-destructive hover:bg-destructive/10"
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: `删除「${activeSession.fileName ?? activeSession.title}」？`,
+                      description: "此操作将删除文档及所有关联的闪卡、测验、笔记等数据，不可恢复。",
+                      confirmLabel: "删除",
+                      destructive: true,
+                    });
+                    if (ok) handleDeleteDocument(activeSession.id);
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" />
+                  删除文档
+                </Button>
               </div>
             </div>
           );
@@ -863,7 +910,17 @@ export default function HomePage() {
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     {uploadProgress < 80 ? "正在上传文件..." : "上传完成，准备处理..."}
                   </span>
-                  <span className="text-xs text-muted-foreground">{uploadProgress}%</span>
+                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {uploadProgress}%
+                    <button
+                      type="button"
+                      onClick={cancelUpload}
+                      className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                      title="取消上传"
+                    >
+                      取消
+                    </button>
+                  </span>
                 </div>
                 <div className="relative h-2 w-full overflow-hidden rounded-full bg-muted/50" role="progressbar" aria-valuenow={uploadProgress} aria-valuemin={0} aria-valuemax={100} aria-label="文件上传进度">
                   <div
@@ -925,11 +982,17 @@ export default function HomePage() {
                     )}
                     <button
                       type="button"
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        handleDeleteDocument(s.id);
+                        const ok = await confirm({
+                          title: `删除「${s.fileName ?? s.title}」？`,
+                          description: "此操作将删除文档及所有关联的闪卡、测验、笔记等数据，不可恢复。",
+                          confirmLabel: "删除",
+                          destructive: true,
+                        });
+                        if (ok) handleDeleteDocument(s.id);
                       }}
-                      className="opacity-0 max-md:opacity-100 group-hover:opacity-100 p-0.5 max-md:p-1.5 rounded active:bg-destructive/10 hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all shrink-0"
+                      className="opacity-0 max-md:opacity-100 group-hover:opacity-100 p-0.5 max-md:p-1.5 max-md:min-w-[44px] max-md:min-h-[44px] rounded active:bg-destructive/10 hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all shrink-0"
                       title="删除文档"
                     >
                       <X className="h-3 w-3" />
@@ -1171,6 +1234,7 @@ export default function HomePage() {
             steps={STEPS}
             currentStep={currentStep}
             completedSteps={completedSteps}
+            generatingSteps={generatingSteps}
             onStepClick={goStep}
           />
         )}
@@ -1228,7 +1292,12 @@ export default function HomePage() {
                 setChatOpen(true);
               }}
             />
-          ) : renderStep()}
+          ) : (
+            /* keyed fade：步骤切换 150ms 淡入，替代整块内容瞬跳 */
+            <div key={currentStep} className="flex min-h-0 flex-1 flex-col animate-in fade-in duration-150">
+              {renderStep()}
+            </div>
+          )}
 
           {/* 讲解文稿: 生成向导 + 课堂播放器 */}
           {lecturePanelOpen && activeSession && (
@@ -1393,7 +1462,10 @@ export default function HomePage() {
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => { auth.logout(); setUserMenuOpen(false); }}
+                onClick={async () => {
+                  const ok = await confirm({ title: "退出登录？", description: "学习进度已自动保存，重新登录后可继续。", confirmLabel: "退出" });
+                  if (ok) { auth.logout(); setUserMenuOpen(false); }
+                }}
                 className="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all"
               >
                 <LogOut className="h-4 w-4" />
@@ -1424,6 +1496,7 @@ export default function HomePage() {
       {/* Keyboard shortcuts help overlay */}
       <ShortcutsHelp open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <ModelSettingsDialog open={modelSettingsOpen} onOpenChange={setModelSettingsOpen} />
+      {confirmDialog}
 
       {/* Folder suggestion toast after upload */}
       {folderSuggestion && folders.length > 0 && (() => {

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTheme } from "next-themes";
 import mermaid from "mermaid";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 let currentTheme: string | null = null;
 
@@ -137,10 +139,13 @@ interface Props {
 export function MermaidDiagram({ code }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [rendering, setRendering] = useState(true);
+  const { resolvedTheme } = useTheme();
 
   useEffect(() => {
     if (!containerRef.current || !code.trim()) return;
     syncMermaidTheme();
+    setRendering(true);
 
     let cancelled = false;
     const render = async () => {
@@ -157,11 +162,14 @@ export function MermaidDiagram({ code }: Props) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "图表渲染失败");
         }
+      } finally {
+        if (!cancelled) setRendering(false);
       }
     };
     void render();
     return () => { cancelled = true; };
-  }, [code]);
+    // 主题切换（dark/light）时重渲 — mermaid 主题色是初始化期注入的
+  }, [code, resolvedTheme]);
 
   if (error) {
     return (
@@ -181,7 +189,17 @@ export function MermaidDiagram({ code }: Props) {
   return (
     <div
       ref={containerRef}
-      className="my-4 flex justify-center overflow-x-auto rounded-lg border border-border/30 bg-background/50 px-4 py-3 [&>svg]:max-w-full [&>svg]:h-auto"
-    />
+      className={cn(
+        "relative my-4 flex justify-center overflow-x-auto rounded-lg border border-border/30 bg-background/50 px-4 py-3 [&>svg]:max-w-full [&>svg]:h-auto",
+        rendering && "min-h-[80px]",
+      )}
+    >
+      {/* 异步渲染占位 — SVG 到达时不再突跳 */}
+      {rendering && (
+        <div className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
+          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground/50" />
+        </div>
+      )}
+    </div>
   );
 }

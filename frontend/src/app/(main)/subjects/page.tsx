@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AppShell } from "@/components/shell/AppShell";
 import { SubjectSidebarContent } from "@/components/shell/view-panels";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { toast } from "sonner";
 import {
   ArrowLeft, Plus, Loader2, BookOpen, Trash2, Pencil, Check, X, GraduationCap,
@@ -28,6 +29,7 @@ export default function SubjectsPage() {
   const [newColor, setNewColor] = useState(SUBJECT_COLORS[0]);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   // 侧栏「新建学科」快捷入口（sessionStorage pending action，跨导航可靠）
   useEffect(() => {
@@ -93,7 +95,13 @@ export default function SubjectsPage() {
   };
 
   const handleDelete = async (s: SubjectRecord) => {
-    if (!window.confirm(`确定删除学科「${s.name}」？文档本体不会被删除，仅解除组织关系。`)) return;
+    const ok = await confirm({
+      title: `删除学科「${s.name}」？`,
+      description: "文档本体不会被删除，仅解除组织关系，可随时重新组织。",
+      confirmLabel: "删除",
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await deleteSubject(s.id);
       toast.success("学科空间已删除");
@@ -198,11 +206,11 @@ export default function SubjectsPage() {
                     )}
                   </div>
                   {!s.isDefault && editingId !== s.id && (
-                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity" onClick={(e) => e.stopPropagation()}>
-                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setEditingId(s.id); setEditName(s.name); }}>
+                    <div className="flex items-center gap-0.5 opacity-0 max-md:opacity-100 group-hover:opacity-100 transition-opacity" onClick={(e) => e.stopPropagation()}>
+                      <Button variant="ghost" size="icon" className="h-7 w-7 max-md:h-11 max-md:w-11" onClick={() => { setEditingId(s.id); setEditName(s.name); }}>
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => handleDelete(s)}>
+                      <Button variant="ghost" size="icon" className="h-7 w-7 max-md:h-11 max-md:w-11 text-destructive hover:text-destructive" onClick={() => handleDelete(s)}>
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
@@ -214,6 +222,7 @@ export default function SubjectsPage() {
           </div>
         )}
       </main>
+      {confirmDialog}
     </div>
     </AppShell>
   );

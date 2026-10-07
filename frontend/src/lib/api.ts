@@ -58,6 +58,8 @@ function clearAuthAndRedirect() {
   sessionStorage.removeItem("edumerge_refresh_token");
   sessionStorage.removeItem("edumerge_user");
   document.cookie = "edumerge_token=; path=/; max-age=0";
+  // 整页跳转会抹掉 toast，改用标记在登录页落地后提示（用户需要知道"为什么被登出"）
+  try { sessionStorage.setItem("edumerge_auth_expired", "1"); } catch { /* storage 不可用时静默 */ }
   window.location.href = "/login";
 }
 
@@ -361,11 +363,16 @@ function uploadWithToken(
   file: File,
   token: string | null,
   onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
 ): Promise<UploadResult> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const formData = new FormData();
     formData.append("file", file);
+
+    // 外部取消：AbortSignal → xhr.abort()（上传中可随时取消，大文件不再只能干等）
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener("abort", onAbort);
 
     xhr.upload.addEventListener("progress", (e) => {
       if (e.lengthComputable && onProgress) {
@@ -374,6 +381,7 @@ function uploadWithToken(
     });
 
     xhr.addEventListener("load", () => {
+      signal?.removeEventListener("abort", onAbort);
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           const json = JSON.parse(xhr.responseText);
@@ -392,8 +400,14 @@ function uploadWithToken(
       }
     });
 
-    xhr.addEventListener("error", () => reject(new Error("网络错误")));
-    xhr.addEventListener("abort", () => reject(new Error("上传已取消")));
+    xhr.addEventListener("error", () => {
+      signal?.removeEventListener("abort", onAbort);
+      reject(new Error("网络错误"));
+    });
+    xhr.addEventListener("abort", () => {
+      signal?.removeEventListener("abort", onAbort);
+      reject(new DOMException("上传已取消", "AbortError"));
+    });
 
     xhr.open("POST", `${BASE}/documents/upload`);
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
@@ -404,18 +418,22 @@ function uploadWithToken(
 export async function uploadDocument(
   file: File,
   onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
 ): Promise<UploadResult> {
   const token = typeof window !== "undefined" ? getStoredToken() : null;
+  // 已取消的 signal 直接短路（不发起请求）
+  if (signal?.aborted) throw new DOMException("上传已取消", "AbortError");
   try {
-    return await uploadWithToken(file, token, onProgress);
+    return await uploadWithToken(file, token, onProgress, signal);
   } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
     // 401 → 尝试 token 刷新后重试一次
     const msg = err instanceof Error ? err.message : "";
     if (msg.includes("401")) {
       const refreshed = await tryRefreshToken();
       if (refreshed) {
         const newToken = getStoredToken();
-        return uploadWithToken(file, newToken, onProgress);
+        return uploadWithToken(file, newToken, onProgress, signal);
       }
       clearAuthAndRedirect();
     }

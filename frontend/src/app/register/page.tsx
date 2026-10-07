@@ -53,6 +53,8 @@ export default function RegisterPage() {
       await auth.sendRegisterCode(email.trim());
       toast.success("验证码已发送，请查收邮件");
       setCountdown(60);
+      // 重发清空旧验证码 — 防止用户改邮箱后残留上一轮的码导致提交报错难排查
+      setCode("");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "发送失败，请稍后重试");
     } finally {
@@ -178,6 +180,8 @@ export default function RegisterPage() {
           {/* Form card */}
           <div className="rounded-2xl border border-border/50 bg-card/70 backdrop-blur-xl p-6 shadow-lg shadow-black/[0.04] dark:shadow-black/20">
             <form onSubmit={handleSubmit} className="space-y-4">
+              {/* 步骤切换 200ms 淡入 — 两步表单高度变化不再瞬跳 */}
+              <div key={step} className="space-y-4 animate-in fade-in duration-200">
               {step === 1 ? (
                 <>
                   <div className="space-y-1.5">
@@ -248,10 +252,19 @@ export default function RegisterPage() {
                       </button>
                     </div>
                     {password.length > 0 && (
-                      <div className="flex gap-1 pt-1">
-                        {[3, 6, 9, 12].map((threshold, i) => (
-                          <div key={i} className={cn("h-1 flex-1 rounded-full transition-all", password.length >= threshold ? (password.length >= 12 ? "bg-primary" : password.length >= 8 ? "bg-amber-500" : "bg-rose-500") : "bg-muted")} />
-                        ))}
+                      <div className="flex items-center gap-1 pt-1">
+                        <div className="flex gap-1 flex-1">
+                          {[3, 6, 9, 12].map((threshold, i) => (
+                            <div key={i} className={cn("h-1 flex-1 rounded-full transition-all", password.length >= threshold ? (password.length >= 12 ? "bg-primary" : password.length >= 8 ? "bg-amber-500" : "bg-rose-500") : "bg-muted")} />
+                          ))}
+                        </div>
+                        {/* 强度条表意：不达 6 位=不满足最低要求 */}
+                        <span className={cn(
+                          "text-[10px] font-medium shrink-0 tabular-nums",
+                          password.length >= 12 ? "text-primary" : password.length >= 8 ? "text-amber-600 dark:text-amber-400" : "text-rose-500",
+                        )}>
+                          {password.length >= 12 ? "强" : password.length >= 8 ? "中" : password.length >= 6 ? "弱" : `还需 ${6 - password.length} 位`}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -293,7 +306,7 @@ export default function RegisterPage() {
                 )}
                 <button
                   type="submit"
-                  disabled={loading || (step === 2 && (!password || !confirmPassword || !passwordsMatch))}
+                  disabled={loading || (step === 1 && !canProceed) || (step === 2 && (!password || !confirmPassword || !passwordsMatch))}
                   className={cn(
                     "relative flex h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all duration-200",
                     "bg-primary text-white shadow-lg shadow-primary/20 hover:shadow-lg hover:shadow-primary/30",
@@ -302,13 +315,16 @@ export default function RegisterPage() {
                     "overflow-hidden",
                   )}
                 >
-                  <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/15 to-transparent animate-[shimmer_2.5s_ease-in-out_infinite]" />
+                  {loading && (
+                    <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/15 to-transparent animate-[shimmer_2.5s_ease-in-out_infinite]" />
+                  )}
                   {loading ? <Sparkles className="h-4 w-4 animate-spin" /> : step === 1 ? (
                     <>下一步<ArrowRight className="h-4 w-4" /></>
                   ) : (
                     <><UserPlus className="h-4 w-4" />创建账号<ArrowRight className="h-4 w-4" /></>
                   )}
                 </button>
+              </div>
               </div>
             </form>
           </div>

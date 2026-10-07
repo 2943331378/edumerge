@@ -209,7 +209,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
 
   if (isUser) {
     return (
-      <div className="flex justify-end px-6 py-3">
+      <div className="flex justify-end px-6 py-3 animate-in fade-in slide-in-from-bottom-1 duration-200">
         <div className="max-w-[85%] bg-primary/10 rounded-2xl rounded-br-md px-4 py-2.5">
           <div className="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed break-words">
             <ReactMarkdown
@@ -240,7 +240,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
   }
 
   return (
-    <div className="flex gap-3 px-6 py-4 bg-muted/20">
+    <div className="flex gap-3 px-6 py-4 bg-muted/20 animate-in fade-in slide-in-from-bottom-1 duration-200">
       {/* Avatar */}
       <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-[oklch(0.45_0.12_45)] text-primary-foreground shadow-sm">
         {isError ? <AlertCircle className="h-3.5 w-3.5" /> : <span className="font-brand text-[13px] font-bold leading-none">M</span>}
@@ -367,6 +367,14 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
               </ReactMarkdown>
             </div>
 
+            {/* 流式呼吸光标 — 有内容且仍在生成时显示，回答"是在生成还是卡住了" */}
+            {message.loading && message.content && (
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-primary/60 align-text-bottom"
+              />
+            )}
+
             {/* Stopped indicator */}
             {message.stopped && !isError && (
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground/50 mt-1">
@@ -388,8 +396,8 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
               </Button>
             )}
 
-            {/* Action buttons (AI only, not loading, not error) */}
-            {!isUser && !isLoading && !isError && message.content && !message.stopped && (
+            {/* Action buttons (AI only, not loading/streaming, not error) */}
+            {!isUser && !isLoading && !isError && !message.loading && message.content && !message.stopped && (
               <div className="flex items-center gap-1 pt-1">
                 <button
                   type="button"
