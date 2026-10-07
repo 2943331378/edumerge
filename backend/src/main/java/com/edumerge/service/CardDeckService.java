@@ -1,6 +1,7 @@
 package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.edumerge.common.util.TitleUtils;
 import com.edumerge.entity.CardDeck;
 import com.edumerge.mapper.CardDeckMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +28,19 @@ public class CardDeckService {
     /** 创建卡片组 (默认标题) */
     @Transactional
     public CardDeck create(Long docId, String type) {
+        return createWithTitle(docId, type, defaultTitle(type));
+    }
+
+    /** 创建卡片组 (自定义标题) */
+    @Transactional
+    public CardDeck create(Long docId, String type, String customTitle) {
+        String title = TitleUtils.sanitize(customTitle, TitleUtils.DB_TITLE_MAX);
+        if (title == null) return create(docId, type);
+        return createWithTitle(docId, type, title);
+    }
+
+    /** 默认标题：时间 + 类型后缀 */
+    private String defaultTitle(String type) {
         String suffix = switch (type) {
             case "FLASHCARD" -> "核心概念提取";
             case "QUIZ" -> "测试题生成";
@@ -34,21 +48,27 @@ public class CardDeckService {
             case "NOTE" -> "学习笔记";
             default -> type;
         };
-        String title = LocalDateTime.now().format(DateTimeFormatter.ofPattern("M月d日 HH:mm")) + " " + suffix;
-        return createWithTitle(docId, type, title);
+        return LocalDateTime.now().format(DateTimeFormatter.ofPattern("M月d日 HH:mm")) + " " + suffix;
     }
 
-    /** 创建卡片组 (自定义标题) */
-    @Transactional
-    public CardDeck create(Long docId, String type, String customTitle) {
-        String title = (customTitle != null && !customTitle.isBlank()) ? customTitle.trim() : null;
-        if (title == null) return create(docId, type);
-        return createWithTitle(docId, type, title);
+    /**
+     * 标题写入护栏：清洗并截断到 title 列宽（VARCHAR(200)）。
+     * 标题多来自模型输出或大纲拼接，长度不可控，超长会抛 DataTruncation 让整笔写入失败。
+     */
+    private String safeTitle(String rawTitle, String type, String scope) {
+        String title = TitleUtils.sanitize(rawTitle, TitleUtils.DB_TITLE_MAX);
+        if (title == null) title = defaultTitle(type);
+        if (TitleUtils.exceeds(rawTitle, TitleUtils.DB_TITLE_MAX)) {
+            log.warn("卡片组标题超长已截断: {} type={}, 原长度={}, 截断后长度={}",
+                    scope, type, rawTitle.length(), title.length());
+        }
+        return title;
     }
 
     private CardDeck createWithTitle(Long docId, String type, String title) {
         CardDeck deck = CardDeck.builder()
-                .docId(docId).title(title).type(type).createdAt(LocalDateTime.now()).build();
+                .docId(docId).title(safeTitle(title, type, "docId=" + docId))
+                .type(type).createdAt(LocalDateTime.now()).build();
         cardDeckMapper.insert(deck);
         log.info("卡片组已创建: id={}, docId={}, type={}, title={}", deck.getId(), docId, type, deck.getTitle());
         return deck;
@@ -58,7 +78,8 @@ public class CardDeckService {
     @Transactional
     public CardDeck createForSubject(Long subjectId, String type, String title) {
         CardDeck deck = CardDeck.builder()
-                .subjectId(subjectId).title(title).type(type).createdAt(LocalDateTime.now()).build();
+                .subjectId(subjectId).title(safeTitle(title, type, "subjectId=" + subjectId))
+                .type(type).createdAt(LocalDateTime.now()).build();
         cardDeckMapper.insert(deck);
         log.info("学科级卡片组已创建: id={}, subjectId={}, type={}, title={}", deck.getId(), subjectId, type, deck.getTitle());
         return deck;

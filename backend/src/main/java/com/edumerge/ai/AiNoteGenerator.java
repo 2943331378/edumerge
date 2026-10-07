@@ -9,6 +9,7 @@ import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
+import com.edumerge.common.util.TitleUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -357,16 +358,14 @@ public class AiNoteGenerator extends AiGeneratorBase {
         return heading > 0 ? trimmed.substring(heading).trim() : trimmed;
     }
 
-    /** 从 Markdown 内容中提取第一个 # 标题 */
+    /** 从 Markdown 内容中提取第一个 # 标题（清洗装饰并限制展示长度） */
     private String extractTitle(String markdown) {
         if (markdown == null) return "学习笔记";
         for (String line : markdown.split("\\n")) {
             String trimmed = line.trim();
             if (trimmed.startsWith("# ")) {
-                String title = trimmed.substring(2).trim();
-                // 去除 Markdown 格式符号
-                title = title.replaceAll("[*`_~]", "").trim();
-                return title.isEmpty() ? "学习笔记" : title;
+                String title = TitleUtils.sanitize(trimmed.substring(2), TitleUtils.DISPLAY_TITLE_MAX);
+                return title == null ? "学习笔记" : title;
             }
         }
         return "学习笔记";

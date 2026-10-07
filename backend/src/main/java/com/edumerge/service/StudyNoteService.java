@@ -2,6 +2,7 @@ package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.ai.AiNoteGenerator;
+import com.edumerge.common.util.TitleUtils;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.StudyNote;
 import com.edumerge.mapper.StudyNoteMapper;
@@ -40,6 +41,19 @@ public class StudyNoteService {
 
     // ═══════ CRUD ═══════
 
+    /**
+     * 笔记标题写入护栏：清洗并截断到 title 列宽（VARCHAR(200)）。
+     * 标题来自模型输出的 Markdown 标题行，长度不可控，超长会抛 DataTruncation。
+     */
+    private String safeTitle(String rawTitle, String scope) {
+        String title = TitleUtils.sanitize(rawTitle, TitleUtils.DB_TITLE_MAX);
+        if (title == null) title = "学习笔记";
+        if (TitleUtils.exceeds(rawTitle, TitleUtils.DB_TITLE_MAX)) {
+            log.warn("笔记标题超长已截断: {} 原长度={}, 截断后长度={}", scope, rawTitle.length(), title.length());
+        }
+        return title;
+    }
+
     @Transactional(readOnly = true)
     public StudyNote getByDocId(Long docId) {
         return studyNoteMapper.selectOne(
@@ -62,7 +76,7 @@ public class StudyNoteService {
         StudyNote note = StudyNote.builder()
                 .docId(docId)
                 .deckId(deckId)
-                .title(title)
+                .title(safeTitle(title, "docId=" + docId))
                 .content(content)
                 .sourceSummary(sourceSummary)
                 .requirements(requirements)
