@@ -95,6 +95,39 @@ password: test123
 - 闪卡/测验生成时需要把已有内容传给生成器去重，避免重复生成。
 - 管理员端受后端 `hasRole("ADMIN")` 与前端 middleware 双重保护。
 
+## 前端交互规范：破坏性操作与触屏可达
+
+- 一切后果明确且当场不可撤销的操作（删除文档/删除卡组/提权降权/禁用账号/审核上架/退出登录等）必须先经 `useConfirmDialog` 确认，禁止 `window.confirm`（原生样式与设计系统割裂）。
+- 不可逆操作确认弹窗用 `destructive: true`，描述必须写明影响范围（如"将删除文档及所有关联的闪卡、测验、笔记"）；可逆操作（移出学科、撤回分享）不加 destructive，描述写明"可随时恢复"。
+- 低代价、高频或就地可反馈的操作不得套确认弹窗；toast 只用于低频跨视图确认，禁止用于高频反馈（如逐张卡片自评）。
+- 悬停显示的操作按钮（`opacity-0 group-hover:opacity-100` 模式）必须配 `max-md:opacity-100` 保证触屏可达（参考 subjects 列表、EssayView 修复后的写法）。
+- 移动端破坏性操作触控区 ≥44px（`max-md:min-w-[44px] max-md:min-h-[44px]`，桌面端尺寸不变）。
+
+## 前端交互规范：三态与反馈阶梯
+
+- **三态分离**：loading / empty / error 是三种语义状态，禁止把加载失败渲染成空态（如 catch 后置空数组显示"暂无数据"）。统一容器为 `ui/state-block.tsx`（`variant="error" | "empty"`，`compact` 用于下拉/侧栏等小容器）。
+- **错误三要素**：发生了什么 + 原因 + 下一步动作。error 态必须带重试或返回按钮，不允许出现无出口的死胡同（如笔记生成失败屏、文档解析失败页）。
+- **轮询必须有终止条件**：轮询达到上限后切换到超时态（给出"重新生成/继续等待"类出口），禁止无限旋转的假加载。
+- **反馈阶梯**（按优先级）：就地状态变化（高频/局部，如闪卡自评按钮切换"下一张"）> toast（低频跨视图确认）> 结果卡（阶段完成/峰值时刻，如 GenerationResultCard、测验成绩卡）。高频操作禁止每次弹 toast。
+- **完成时刻给峰值反馈**：测验/练习类流程的最终结果用居中成绩卡（大数字 + 用时 + 下一步 CTA），不用操作行里的一行小字。
+
+## 前端交互规范：AI 生成长任务
+
+- **生成状态属于缓存，不属于视图组件**：`generating` 标志存 sessionCache（首页 useSessionState），视图卸载（切换学习步骤）时禁止清除；`onDone/onError` 必须在 `mountedRef` 守卫**之前**无条件回写缓存层（父组件 setState 天然安全），视图层更新才做挂载守卫。
+- **跨挂载取消**：进行中的 `AbortController` 写入视图文件的模块级 `Map` 注册表（key 含 docId/subjectId），取消入口从 `abortRef ?? 注册表` 取；onDone/onError/取消后清除条目。保持"卸载不 abort"的既有约定（React double-mount 安全）。
+- **生成中要可见**：流式生成必须展示实时内容（实时预览区/呼吸光标），把"等待"变成"观看"；token 更新用 rAF 合帧（每帧最多一次 setState）；流式滚动用瞬时 `behavior:"auto"`（smooth 会被高频打断产生抖动）。
+- **重复触发要有反馈**：`generating` 为真时再次触发生成必须 toast「正在生成中」而非静默 return；重挂载后 toolbar 显示禁用态「生成中…」。
+- **生成在本视图卸载期间完成**：监听缓存 `generating` true→false 翻转自动重载结果（跨挂载状态连续）。
+- **完成入场**：生成结果内容区 300ms `animate-fade-in-up` 淡入（类已存在于 globals.css），替代"瞬间铺满"。
+
+## 前端交互规范：弹层（Modal/Drawer/Sheet）
+
+- 新建弹层一律使用 `ui/overlay.tsx` 原语：进 200ms / 出 150ms（关闭比打开快）、Esc 关闭、焦点陷阱、body 滚动锁、关闭后焦点还原到触发元素。禁止再手写 `fixed inset-0` 双层结构。
+- 出场动画期间保持挂载（状态机卸载），禁止"啪地消失"；父组件应常挂载子组件并传 `open` prop，而不是条件渲染。
+- 含未保存内容的表单弹层：所有关闭路径（背景/Esc/X/取消）统一走同一个 `requestClose`，内部做 dirty 检查 + `useConfirmDialog` 确认，禁止任何路径静默丢稿。
+- 常挂载的表单弹层必须在 `open` 变 true 时从源数据重置表单状态（参考 SubjectEditPanel）。
+- 锚定式下拉（非全屏弹层）不套 Overlay，但要补齐：进场动画 + 关闭出场动画（局部状态机）+ Esc 关闭（参考 NotificationBell 修复后写法）。
+
 ## 已知陷阱与本地注意事项
 
 - `mybatis-spring` 必须兼容 Spring 6.1，当前 pom 固定为 3.0.5，不要降级。
@@ -102,6 +135,7 @@ password: test123
 - Maven 编译大量源码时可能 OOM；失败时设置 `MAVEN_OPTS=-Xmx2G`。
 - Next.js 16 的 API 与 14/15 有差异，遇到行为异常先查阅 `node_modules/next/dist/docs/`。
 - Mermaid 渲染必须使用 `securityLevel: "strict"`，渲染完成后清理临时 DOM 节点。
+- Vitest 4 默认以 `NODE_ENV=production` 跑测试，会让 React 加载无 `act` 的生产构建导致 RTL 全挂；已在 `vitest.config.ts` 用 `test.env.NODE_ENV=test` 修正，勿移除。
 - `JWT_SECRET` 生产必须强随机注入（compose 已用 `:?` 强制，缺失拒绝启动）；`application-dev.yml` 的固定本地密钥仅供开发，不要带进生产。
 
 ## 测试规范

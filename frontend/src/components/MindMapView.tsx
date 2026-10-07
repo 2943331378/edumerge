@@ -30,6 +30,14 @@ function parseNodeData(raw?: string): NodeDataItem[] | null {
   }
 }
 
+/**
+ * 跨挂载共享进行中的生成 AbortController — 切换步骤不中断生成，
+ * 重新进入视图后仍可取消。key = mindmap:{docId | s{subjectId}}。
+ */
+const ACTIVE_MINDMAP_ABORTS = new Map<string, AbortController>();
+const mindmapAbortKey = (docId: number | null, subjectId: number | null) =>
+  `mindmap:${docId ?? `s${subjectId}`}`;
+
 interface Props {
   docId: number | null;
   /** 学科空间 ID：有值时进入学科模式（跨文档统一图谱），docId 相关能力停用 */
@@ -65,18 +73,16 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
   const [streamingProgress, setStreamingProgress] = useState(0);
   const streamingRef = useRef("");
   const abortRef = useRef<AbortController | null>(null);
-  const generatingRef = useRef(generating);
-  generatingRef.current = generating;
   const mountedRef = useRef(true);
   const prevCounterRef = useRef<number | undefined>(undefined);
 
-  // Cleanup: 重置 generating 状态（不 abort 请求 — React double-mount 会误杀）
+  // Cleanup: 只做本地资源回收。generating 存于 sessionCache，卸载不清 —
+  // 后台任务跨步骤/跨挂载状态连续（onDone/onError 无条件回写缓存兜底）。
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       prevCounterRef.current = undefined;
-      if (generatingRef.current) onGeneratingChange?.(false);
     };
   }, []);
 
@@ -96,7 +102,11 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
   // 生成思维导图（流式）
   const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   const handleGenerate = useCallback(() => {
-    if ((!docId && !subjectId) || generating) return;
+    if (!docId && !subjectId) return;
+    if (generating) {
+      toast.info("正在生成中，请稍候");
+      return;
+    }
     const now = Date.now();
     if (now - lastGenerateAtRef.current < 30_000) {
       toast.info("生成过于频繁，请稍后再试");
@@ -104,7 +114,9 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
     }
     lastGenerateAtRef.current = now;
     const controller = new AbortController();
+    const abortKey = mindmapAbortKey(docId, subjectId);
     abortRef.current = controller;
+    ACTIVE_MINDMAP_ABORTS.set(abortKey, controller);
     const timeoutId = setTimeout(() => controller.abort(), 290_000);
     onGeneratingChange?.(true);
     streamingRef.current = "";
@@ -130,7 +142,14 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
       },
       onDone: async (meta) => {
         clearTimeout(timeoutId);
-        if (!mountedRef.current || abortRef.current !== controller) return;
+        if (abortRef.current !== controller) return; // 过期回调
+        abortRef.current = null;
+        ACTIVE_MINDMAP_ABORTS.delete(abortKey);
+        // 缓存层无条件回写 — 跨步骤状态连续性
+        onGeneratingChange?.(false);
+        onGenerated?.();
+        onTriggerConsumed?.(); // 成功消费
+        if (!mountedRef.current) return;
         setStreamingContent(null);
         setStreamingError(null);
         setStreamingProgress(0);
@@ -140,27 +159,44 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
         try {
           await reloadList();
         } catch { /* reloadList 内部已处理 toast */ }
-        if (!mountedRef.current) return;
         toast.success("思维导图生成成功");
-        onGenerated?.();
-        onTriggerConsumed?.(); // 成功消费
-        if (abortRef.current === controller) {
-          abortRef.current = null;
-          onGeneratingChange?.(false);
-        }
       },
       onError: (msg) => {
         clearTimeout(timeoutId);
-        if (!mountedRef.current || abortRef.current !== controller) return;
+        if (abortRef.current !== controller) return;
+        abortRef.current = null;
+        ACTIVE_MINDMAP_ABORTS.delete(abortKey);
+        onGeneratingChange?.(false);
+        if (!mountedRef.current) return;
         setStreamingError(msg || "生成中断");
         onTriggerConsumed?.(); // 失败也消费，避免下次进入重复触发
-        if (abortRef.current === controller) {
-          abortRef.current = null;
-          onGeneratingChange?.(false);
-        }
       },
     });
   }, [docId, subjectId, generating, sectionContext, startChunk, endChunk, reloadList, onGeneratingChange, onTriggerConsumed]);
+
+  /** 取消生成 — 跨挂载：本实例未启动的生成从注册表取 */
+  const cancelGeneration = useCallback(() => {
+    const key = mindmapAbortKey(docId, subjectId);
+    const controller = abortRef.current ?? ACTIVE_MINDMAP_ABORTS.get(key);
+    if (!controller) return;
+    controller.abort();
+    abortRef.current = null;
+    ACTIVE_MINDMAP_ABORTS.delete(key);
+    setStreamingContent(null);
+    setStreamingError(null);
+    streamingRef.current = "";
+    onGeneratingChange?.(false);
+    onTriggerConsumed?.(); // 取消也消费
+    toast.info("已取消生成");
+  }, [docId, subjectId, onGeneratingChange, onTriggerConsumed]);
+
+  // 生成任务在本视图卸载期间完成时（缓存 generating 翻转）→ 自动刷新列表
+  const prevGeneratingRef = useRef(generating);
+  useEffect(() => {
+    const was = prevGeneratingRef.current;
+    prevGeneratingRef.current = generating;
+    if (was && !generating) reloadList();
+  }, [generating, reloadList]);
 
   // 从大纲跳转自动触发
   // 防护: ① 命中即乐观消费（onTriggerConsumed 清除残留 trigger）
@@ -218,8 +254,8 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
           </div>
         </div>
 
-        {/* 思维导图 */}
-        <div className="flex-1 min-h-0">
+        {/* 思维导图 — 生成完成从草稿切到成图，淡入弱化跳变 */}
+        <div className="flex-1 min-h-0 animate-in fade-in duration-300">
           <MindMapViewer
             markdown={currentMap.content}
             nodeData={parseNodeData(currentMap.nodeData)}
@@ -243,7 +279,7 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
         </h2>
         <div className="flex items-center gap-2">
           {generating ? (
-            <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => { abortRef.current?.abort(); setStreamingContent(null); setStreamingError(null); streamingRef.current = ""; onGeneratingChange?.(false); toast.info("已取消"); }}>
+            <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={cancelGeneration}>
               <XCircle className="h-3.5 w-3.5" />
               取消生成
             </Button>
@@ -277,6 +313,7 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
                       正在生成思维导图...
                       {streamingProgress > 0 && <span className="text-muted-foreground/50">{streamingProgress}%</span>}
                     </div>
+                    <p className="text-[11px] text-muted-foreground/40">下方为结构草稿，完成后自动渲染成图</p>
                     {streamingProgress > 0 && (
                       <div className="h-1 w-full overflow-hidden rounded-full bg-muted/50">
                         <div className="h-full rounded-full bg-primary/50 transition-all duration-300" style={{ width: `${streamingProgress}%` }} />

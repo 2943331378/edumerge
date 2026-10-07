@@ -193,7 +193,7 @@ export function FlowNoteView({ docId, docStatus, embedded, onContextChange, onGe
           <div className="flex flex-col items-end gap-0.5">
             <Button size="sm" className="rounded-xl gap-1.5 h-8 text-xs" onClick={handleExtract} disabled={extracting || !docId || docStatus !== "COMPLETED"} title="需至少 5 轮对话后可提取">
               {extracting ? <RotateCw className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-              {extracting ? "提取中..." : "从对话提取"}
+              {extracting ? "AI 正在汇总对话要点…" : "从对话提取"}
             </Button>
             <span className="text-[11px] text-muted-foreground/40 leading-none">需至少 5 轮对话后可提取</span>
           </div>
@@ -286,7 +286,7 @@ export function FlowNoteView({ docId, docStatus, embedded, onContextChange, onGe
             </div>
             <Button onClick={handleExtract} disabled={extracting || !docId} className="rounded-xl gap-2 h-9">
               {extracting ? <RotateCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              从对话提取
+              {extracting ? "AI 正在汇总对话要点…" : "从对话提取"}
             </Button>
           </div>
         ) : (

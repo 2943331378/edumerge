@@ -6,7 +6,10 @@ import {
   getUserDetail, exportUsersCsv, type AdminUser, type UserDetail,
 } from "@/lib/api";
 import { StatusBadge } from "@/components/admin/StatusBadge";
-import { Search, Download, X, FileText, MessageSquare, Brain, Zap } from "lucide-react";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { Overlay } from "@/components/ui/overlay";
+import { cn } from "@/lib/utils";
+import { Search, Download, X, FileText, MessageSquare, Brain, Zap, Loader2 } from "lucide-react";
 
 const activityLabel = (l: string) => l === "active" ? "活跃" : l === "uploaded" ? "仅上传" : "无活动";
 const activityVariant = (l: string) => l === "active" ? "green" as const : l === "uploaded" ? "yellow" as const : "slate" as const;
@@ -24,8 +27,10 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionMsg, setActionMsg] = useState("");
+  const [actionMsgIsError, setActionMsgIsError] = useState(false);
   const [detailUser, setDetailUser] = useState<UserDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   useEffect(() => {
     listAdminUsers()
@@ -44,26 +49,48 @@ export default function AdminUsersPage() {
   }, [search, users]);
 
   const handleToggleStatus = async (u: AdminUser) => {
+    const disabling = u.status === 1;
+    const ok = await confirm({
+      title: disabling ? `禁用「${u.username}」？` : `启用「${u.username}」？`,
+      description: disabling ? "禁用后该用户将无法登录和使用平台，可随时重新启用。" : "恢复该用户的登录与使用权限。",
+      confirmLabel: disabling ? "禁用" : "启用",
+      destructive: disabling,
+    });
+    if (!ok) return;
     try {
       const s = u.status === 1 ? 0 : 1;
       await toggleUserStatus(u.id, s);
       setUsers((p) => p.map((x) => x.id === u.id ? { ...x, status: s } : x));
+      setActionMsgIsError(false);
       setActionMsg(s === 1 ? "已启用" : "已禁用");
       setTimeout(() => setActionMsg(""), 2000);
     } catch (e) {
+      setActionMsgIsError(true);
       setActionMsg(e instanceof Error ? e.message : "操作失败");
       setTimeout(() => setActionMsg(""), 3000);
     }
   };
 
   const handleToggleRole = async (u: AdminUser) => {
+    const promoting = u.role !== "ADMIN";
+    const ok = await confirm({
+      title: promoting ? `将「${u.username}」提升为管理员？` : `将「${u.username}」降为普通用户？`,
+      description: promoting
+        ? "管理员可访问管理端全部功能：用户管理、资料审核、系统配置，请谨慎授权。"
+        : "移除该用户的管理员权限，其将无法再访问管理端。",
+      confirmLabel: promoting ? "提升" : "降权",
+      destructive: !promoting,
+    });
+    if (!ok) return;
     try {
       const r = u.role === "ADMIN" ? "USER" : "ADMIN";
       await updateUserRole(u.id, r);
       setUsers((p) => p.map((x) => x.id === u.id ? { ...x, role: r } : x));
+      setActionMsgIsError(false);
       setActionMsg("角色已更新");
       setTimeout(() => setActionMsg(""), 2000);
     } catch (e) {
+      setActionMsgIsError(true);
       setActionMsg(e instanceof Error ? e.message : "操作失败");
       setTimeout(() => setActionMsg(""), 3000);
     }
@@ -75,6 +102,7 @@ export default function AdminUsersPage() {
       const detail = await getUserDetail(u.id);
       setDetailUser(detail);
     } catch (e) {
+      setActionMsgIsError(true);
       setActionMsg(e instanceof Error ? e.message : "加载详情失败");
       setTimeout(() => setActionMsg(""), 3000);
     } finally {
@@ -91,7 +119,11 @@ export default function AdminUsersPage() {
       a.download = `edumerge_users_${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
+      setActionMsgIsError(false);
+      setActionMsg("导出成功");
+      setTimeout(() => setActionMsg(""), 2000);
     } catch (e) {
+      setActionMsgIsError(true);
       setActionMsg(e instanceof Error ? e.message : "导出失败");
       setTimeout(() => setActionMsg(""), 3000);
     }
@@ -126,7 +158,11 @@ export default function AdminUsersPage() {
           />
         </div>
         <div className="flex items-center gap-3">
-          {actionMsg && <span className="text-[13px] text-muted-foreground">{actionMsg}</span>}
+          {actionMsg && (
+            <span className={cn("text-[13px]", actionMsgIsError ? "text-destructive" : "text-emerald-600")}>
+              {actionMsg}
+            </span>
+          )}
           <button
             onClick={handleExport}
             className="flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -169,7 +205,11 @@ export default function AdminUsersPage() {
                   </td>
                   <td className="px-4 py-2.5 text-muted-foreground">{u.email}</td>
                   <td className="px-4 py-2.5">
-                    <button onClick={() => handleToggleRole(u)} className="cursor-pointer hover:opacity-80">
+                    <button
+                      onClick={() => handleToggleRole(u)}
+                      className="cursor-pointer hover:opacity-80 rounded-md transition-opacity"
+                      title={u.role === "ADMIN" ? "点击降为普通用户（需确认）" : "点击提升为管理员（需确认）"}
+                    >
                       <StatusBadge variant={u.role === "ADMIN" ? "brand" : "slate"}>
                         {u.role === "ADMIN" ? "管理员" : "用户"}
                       </StatusBadge>
@@ -205,15 +245,19 @@ export default function AdminUsersPage() {
         )}
       </div>
 
-      {/* User Detail Modal */}
-      {detailLoading && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
-          <div className="h-8 w-8 animate-pulse rounded-full bg-primary/20" />
-        </div>
-      )}
-      {detailUser && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] bg-black/30" onClick={() => setDetailUser(null)}>
-          <div className="w-full max-w-lg rounded-[14px] border border-border bg-card shadow-lg mx-4" onClick={(e) => e.stopPropagation()}>
+      {/* User Detail Modal — Overlay 原语（进出场+Esc+焦点陷阱），加载态在面板内呈现 */}
+      <Overlay
+        open={!!detailUser}
+        onClose={() => setDetailUser(null)}
+        label="用户详情"
+        contentClassName="w-full max-w-lg rounded-[14px] border border-border bg-card shadow-lg"
+      >
+        {detailLoading ? (
+          <div className="flex items-center justify-center py-16">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : detailUser ? (
+          <>
             <div className="flex items-center justify-between border-b border-border/50 px-5 py-4">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-base font-bold text-primary-foreground">
@@ -269,9 +313,10 @@ export default function AdminUsersPage() {
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        ) : null}
+      </Overlay>
+      {confirmDialog}
     </div>
   );
 }

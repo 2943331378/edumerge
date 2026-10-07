@@ -287,7 +287,11 @@ export function OnboardingTour({ open, onClose, userId }: Props) {
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowRight" || e.key === "Enter") goNext();
+      // Enter 修复双触发：焦点在按钮上时原生 click 已执行动作，全局监听不得再跑一次
+      // （方向键不会原生激活按钮，保持任意焦点下可用）
+      const t = e.target as HTMLElement | null;
+      const onInteractive = !!t?.closest("button, input, textarea, select, a");
+      if (e.key === "ArrowRight" || (e.key === "Enter" && !onInteractive)) goNext();
       if (e.key === "ArrowLeft") goPrev();
       if (e.key === "Escape") finish();
     };
@@ -304,10 +308,10 @@ export function OnboardingTour({ open, onClose, userId }: Props) {
         exiting ? "animate-out fade-out duration-200" : "animate-in fade-in duration-300",
       )}
     >
-      {/* Background — 暖色半透明遮罩 */}
+      {/* Background — 暖色半透明遮罩；点击=前进（误触不应永久终结引导） */}
       <div
         className="absolute inset-0 bg-background/80 backdrop-blur-xl"
-        onClick={finish}
+        onClick={goNext}
       />
 
       {/* Card */}
@@ -386,7 +390,7 @@ export function OnboardingTour({ open, onClose, userId }: Props) {
                 type="button"
                 onClick={() => { if (i !== step) { setAnimKey((k) => k + 1); setStep(i); } }}
                 className={cn(
-                  "transition-all duration-300",
+                  "flex min-w-[44px] min-h-[44px] items-center justify-center rounded-lg transition-all duration-300",
                   i === step
                     ? "text-primary scale-125"
                     : i < step

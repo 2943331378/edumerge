@@ -44,7 +44,14 @@ export default function TutorPage() {
       <TutorWorkspace
         mode="full"
         open={true}
-        onClose={() => router.push("/")}
+        onClose={() => {
+          // 返回来源页（保持学习上下文）；直接打开无历史时回首页
+          if (typeof window !== "undefined" && window.history.length > 1) {
+            router.back();
+          } else {
+            router.push("/");
+          }
+        }}
         onTogglePin={() => {}}
         pinned={false}
         docUuid={ctx?.docUuid ?? null}

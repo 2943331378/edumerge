@@ -50,4 +50,21 @@ describe("MessageBubble", () => {
     render(<MessageBubble message={msg} />);
     expect(screen.getByText(/参考来源/)).toBeInTheDocument();
   });
+
+  it("shows breathing cursor while streaming and hides action buttons", () => {
+    const msg: MessageData = { role: "assistant", content: "正在输出的内容", loading: true };
+    const { container } = render(<MessageBubble message={msg} />);
+    // 流式呼吸光标可见
+    expect(container.querySelector(".animate-pulse")).toBeInTheDocument();
+    // 流式期间不显示保存/反馈按钮（对不完整内容反馈无意义）
+    expect(screen.queryByTitle("保存为学习日志")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("有帮助")).not.toBeInTheDocument();
+  });
+
+  it("shows action buttons and no cursor after streaming completes", () => {
+    const msg: MessageData = { role: "assistant", content: "完整的回答内容" };
+    const { container } = render(<MessageBubble message={msg} />);
+    expect(screen.getByTitle("保存为学习日志")).toBeInTheDocument();
+    expect(container.querySelector(".animate-pulse")).not.toBeInTheDocument();
+  });
 });

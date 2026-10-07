@@ -14,7 +14,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ExportBottomSheet } from "@/components/ui/export-bottom-sheet";
-import { Sparkles, Layers, RotateCw, ChevronLeft, ChevronRight, ChevronDown, ArrowLeft, Trash2, Sparkle, XCircle, Pencil, X, Download, Shuffle, Star, Lightbulb } from "lucide-react";
+import { Sparkles, Layers, RotateCw, ChevronLeft, ChevronRight, ChevronDown, ArrowLeft, Trash2, Sparkle, XCircle, Pencil, X, Download, Shuffle, Star, Lightbulb, Loader2 } from "lucide-react";
 import { GenerationProgress, FLASHCARD_PHASES } from "@/components/GenerationProgress";
 import { GenerationResultCard } from "@/components/GenerationResultCard";
 import type { DeckRecord, FlashcardItem } from "@/lib/api";
@@ -115,8 +115,6 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
   const [expanded, setExpanded] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const generatingRef = useRef(false);
-  const propGeneratingRef = useRef(generating);
-  propGeneratingRef.current = generating;
   const mountedRef = useRef(true);
   const prevCounterRef = useRef<number | undefined>(undefined);
   // 异步请求竞态保护: 请求序号，仅最新请求的响应可写 state
@@ -142,14 +140,14 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
     }
   };
 
-  // Cleanup: 重置 generating 状态（不 abort 请求 — React double-mount 会误杀）
+  // Cleanup: 只做本地资源回收。generating 存于 sessionCache，卸载不清 —
+  // 后台任务跨步骤/跨挂载状态连续（onDone/onError 无条件回写缓存兜底）。
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       prevCounterRef.current = undefined;
       generatingRef.current = false;
-      if (propGeneratingRef.current) onGeneratingChange?.(false);
     };
   }, []);
 
@@ -239,6 +237,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
   };
 
   // SM-2 自评处理（selfAssessedRef 同步锁，防双击并发重复提交）
+  // 反馈规范：自评成功由「按钮行切换为下一张」就地反馈，不弹 toast（高频操作）
   const selfAssessedRef = useRef(false);
   const handleSelfAssess = useCallback(async (quality: number) => {
     const c = displayCards[currentIdx];
@@ -248,15 +247,13 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
     try {
       await reviewFlashcard(c.id, quality);
       track({ type: "review_flashcard", docId: docId ?? 0, quality });
-      const labels = ["", "已标记「忘了」", "已标记「模糊」", "已标记「记住」", "已标记「秒答」"];
-      toast.success(labels[quality]);
     } catch {
       toast.error("保存复习记录失败");
       setSelfAssessed(false);
     } finally {
       selfAssessedRef.current = false;
     }
-  }, [displayCards, currentIdx, selfAssessed]);
+  }, [displayCards, currentIdx, selfAssessed, docId]);
 
   // 切换卡片重要标记（洗牌模式下同步更新 shuffledRef，修复 UI 不同步）
   const handleToggleImportant = async (cardId: number) => {
@@ -432,7 +429,12 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
   /** 生成后进入预览模式 */
   const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   const handleGenerate = async () => {
-    if ((!sessionId && !subjectId) || generating || generatingRef.current) return;
+    if (!sessionId && !subjectId) return;
+    if (generating || generatingRef.current) {
+      // 跨挂载防重：生成进行中（含在别的步骤里触发的）时给出明确反馈而非静默无响应
+      toast.info("正在生成中，请稍候");
+      return;
+    }
     const now = Date.now();
     if (now - lastGenerateAtRef.current < 30_000) {
       toast.info("生成过于频繁，请稍后再试");
@@ -452,11 +454,12 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
       } else {
         await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId ?? undefined, controller.signal, sectionContext || undefined, startChunk, endChunk);
       }
-      if (!mountedRef.current || abortRef.current !== controller) return;
+      if (abortRef.current !== controller) return; // 过期回调（新一轮生成已取代）
+      onGenerated?.(); // 缓存层：completedSteps 更新（跨挂载仍生效）
+      if (!mountedRef.current) return; // 视图层更新只对挂载中的实例生效
       const fresh = await listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined, !!subjectId);
       if (!mountedRef.current || abortRef.current !== controller) return;
       setDecks(fresh);
-      onGenerated?.();
       let totalCards = 0;
       if (fresh.length > 0) {
         setCurrentDeck(fresh[0]);
@@ -467,8 +470,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
       setResultStats({ cardCount: totalCards, deckCount: fresh.length });
       setShowResultCard(true);
     } catch (err) {
-      if (!mountedRef.current || abortRef.current !== controller) return;
-      if ((err as Error).name !== "AbortError") {
+      if (abortRef.current === controller && (err as Error).name !== "AbortError") {
         toast.error("卡片生成失败");
       }
     } finally {
@@ -477,9 +479,11 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
     }
     if (abortRef.current === controller) {
       abortRef.current = null;
-      setLoading(false);
-      setIsGenerating(false);
-      onGeneratingChange?.(false);
+      onGeneratingChange?.(false); // 缓存层无条件回写 — 跨挂载状态连续性
+      if (mountedRef.current) {
+        setLoading(false);
+        setIsGenerating(false);
+      }
     }
   };
 
@@ -498,6 +502,14 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generateTrigger?.counter]);
+
+  // 生成任务在本视图卸载期间完成时（缓存 generating 翻转）→ 自动刷新卡组列表
+  const prevGeneratingRef = useRef(generating);
+  useEffect(() => {
+    const was = prevGeneratingRef.current;
+    prevGeneratingRef.current = generating;
+    if (was && !generating) reloadDecks();
+  }, [generating, reloadDecks]);
 
   const handleDeleteDeck = async (e: React.MouseEvent, deckId: number) => {
     e.stopPropagation();
@@ -553,7 +565,13 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
                 导出
               </Button>
             )}
-            {loading ? (
+            {generating && !isGenerating ? (
+              /* 跨挂载生成中：本实例未启动任务（如在别的步骤触发），禁用态防误触发 */
+              <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8" disabled>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                生成中…
+              </Button>
+            ) : isGenerating ? (
               <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={cancelGeneration}>
                 <XCircle className="h-3.5 w-3.5" />
                 取消生成
@@ -987,7 +1005,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
 
                       <div
                         className="overflow-hidden transition-all duration-300 ease-in-out max-w-xl"
-                        style={{ maxHeight: expanded ? "600px" : "0px", opacity: expanded ? 1 : 0 }}
+                        style={{ maxHeight: expanded ? "1200px" : "0px", opacity: expanded ? 1 : 0 }}
                       >
                         <p className="mt-3 text-sm sm:text-base font-normal text-foreground/70 leading-relaxed whitespace-pre-wrap">
                           {answerSplit.detail}
@@ -1044,8 +1062,8 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
           >
             <Shuffle className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="sm" className="ml-auto rounded-lg text-xs gap-1.5 h-8" onClick={async () => { if (await confirm({ title: "重新生成", description: "重新生成将覆盖当前卡片，确定继续？", confirmLabel: "继续" })) handleGenerate(); }} disabled={loading}>
-            {loading ? <RotateCw className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+          <Button variant="ghost" size="sm" className="ml-auto rounded-lg text-xs gap-1.5 h-8" onClick={async () => { if (await confirm({ title: "重新生成", description: "重新生成将覆盖当前卡片，确定继续？", confirmLabel: "继续" })) handleGenerate(); }} disabled={isGenerating}>
+            {isGenerating ? <RotateCw className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
             开启新任务
           </Button>
           <Button variant="outline" size="icon" className="h-8 w-8 rounded-lg" onClick={() => setShowExportSheet(true)} title="导出">

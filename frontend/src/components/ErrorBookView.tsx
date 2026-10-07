@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import type { ErrorBookItem } from "@/lib/api";
 import { listErrorBook, listMasteredQuizzes, markQuizMastered, unmarkQuizMastered } from "@/lib/api";
 import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
+import { StateBlock } from "@/components/ui/state-block";
 import { isAnswerMatch, isMultiCorrect, isAnsweredCorrect, isBlankAnswer } from "@/lib/answerJudge";
 import {
   BookX,
@@ -72,6 +73,8 @@ function multiCorrectAnswers(item: { answer: string }): string[] {
 export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
   const [items, setItems] = useState<ErrorBookItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
   const [mastered, setMastered] = useState<Set<number>>(() => (docId ? loadMasteredLocal(docId) : new Set()));
 
   // --- Browse mode state (original) ---
@@ -98,6 +101,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
     abortRef.current = controller;
     let cancelled = false;
     setLoading(true);
+    setLoadError(false);
     setMastered(loadMasteredLocal(docId));
     Promise.all([
       listErrorBook(docId, controller.signal),
@@ -113,12 +117,12 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
       })
       .catch((err) => {
         if (!cancelled && (err as Error).name !== "AbortError") {
-          toast.error("加载错题本失败");
+          setLoadError(true); // 加载失败 ≠ 没有错题，必须可见且可重试
           setLoading(false);
         }
       });
     return () => { cancelled = true; controller.abort(); };
-  }, [docId]);
+  }, [docId, reloadToken]);
 
   useEffect(() => {
     onContextChange?.(`用户在错题本 (${items.length} 道错题)`);
@@ -293,6 +297,17 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="加载中" />
         <span className="sr-only">加载中...</span>
       </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <StateBlock
+        variant="error"
+        title="错题本加载失败"
+        description="网络或服务异常，数据未受影响，请重试。"
+        onRetry={() => setReloadToken((t) => t + 1)}
+      />
     );
   }
 

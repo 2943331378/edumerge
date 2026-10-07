@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { NavRailSection, ShellFooter } from "@/components/shell/NavRail";
 import { useShell } from "@/components/shell/shell-context";
+import { StateBlock } from "@/components/ui/state-block";
 import { listSubjects, type SubjectRecord } from "@/lib/api";
 import { GraduationCap, Globe, Plus, BookOpen, Sparkles, BarChart3 } from "lucide-react";
 
@@ -43,18 +44,31 @@ export function SubjectSidebarContent({ activeId }: { activeId?: number }) {
   const { collapsed } = useShell();
   const router = useRouter();
   const [subjects, setSubjects] = useState<SubjectRecord[]>([]);
+  const [error, setError] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    listSubjects().then((s) => { if (!cancelled) setSubjects(s); }).catch(() => {});
+    setError(false);
+    listSubjects()
+      .then((s) => { if (!cancelled) setSubjects(s); })
+      .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
-  }, []);
+  }, [reloadToken]);
 
   return (
     <ViewSidebar>
       <NavRailSection />
       <div className="flex-1 min-h-0 overflow-y-auto px-2 py-2">
-        {!collapsed && subjects.length > 0 && (
+        {!collapsed && error && (
+          <StateBlock
+            compact
+            variant="error"
+            title="学科列表加载失败"
+            onRetry={() => setReloadToken((t) => t + 1)}
+          />
+        )}
+        {!collapsed && !error && subjects.length > 0 && (
           <>
             <p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
               我的学科
@@ -88,7 +102,7 @@ export function SubjectSidebarContent({ activeId }: { activeId?: number }) {
             </button>
           </>
         )}
-        {!collapsed && subjects.length === 0 && (
+        {!collapsed && !error && subjects.length === 0 && (
           <ViewHint
             icon={<GraduationCap className="h-4 w-4" />}
             title="学科空间"

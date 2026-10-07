@@ -323,6 +323,7 @@ export function DocumentOutlineView({
     // 切换文档时重置生成状态
     generatingRef.current = false;
     setGenerating(false);
+    setPollTimedOut(false);
     if (!docId) { setLoading(false); return; }
     let cancelled = false;
     setLoading(true);
@@ -373,11 +374,17 @@ export function DocumentOutlineView({
   }, [docId, docStatus]);
 
   const pollCountRef = useRef(0);
+  // 轮询超时态 — 大纲 3 分钟未就绪时给出出口，避免无限旋转的"假加载"
+  const [pollTimedOut, setPollTimedOut] = useState(false);
   useEffect(() => {
-    if (!docId || outline || docStatus !== "COMPLETED") { pollCountRef.current = 0; return; }
+    if (!docId || outline || docStatus !== "COMPLETED" || pollTimedOut) { pollCountRef.current = 0; return; }
     pollCountRef.current = 0;
     const timer = setInterval(() => {
-      if (pollCountRef.current >= 60) { clearInterval(timer); return; }
+      if (pollCountRef.current >= 60) {
+        clearInterval(timer);
+        setPollTimedOut(true);
+        return;
+      }
       pollCountRef.current++;
       getDocumentOutline(docId)
         .then((data) => {
@@ -394,7 +401,7 @@ export function DocumentOutlineView({
         .catch(() => {});
     }, 3000);
     return () => clearInterval(timer);
-  }, [docId, outline, docStatus]);
+  }, [docId, outline, docStatus, pollTimedOut]);
 
   useEffect(() => {
     if (outline) {
@@ -542,6 +549,49 @@ export function DocumentOutlineView({
 
   // ═══════ Generating (包括重新生成) ═══════
   if (generating) {
+    if (pollTimedOut) {
+      return (
+        <div className="flex-1 flex flex-col items-center justify-center gap-5 bg-[var(--outline-bg)] p-6">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 dark:bg-amber-900/30">
+            <AlertTriangle className="h-6 w-6 text-amber-600 dark:text-amber-400" />
+          </div>
+          <div className="text-center space-y-1.5">
+            <p className="text-sm font-semibold text-foreground/80" style={{ fontFamily: "var(--font-serif)" }}>
+              大纲生成时间较长
+            </p>
+            <p className="max-w-xs text-xs leading-relaxed text-muted-foreground/60">
+              可能任务排队繁忙。可以再等等，或重新触发一次生成。
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              className="rounded-xl gap-1.5 bg-amber-700 hover:bg-amber-800 text-white"
+              onClick={() => {
+                pollCountRef.current = 0;
+                setPollTimedOut(false);
+                generatingRef.current = false;
+                handleRegenerate();
+              }}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              重新生成
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-xl"
+              onClick={() => {
+                pollCountRef.current = 0;
+                setPollTimedOut(false);
+              }}
+            >
+              继续等待
+            </Button>
+          </div>
+        </div>
+      );
+    }
     return <OutlineWaitingView text="正在生成文档大纲" />;
   }
 

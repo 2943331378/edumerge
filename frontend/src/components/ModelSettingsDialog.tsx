@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Overlay } from "@/components/ui/overlay";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { toast } from "sonner";
 import {
   fetchModelOptions,
@@ -35,7 +37,7 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [routing, setRouting] = useState<ModelRouting | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   useEffect(() => {
     if (!open) return;
@@ -64,22 +66,7 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
     };
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onOpenChange(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open, onOpenChange]);
+  // Esc / 滚动锁 / 焦点陷阱统一由 Overlay 原语处理，此处不再自维护
 
   const modelName = useCallback(
     (key: string | null | undefined) => {
@@ -105,6 +92,31 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
     [overrides],
   );
 
+  /** 与已加载的 routing 相比是否有未保存修改 */
+  const dirty = useMemo(() => {
+    if (!routing) return false;
+    const loadedOverrides = routing.taskOverrides ?? {};
+    const effectiveKeys = (o: Record<string, string>) =>
+      Object.keys(o).filter((k) => o[k]?.trim()).sort().map((k) => `${k}=${o[k]}`);
+    const sameOverrides =
+      effectiveKeys(loadedOverrides).join(";") === effectiveKeys(overrides).join(";");
+    return (routing.defaultModelKey ?? null) !== defaultKey || !sameOverrides;
+  }, [routing, defaultKey, overrides]);
+
+  /** 统一关闭路径：有未保存修改先确认（背景点击/Esc/X/取消全走这里，不再静默丢稿） */
+  const requestClose = useCallback(async () => {
+    if (dirty && enabled && !saving && !loading) {
+      const ok = await confirm({
+        title: "放弃未保存的修改？",
+        description: "关闭后将丢失刚才调整的模型选择，已保存的设置不受影响。",
+        confirmLabel: "放弃修改",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    onOpenChange(false);
+  }, [dirty, enabled, saving, loading, confirm, onOpenChange]);
+
   const handleSave = async () => {
     setSaving(true);
     try {
@@ -122,23 +134,14 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
     }
   };
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div
-        className="absolute inset-0 bg-black/40"
-        onClick={() => onOpenChange(false)}
-        aria-hidden="true"
-      />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="AI 模型设置"
-        className="relative z-10 flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-lg"
-      >
-        <div className="flex items-center justify-between border-b border-border/60 px-5 py-3.5">
+    <Overlay
+      open={open}
+      onClose={requestClose}
+      label="AI 模型设置"
+      contentClassName="flex max-h-[85vh] w-[min(92vw,576px)] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-lg"
+    >
+      <div className="flex items-center justify-between border-b border-border/60 px-5 py-3.5">
           <div>
             <h2 className="text-[15px] font-medium">AI 模型</h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -147,7 +150,7 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
           </div>
           <button
             type="button"
-            onClick={() => onOpenChange(false)}
+            onClick={requestClose}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="关闭"
           >
@@ -275,7 +278,7 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-border/60 px-5 py-3">
-          <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" size="sm" onClick={requestClose}>
             取消
           </Button>
           <Button size="sm" onClick={handleSave} disabled={saving || loading || !enabled}>
@@ -283,8 +286,8 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
             保存
           </Button>
         </div>
-      </div>
-    </div>
+      {confirmDialog}
+    </Overlay>
   );
 }
 

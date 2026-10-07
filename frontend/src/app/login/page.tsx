@@ -24,10 +24,30 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
+  // 空字段内联红框（提交时标记，输入即清除）— 对齐 forgot-password 表单标准
+  const [fieldErrors, setFieldErrors] = useState<Record<string, boolean>>({});
+
+  const markFieldErrors = () => {
+    const next: Record<string, boolean> = {};
+    if (!username.trim()) next.username = true;
+    if (!password.trim()) next.password = true;
+    setFieldErrors(next);
+    return Object.keys(next).length > 0;
+  };
+
+  // 401 会话过期被强制登出时，api.ts 写入标记 → 落地登录页后说明原因
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("edumerge_auth_expired") === "1") {
+        sessionStorage.removeItem("edumerge_auth_expired");
+        toast.info("登录已过期，请重新登录");
+      }
+    } catch { /* storage 不可用时静默 */ }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || !password.trim()) { toast.error("请填写用户名和密码"); return; }
+    if (markFieldErrors()) { toast.error("请填写用户名和密码"); return; }
     setLoading(true);
     try {
       await auth.login(username.trim(), password, rememberMe);
@@ -123,7 +143,7 @@ export default function LoginPage() {
                     id="login-username"
                     type="text"
                     value={username}
-                    onChange={(e) => setUsername(e.target.value)}
+                    onChange={(e) => { setUsername(e.target.value); if (fieldErrors.username) setFieldErrors((p) => ({ ...p, username: false })); }}
                     onFocus={() => setFocused("username")}
                     onBlur={() => setFocused(null)}
                     placeholder="输入用户名或邮箱"
@@ -132,6 +152,7 @@ export default function LoginPage() {
                       "placeholder:text-muted-foreground/35 transition-all duration-200",
                       "border-border/50 hover:border-border",
                       "focus:border-primary/40 focus:outline-none focus:ring-[3px] focus:ring-primary/[0.08]",
+                      fieldErrors.username && "border-destructive/60 focus:border-destructive/60 focus:ring-destructive/10",
                     )}
                     autoFocus
                   />
@@ -150,7 +171,7 @@ export default function LoginPage() {
                     id="login-password"
                     type={showPassword ? "text" : "password"}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => { setPassword(e.target.value); if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: false })); }}
                     onFocus={() => setFocused("password")}
                     onBlur={() => setFocused(null)}
                     placeholder="输入密码"
@@ -159,6 +180,7 @@ export default function LoginPage() {
                       "placeholder:text-muted-foreground/35 transition-all duration-200",
                       "border-border/50 hover:border-border",
                       "focus:border-primary/40 focus:outline-none focus:ring-[3px] focus:ring-primary/[0.08]",
+                      fieldErrors.password && "border-destructive/60 focus:border-destructive/60 focus:ring-destructive/10",
                     )}
                   />
                   <button
@@ -189,7 +211,7 @@ export default function LoginPage() {
                 </Link>
               </div>
 
-              {/* Submit */}
+              {/* Submit — loading 保留文案；流光仅在加载态出现（常驻流光属无意义动效） */}
               <button
                 type="submit"
                 disabled={loading}
@@ -202,8 +224,12 @@ export default function LoginPage() {
                   "overflow-hidden",
                 )}
               >
-                <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/15 to-transparent animate-[shimmer_2.5s_ease-in-out_infinite]" />
-                {loading ? <Sparkles className="h-4 w-4 animate-spin" /> : (
+                {loading && (
+                  <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/15 to-transparent animate-[shimmer_2.5s_ease-in-out_infinite]" />
+                )}
+                {loading ? (
+                  <><Sparkles className="h-4 w-4 animate-spin" />登录中…</>
+                ) : (
                   <><LogIn className="h-4 w-4" />登录<ArrowRight className="h-4 w-4" /></>
                 )}
               </button>

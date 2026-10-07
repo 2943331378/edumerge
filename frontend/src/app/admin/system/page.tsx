@@ -175,7 +175,7 @@ export default function AdminSystemPage() {
                                   ? "bg-red-500/10 text-red-600 dark:text-red-400"
                                   : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
                           }`}>
-                            {item.status}
+                            {item.status === "COMPLETE" ? "已完成" : item.status === "GENERATING" ? "生成中" : item.status === "FAILED" ? "失败" : item.status}
                           </span>
                         </td>
                         <td className="px-4 py-2.5">{item.totalScenes}</td>

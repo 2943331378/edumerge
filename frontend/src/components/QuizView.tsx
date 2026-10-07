@@ -13,7 +13,7 @@
 import { useState, useEffect, useRef, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, XCircle, Pencil, Download, Clock, PenLine, Timer, Activity } from "lucide-react";
+import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, XCircle, Pencil, Download, Clock, PenLine, Timer, Activity, Loader2 } from "lucide-react";
 import { GenerationProgress, QUIZ_PHASES } from "@/components/GenerationProgress";
 import { GenerationResultCard } from "@/components/GenerationResultCard";
 import { cn } from "@/lib/utils";
@@ -206,21 +206,19 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
 
   const abortRef = useRef<AbortController | null>(null);
   const generatingRef = useRef(false);
-  const propGeneratingRef = useRef(generating);
-  propGeneratingRef.current = generating;
   const mountedRef = useRef(true);
   const prevCounterRef = useRef<number | undefined>(undefined);
   // 异步请求竞态保护: 请求序号，仅最新请求的响应可写 state
   const deckReqSeqRef = useRef(0);
 
-  // Cleanup: 重置 generating 状态（不 abort 请求 — React double-mount 会误杀）
+  // Cleanup: 只做本地资源回收。generating 存于 sessionCache，卸载不清 —
+  // 后台任务跨步骤/跨挂载状态连续（handleGenerate 尾部无条件回写缓存兜底）。
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       prevCounterRef.current = undefined;
       generatingRef.current = false;
-      if (propGeneratingRef.current) onGeneratingChange?.(false);
     };
   }, []);
 
@@ -495,7 +493,12 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
   /** 生成后自动加载列表并进入最新 Deck */
   const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   const handleGenerate = async () => {
-    if ((!sessionId && !subjectId) || generating || generatingRef.current) return;
+    if (!sessionId && !subjectId) return;
+    if (generating || generatingRef.current) {
+      // 跨挂载防重：生成进行中（含在别的步骤里触发的）时给出明确反馈而非静默无响应
+      toast.info("正在生成中，请稍候");
+      return;
+    }
     const now = Date.now();
     if (now - lastGenerateAtRef.current < 30_000) {
       toast.info("生成过于频繁，请稍后再试");
@@ -515,11 +518,12 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
       } else {
         await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId ?? undefined, controller.signal, sectionContext || undefined, startChunk, endChunk);
       }
-      if (!mountedRef.current || abortRef.current !== controller) return;
+      if (abortRef.current !== controller) return; // 过期回调（新一轮生成已取代）
+      onGenerated?.(); // 缓存层：completedSteps 更新（跨挂载仍生效）
+      if (!mountedRef.current) return; // 视图层更新只对挂载中的实例生效
       const fresh = await listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined, !!subjectId);
       if (!mountedRef.current || abortRef.current !== controller) return;
       setDecks(fresh);
-      onGenerated?.();
       let totalQuestions = 0;
       if (fresh.length > 0) {
         setCurrentDeck(fresh[0]);
@@ -530,8 +534,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
       setResultStats({ questionCount: totalQuestions, deckCount: fresh.length });
       setShowResultCard(true);
     } catch (err) {
-      if (!mountedRef.current || abortRef.current !== controller) return;
-      if ((err as Error).name !== "AbortError") {
+      if (abortRef.current === controller && (err as Error).name !== "AbortError") {
         toast.error("测试题生成失败");
       }
     } finally {
@@ -540,9 +543,11 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
     }
     if (abortRef.current === controller) {
       abortRef.current = null;
-      setLoading(false);
-      setIsGenerating(false);
-      onGeneratingChange?.(false);
+      onGeneratingChange?.(false); // 缓存层无条件回写 — 跨挂载状态连续性
+      if (mountedRef.current) {
+        setLoading(false);
+        setIsGenerating(false);
+      }
     }
   };
 
@@ -561,6 +566,14 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generateTrigger?.counter]);
+
+  // 生成任务在本视图卸载期间完成时（缓存 generating 翻转）→ 自动刷新题组列表
+  const prevGeneratingRef = useRef(generating);
+  useEffect(() => {
+    const was = prevGeneratingRef.current;
+    prevGeneratingRef.current = generating;
+    if (was && !generating) reloadDecks();
+  }, [generating, reloadDecks]);
 
   const handleDeleteDeck = async (e: React.MouseEvent, deckId: number) => {
     e.stopPropagation();
@@ -716,7 +729,13 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
                 导出
               </Button>
             )}
-            {loading ? (
+            {generating && !isGenerating ? (
+              /* 跨挂载生成中：本实例未启动任务（如在别的步骤触发），禁用态防误触发 */
+              <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8" disabled>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                生成中…
+              </Button>
+            ) : isGenerating ? (
               <Button size="sm" variant="outline" className="rounded-xl gap-1.5 h-8 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={cancelGeneration}>
                 <XCircle className="h-3.5 w-3.5" />
                 取消生成
@@ -1365,11 +1384,54 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
               <Button className="rounded-xl h-9" disabled={!activeSelected} onClick={handleSubmitOpt}>
                 {reviewMode ? "确认答案" : "提交答案"}
               </Button>
+            ) : !reviewMode && activeIdx === totalItems - 1 ? (
+              /* 正式测验完成 — 成绩卡（峰值时刻给峰值反馈） */
+              <div className="w-full animate-fade-in-up">
+                <div className="mx-auto max-w-md rounded-2xl border border-teal-500/20 bg-card/80 px-5 py-5 text-center shadow-sm">
+                  <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground/50">测验完成</p>
+                  <p className="mt-1 text-4xl font-bold tabular-nums text-foreground">
+                    {Math.round((score / quizzes.length) * 100)}
+                    <span className="text-lg font-semibold text-muted-foreground/60">%</span>
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground/70">
+                    答对 {score}/{quizzes.length}
+                    {elapsedSeconds > 0 && ` · 用时 ${formatElapsed(elapsedSeconds)}`}
+                    {wrongQuizzes.length > 0 && ` · 错题 ${wrongQuizzes.length} 道`}
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    {wrongQuizzes.length > 0 && (
+                      <Button
+                        size="sm"
+                        className="rounded-xl gap-1.5 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300"
+                        variant="outline"
+                        onClick={startReview}
+                      >
+                        <Target className="h-3.5 w-3.5" />
+                        回顾 {wrongQuizzes.length} 道错题
+                      </Button>
+                    )}
+                    <Button variant="outline" size="sm" className="rounded-xl gap-1.5" onClick={handleRestartQuiz}>
+                      <RotateCw className="h-3.5 w-3.5" />
+                      重新答题
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="rounded-xl gap-1.5 text-muted-foreground"
+                      disabled={isGenerating}
+                      onClick={async () => { if (await confirm({ title: "开启新任务", description: "开始新测验将覆盖当前进度，确定继续？", confirmLabel: "继续" })) handleGenerate(); }}
+                    >
+                      {isGenerating ? <RotateCw className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                      开启新任务
+                    </Button>
+                  </div>
+                </div>
+              </div>
             ) : (
               <>
                 {!reviewMode && (
-                  <Button variant="outline" className="rounded-xl h-9" onClick={async () => { if (await confirm({ title: "开启新任务", description: "开始新测验将覆盖当前进度，确定继续？", confirmLabel: "继续" })) handleGenerate(); }} disabled={loading}>
-                    {loading ? <RotateCw className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
+                  <Button variant="outline" className="rounded-xl h-9" onClick={async () => { if (await confirm({ title: "开启新任务", description: "开始新测验将覆盖当前进度，确定继续？", confirmLabel: "继续" })) handleGenerate(); }} disabled={isGenerating}>
+                    {isGenerating ? <RotateCw className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
                     开启新任务
                   </Button>
                 )}
@@ -1378,32 +1440,17 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
                     {reviewMode ? "下一错题" : "下一题"}
                   </Button>
                 )}
-                {activeIdx === totalItems - 1 && activeSubmitted && (
+                {activeIdx === totalItems - 1 && activeSubmitted && reviewMode && (
                   <>
                     <p className="text-sm font-medium text-foreground/80">
-                      {reviewMode
-                        ? `错题完成! 重新正确 ${reviewScore}/${wrongQuizzes.length}`
-                        : `完成! 正确率 ${Math.round((score / quizzes.length) * 100)}%${elapsedSeconds > 0 ? ` · 用时 ${formatElapsed(elapsedSeconds)}` : ""}`}
+                      {`错题完成! 重新正确 ${reviewScore}/${wrongQuizzes.length}`}
                     </p>
-                    {!reviewMode && (
-                      <Button variant="outline" size="sm" className="rounded-lg text-xs h-8" onClick={handleRestartQuiz}>
-                        <RotateCw className="h-3 w-3 mr-1" />
-                        重新答题
-                      </Button>
-                    )}
-                    {reviewMode && (
-                      <Button variant="ghost" size="sm" className="rounded-lg text-xs h-8" onClick={endReview}>
-                        返回成绩
-                      </Button>
-                    )}
+                    <Button variant="ghost" size="sm" className="rounded-lg text-xs h-8" onClick={endReview}>
+                      返回成绩
+                    </Button>
                   </>
                 )}
               </>
-            )}
-            {!reviewMode && submitted && currentIdx === quizzes.length - 1 && wrongQuizzes.length > 0 && (
-              <Button variant="outline" size="sm" className="rounded-lg text-xs h-8 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300" onClick={startReview}>
-                回顾 {wrongQuizzes.length} 道错题
-              </Button>
             )}
           </div>
 
