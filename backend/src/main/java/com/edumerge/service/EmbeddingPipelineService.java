@@ -77,8 +77,30 @@ public class EmbeddingPipelineService {
         }, documentTaskExecutor);
     }
 
+    /** 清理同一文档的历史切片与向量，保证重复处理是幂等的 */
+    private void purgePreviousArtifacts(Long docId, String documentId) {
+        try {
+            documentChunkMapper.delete(
+                    new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<DocumentChunk>()
+                            .eq(DocumentChunk::getDocumentId, docId));
+        } catch (Exception e) {
+            log.warn("清理历史切片失败(继续处理): docId={}, error={}", docId, e.getMessage());
+        }
+        if (documentId != null && !documentId.isBlank()) {
+            try {
+                embeddingStore.deleteByDocumentId(documentId);
+            } catch (Exception e) {
+                log.warn("清理历史向量失败(继续处理): docId={}, error={}", documentId, e.getMessage());
+            }
+        }
+    }
+
     private int doProcessAndEmbed(Document doc, String documentId, String text, String filePath, int pageCount) {
         long pipelineStart = System.currentTimeMillis();
+
+        // 0. 幂等前置清理 — 消息重投（broker 在连接断开后重投未 ack 的消息）
+        //    或用户点「重试」时，MySQL 切片与 Milvus 向量可能残留，不清理会产生重复切片/重复向量。
+        purgePreviousArtifacts(doc.getId(), documentId);
 
         // 1. 切块 — PPT 按幻灯片边界切分，其他格式递归切分
         long stepStart = System.currentTimeMillis();
