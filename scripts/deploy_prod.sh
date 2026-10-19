@@ -18,6 +18,7 @@
 # 可选逃生开关（仅限人工应急，CI 不设置）：
 #   SKIP_DB_BACKUP=1        跳过数据库备份
 #   SKIP_MIGRATION_CHECK=1  跳过迁移状态检查
+#   ALLOW_JWT_ROTATION=1    允许更换 JWT 密钥（会导致所有用户登出）
 # ============================================================
 set -Eeuo pipefail
 
@@ -30,7 +31,8 @@ ACR_PASSWORD="${ACR_PASSWORD:?ACR_PASSWORD 未设置}"
 
 MIGRATION_DIR="${MIGRATION_DIR:-/tmp/edumerge-deploy/backend/src/main/resources/db}"
 MIGRATION_CHECK_SCRIPT="${MIGRATION_CHECK_SCRIPT:-/tmp/edumerge-deploy/scripts/check_migration_status.sh}"
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8085/actuator/health}"
+# backend 配置了 server.servlet.context-path=/api，actuator 也在 /api 下
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8085/api/actuator/health}"
 FRONTEND_URL="${FRONTEND_URL:-http://127.0.0.1:3000/login}"
 BACKUP_DIR="${BACKUP_DIR:-$DEPLOY_PATH/backups}"
 BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-7}"
@@ -105,6 +107,18 @@ fi
 COMPOSE=(docker compose -f "$COMPOSE_FILE")
 log "部署目录: $DEPLOY_PATH"
 log "Compose:  $COMPOSE_FILE"
+
+# JWT_SECRET 一致性保护：compose 解析值与运行中容器不一致时，重建容器会换密钥，所有用户被登出。
+# 注意：compose 的 ${JWT_SECRET} 可能来自 .env，也可能来自 shell 环境（/root/.bashrc），必须看解析后的值。
+RUNNING_JWT="$(docker inspect edumerge-backend -f '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | sed -n 's/^JWT_SECRET=//p' | head -1)"
+EFFECTIVE_JWT="$("${COMPOSE[@]}" config 2>/dev/null | sed -n 's/^[[:space:]]*JWT_SECRET:[[:space:]]*//p' | head -1 | tr -d '"')"
+if [ -n "$RUNNING_JWT" ] && [ -n "$EFFECTIVE_JWT" ] && [ "$RUNNING_JWT" != "$EFFECTIVE_JWT" ]; then
+    echo "ERROR: JWT_SECRET 不一致：compose 解析值与运行中容器不同。" >&2
+    echo "       继续部署会更换签名密钥，所有用户被登出。" >&2
+    echo "       先把 .env / shell 环境与运行中容器对齐；确认要轮换时设置 ALLOW_JWT_ROTATION=1。" >&2
+    [ "${ALLOW_JWT_ROTATION:-0}" = "1" ] || exit 1
+    echo "WARN: ALLOW_JWT_ROTATION=1，允许本次轮换。"
+fi
 
 read_env() {
     local key="$1" default="${2:-}" value

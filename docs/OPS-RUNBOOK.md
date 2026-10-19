@@ -75,11 +75,35 @@ cd /opt/edumerge
 docker tag <BACKEND_IMAGE>:previous <BACKEND_IMAGE>:latest
 docker tag <FRONTEND_IMAGE>:previous <FRONTEND_IMAGE>:latest
 docker compose -f docker-compose.prod.yml up -d --remove-orphans backend frontend
-curl -fsS http://127.0.0.1:8085/actuator/health
+curl -fsS http://127.0.0.1:8085/api/actuator/health
 curl -fsS -o /dev/null http://127.0.0.1:3000/login
 ```
 
 > 如果服务器上的 Compose 文件叫 `docker-compose.yml`，把 `-f` 参数换成实际文件。
+
+### 2.4 JWT_SECRET 一致性（部署前必查）
+
+`docker-compose.yml` 里的 `${JWT_SECRET}` 可能来自 `/opt/edumerge/.env`，也可能来自 shell（`/root/.bashrc` 的 export）。两者不一致时，下一次 `docker compose up` 会换签名密钥，**所有用户被登出**。
+
+`deploy_prod.sh` 已内置保护：比较 compose 解析值与运行中容器，不一致默认拒绝部署；确认要轮换时设置 `ALLOW_JWT_ROTATION=1`。
+
+手工核对（只比较哈希，不打印明文）：
+
+```bash
+cd /opt/edumerge
+docker inspect edumerge-backend -f '{{range .Config.Env}}{{println .}}{{end}}' \
+  | sed -n 's/^JWT_SECRET=//p' | sha256sum
+docker compose -f docker-compose.yml config \
+  | sed -n 's/^[[:space:]]*JWT_SECRET:[[:space:]]*//p' | head -1 | tr -d '"' | sha256sum
+```
+
+`.env` 及其备份包含数据库/AI/JWT 密钥，权限必须是 `600`：
+
+```bash
+chmod 600 /opt/edumerge/.env /opt/edumerge/.env.bak*
+chmod 700 /opt/edumerge/backups
+chmod 600 /opt/edumerge/backups/*.sql.gz
+```
 
 ---
 
@@ -175,7 +199,7 @@ gunzip -c backups/edumerge-YYYYmmdd-HHMMSS.sql.gz \
 docker compose -f docker-compose.prod.yml start backend
 ```
 
-恢复后必须验证：登录、文档列表、闪卡/测验、讲解文稿、`/actuator/health`。
+恢复后必须验证：登录、文档列表、闪卡/测验、讲解文稿、`/api/actuator/health`。
 
 ---
 
@@ -254,7 +278,7 @@ DEPLOY_PATH=/opt/edumerge bash scripts/check_capacity.sh
 docker compose -f docker-compose.prod.yml ps
 docker logs edumerge-backend --tail 200
 docker logs edumerge-frontend --tail 200
-curl -v http://127.0.0.1:8085/actuator/health
+curl -v http://127.0.0.1:8085/api/actuator/health
 curl -v -o /dev/null http://127.0.0.1:3000/login
 tail -200 /www/wwwlogs/work-tong.cn.error.log
 ```
@@ -302,3 +326,16 @@ docker image prune -f        # 只清 dangling；不要手删 :previous
 - CI 默认只跑单元测试；集成测试需 `mvn test -Pintegration` 且有 MySQL/Milvus/Redis 的环境。
 - 讲解文稿配额是 Redis 自然日计数器；服务器时区需确认（容器默认 UTC 时，配额会在北京时间 08:00 重置）。
 - `SLIDES_ENABLED` 默认 false；演示文稿前端入口已移除，后端与表仍在，属于待清理的技术债。
+
+---
+
+## 9. 2026-10-19 首次运维加固记录
+
+在 `101.201.103.63`（`/opt/edumerge`）实际执行：
+
+- **Nginx**：`/www/server/panel/vhost/nginx/html_work-tong.cn.conf` 与 `node_front.conf` 的旧 `location /api/chat/stream` 已替换为覆盖全部流式端点的正则；备份为 `*.bak-sse-20261019212551`；`nginx -t` + reload 成功。验证 `/api/actuator/health` 公网 200，`/api/chat/v2/actions/confirm` 的 SSE 冒烟返回 `data:{"error":...}` 与 `data:[DONE]`。
+- **数据库**：执行 `migration_025_design_debt.sql`（删除 `document_chunks.milvus_id` + 补 11 个外键）；执行前全库备份 `backups/edumerge-pre025-20261019-212649.sql.gz`，无孤儿行；迁移核对 **78/78 通过**。
+- **Compose**：`/opt/edumerge/docker-compose.yml` 已加 backend/frontend healthcheck 与 json-file 日志轮转（50MB × 3）；备份 `docker-compose.yml.bak-ops-20261019212727`；`docker compose config -q` 通过。健康检查路径对齐 `/api/actuator/health`。
+- **JWT**：发现 `.env` 的 `JWT_SECRET`（65 字符）与运行中容器（50 字符，来自 `/root/.bashrc`）不一致；已把 `.env` 对齐到运行中值，备份 `.env.bak-jwtalign-20261019212834`。`deploy_prod.sh` 新增一致性保护，避免下次部署意外把全员登出。
+- **权限**：`.env`、`.env.bak*`、`backups/*.sql.gz` 改为 `600`，`backups/` 改为 `700`。
+- **容量**：1870MB 内存，可用约 346MB；Swap 3072MB（已用 1693MB）；磁盘 40G 用 58%；Milvus 三容器与 MySQL/Redis/RabbitMQ 同机。无硬性 FAIL，但内存压力真实存在；优先评估迁出 Milvus 或扩容。

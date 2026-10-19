@@ -108,7 +108,11 @@ fi
 
 section "后端健康"
 if command -v curl >/dev/null 2>&1; then
-    health="$(curl -fsS --max-time 5 http://127.0.0.1:8085/actuator/health 2>/dev/null || true)"
+    health="$(curl -fsS --max-time 5 http://127.0.0.1:8085/api/actuator/health 2>/dev/null || true)"
+    if ! printf '%s' "$health" | grep -q '"status":"UP"'; then
+        # 兼容未设置 context-path 的旧版本
+        health="$(curl -fsS --max-time 5 http://127.0.0.1:8085/actuator/health 2>/dev/null || true)"
+    fi
     if printf '%s' "$health" | grep -q '"status":"UP"'; then
         ok "actuator/health UP"
     else
