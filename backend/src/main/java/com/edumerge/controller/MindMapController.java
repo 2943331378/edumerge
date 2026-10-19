@@ -1,5 +1,6 @@
 package com.edumerge.controller;
 
+import com.edumerge.common.util.ErrorMessages;
 import com.edumerge.ai.AiMindMapGenerator;
 import com.edumerge.common.result.Result;
 import com.edumerge.entity.CardDeck;
@@ -13,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import com.edumerge.web.sse.SseStream;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -25,7 +27,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 思维导图接口 — 业务逻辑委托给 MindMapService
@@ -103,12 +104,7 @@ public class MindMapController {
                 err.completeWithError(new IllegalStateException("该学科下暂无可用文档"));
                 return err;
             }
-            SseEmitter subjectEmitter = new SseEmitter(300_000L);
-            AtomicBoolean subjectCancelled = new AtomicBoolean(false);
-            AtomicBoolean subjectCompleted = new AtomicBoolean(false);
-            subjectEmitter.onTimeout(() -> { subjectCancelled.set(true); log.warn("学科思维导图 SSE 超时"); });
-            subjectEmitter.onError(t -> subjectCancelled.set(true));
-            subjectEmitter.onCompletion(() -> subjectCancelled.set(true));
+            SseStream subjectStream = SseStream.open(300_000L, response);
             SecurityContext subjectSc = SecurityContextHolder.getContext();
             final int[] subjectTokenCount = {0};
             CompletableFuture.runAsync(() -> {
@@ -119,21 +115,21 @@ public class MindMapController {
                     AiMindMapGenerator.MindMapResult result = aiMindMapGenerator.generateStreamForSubject(
                             subjectUuids, studyMode, examTrack,
                             token -> {
-                                if (subjectCancelled.get()) return;
+                                if (subjectStream.isCancelled()) return;
                                 tokenBuffer.append(token);
                                 subjectTokenCount[0]++;
                                 long now = System.currentTimeMillis();
                                 if (now - lastFlush[0] >= 50) {
                                     int progress = Math.min(95, subjectTokenCount[0] * 100 / 1200);
-                                    emit(subjectEmitter, subjectCancelled, Map.of("token", tokenBuffer.toString(), "progress", progress));
+                                    subjectStream.send(Map.of("token", tokenBuffer.toString(), "progress", progress));
                                     tokenBuffer.setLength(0);
                                     lastFlush[0] = now;
                                 }
                             });
-                    if (!subjectCancelled.get() && !tokenBuffer.isEmpty()) {
-                        emit(subjectEmitter, subjectCancelled, Map.of("token", tokenBuffer.toString(), "progress", 95));
+                    if (!subjectStream.isCancelled() && !tokenBuffer.isEmpty()) {
+                        subjectStream.send(Map.of("token", tokenBuffer.toString(), "progress", 95));
                     }
-                    if (subjectCancelled.get()) { sendDoneAndComplete(subjectEmitter, response, subjectCompleted); return; }
+                    if (subjectStream.isCancelled()) { subjectStream.done(); return; }
                     if (result.isSuccess()) {
                         CardDeck deck = cardDeckService.createForSubject(subjectId, "MIND_MAP", result.getTitle());
                         MindMap saved = mindMapService.createForSubject(subjectId, deck.getId(), result.getContent(), result.getNodeData());
@@ -144,21 +140,21 @@ public class MindMapController {
                         meta.put("content", result.getContent());
                         if (result.getNodeData() != null) meta.put("nodeData", result.getNodeData());
                         meta.put("createdAt", saved.getCreatedAt() != null ? saved.getCreatedAt().toString() : null);
-                        emit(subjectEmitter, subjectCancelled, Map.of("done", meta, "progress", 100));
+                        subjectStream.send(Map.of("done", meta, "progress", 100));
                     } else {
-                        emit(subjectEmitter, subjectCancelled, Map.of("error", "思维导图生成失败: 未从学科资料中提取到足够内容"));
+                        subjectStream.send(Map.of("error", "思维导图生成失败: 未从学科资料中提取到足够内容"));
                     }
-                    sendDoneAndComplete(subjectEmitter, response, subjectCompleted);
+                    subjectStream.done();
                 } catch (Exception e) {
                     log.error("学科流式思维导图异常: {}", e.getMessage(), e);
-                    if (!subjectCancelled.get()) emit(subjectEmitter, subjectCancelled, Map.of("error", "系统异常: " + e.getMessage()));
-                    sendDoneAndComplete(subjectEmitter, response, subjectCompleted);
+                    if (!subjectStream.isCancelled()) subjectStream.send(Map.of("error", ErrorMessages.internal()));
+                    subjectStream.done();
                 }
             }, asyncExecutor).whenComplete((v, ex) -> {
                 if (ex != null) log.error("学科思维导图异步任务异常", ex);
-                sendDoneAndComplete(subjectEmitter, response, subjectCompleted);
+                subjectStream.done();
             });
-            return subjectEmitter;
+            return subjectStream.emitter();
         }
 
         if (docId == null) {
@@ -174,12 +170,7 @@ public class MindMapController {
             return err;
         }
 
-        SseEmitter emitter = new SseEmitter(300_000L);
-        AtomicBoolean cancelled = new AtomicBoolean(false);
-        AtomicBoolean completed = new AtomicBoolean(false);
-        emitter.onTimeout(() -> { cancelled.set(true); log.warn("思维导图 SSE 超时"); });
-        emitter.onError(t -> { cancelled.set(true); });
-        emitter.onCompletion(() -> { cancelled.set(true); });
+        SseStream stream = SseStream.open(300_000L, response);
 
         final String docUuid = doc.getDocumentId();
         // P2: 进度估算 — 思维导图预估 1200 tokens
@@ -197,23 +188,23 @@ public class MindMapController {
                 AiMindMapGenerator.MindMapResult result = aiMindMapGenerator.generateStream(
                         docId, docUuid, sectionContext, startChunk, endChunk, studyMode, examTrack,
                         token -> {
-                            if (cancelled.get()) return;
+                            if (stream.isCancelled()) return;
                             tokenBuffer.append(token);
                             tokenCount[0]++;
                             long now = System.currentTimeMillis();
                             if (now - lastFlush[0] >= 50) {
                                 int progress = Math.min(95, tokenCount[0] * 100 / estimatedTokens);
-                                emit(emitter, cancelled, Map.of("token", tokenBuffer.toString(), "progress", progress));
+                                stream.send(Map.of("token", tokenBuffer.toString(), "progress", progress));
                                 tokenBuffer.setLength(0);
                                 lastFlush[0] = now;
                             }
                         }
                 );
-                if (!cancelled.get() && !tokenBuffer.isEmpty()) {
-                    emit(emitter, cancelled, Map.of("token", tokenBuffer.toString(), "progress", 95));
+                if (!stream.isCancelled() && !tokenBuffer.isEmpty()) {
+                    stream.send(Map.of("token", tokenBuffer.toString(), "progress", 95));
                 }
 
-                if (cancelled.get()) { sendDoneAndComplete(emitter, response, completed); return; }
+                if (stream.isCancelled()) { stream.done(); return; }
 
                 if (result.isSuccess()) {
                     CardDeck deck = cardDeckService.create(docId, "MIND_MAP", result.getTitle());
@@ -225,22 +216,22 @@ public class MindMapController {
                     meta.put("content", result.getContent());
                     if (result.getNodeData() != null) meta.put("nodeData", result.getNodeData());
                     meta.put("createdAt", saved.getCreatedAt() != null ? saved.getCreatedAt().toString() : null);
-                    emit(emitter, cancelled, Map.of("done", meta, "progress", 100));
+                    stream.send(Map.of("done", meta, "progress", 100));
                 } else {
-                    emit(emitter, cancelled, Map.of("error", "思维导图生成失败: 未从文档中提取到足够内容"));
+                    stream.send(Map.of("error", "思维导图生成失败: 未从文档中提取到足够内容"));
                 }
-                sendDoneAndComplete(emitter, response, completed);
+                stream.done();
             } catch (Exception e) {
                 log.error("流式思维导图异常: {}", e.getMessage(), e);
-                if (!cancelled.get()) emit(emitter, cancelled, Map.of("error", "系统异常: " + e.getMessage()));
-                sendDoneAndComplete(emitter, response, completed);
+                if (!stream.isCancelled()) stream.send(Map.of("error", ErrorMessages.internal()));
+                stream.done();
             }
         }, asyncExecutor).whenComplete((v, ex) -> {
             if (ex != null) log.error("思维导图异步任务异常", ex);
-            sendDoneAndComplete(emitter, response, completed);
+            stream.done();
         });
 
-        return emitter;
+        return stream.emitter();
     }
 
     @DeleteMapping("/{deckId}")
@@ -254,25 +245,5 @@ public class MindMapController {
     public Result<Map<String, Object>> getMindMap(@RequestParam Long docId) {
         documentService.verifyOwnership(docId);
         return Result.success(mindMapService.getOrGenerate(docId));
-    }
-
-    private void emit(SseEmitter emitter, AtomicBoolean cancelled, Object data) {
-        try {
-            emitter.send(SseEmitter.event().data(data));
-        } catch (IOException e) {
-            cancelled.set(true);
-        }
-    }
-
-    private void sendDoneAndComplete(SseEmitter emitter, HttpServletResponse response, AtomicBoolean doneGuard) {
-        if (!doneGuard.compareAndSet(false, true)) return;
-        try {
-            emitter.send(SseEmitter.event().data("[DONE]"));
-            if (response != null) response.flushBuffer();
-        } catch (Exception ignored) {}
-        try { Thread.sleep(200); } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        try { emitter.complete(); } catch (Exception ignored) {}
     }
 }

@@ -1,5 +1,6 @@
 package com.edumerge.controller;
 
+import com.edumerge.common.util.ErrorMessages;
 import com.edumerge.ai.AiNoteGenerator;
 import com.edumerge.common.result.Result;
 import com.edumerge.dto.GenerateNoteRequest;
@@ -17,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import com.edumerge.web.sse.SseStream;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -29,7 +31,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -125,12 +126,7 @@ public class StudyNoteController {
             String studyMode = body.getStudyMode();
             String examTrack = body.getExamTrack();
 
-            SseEmitter sEmitter = new SseEmitter(300_000L);
-            AtomicBoolean sCancelled = new AtomicBoolean(false);
-            AtomicBoolean sCompleted = new AtomicBoolean(false);
-            sEmitter.onTimeout(() -> { sCancelled.set(true); log.warn("学科笔记 SSE 超时"); });
-            sEmitter.onError(t -> sCancelled.set(true));
-            sEmitter.onCompletion(() -> sCancelled.set(true));
+            SseStream sStream = SseStream.open(300_000L, response);
             SecurityContext sSc = SecurityContextHolder.getContext();
             final int[] sTokenCount = {0};
             final int sEstimated = 2500;
@@ -143,22 +139,22 @@ public class StudyNoteController {
                     AiNoteGenerator.StudyNoteResult result = aiNoteGenerator.generateStreamForSubject(
                             subjectUuids, requirements, studyMode, examTrack,
                             token -> {
-                                if (sCancelled.get()) return;
+                                if (sStream.isCancelled()) return;
                                 tokenBuffer.append(token);
                                 sTokenCount[0]++;
                                 long now = System.currentTimeMillis();
                                 if (now - lastFlush[0] >= 50) {
                                     int progress = Math.min(95, sTokenCount[0] * 100 / sEstimated);
-                                    emit(sEmitter, sCancelled, Map.of("token", tokenBuffer.toString(), "progress", progress));
+                                    sStream.send(Map.of("token", tokenBuffer.toString(), "progress", progress));
                                     tokenBuffer.setLength(0);
                                     lastFlush[0] = now;
                                 }
                             });
-                    if (!sCancelled.get() && !tokenBuffer.isEmpty()) {
+                    if (!sStream.isCancelled() && !tokenBuffer.isEmpty()) {
                         int progress = Math.min(95, sTokenCount[0] * 100 / sEstimated);
-                        emit(sEmitter, sCancelled, Map.of("token", tokenBuffer.toString(), "progress", progress));
+                        sStream.send(Map.of("token", tokenBuffer.toString(), "progress", progress));
                     }
-                    if (sCancelled.get()) { sendDoneAndComplete(sEmitter, response, sCompleted); return; }
+                    if (sStream.isCancelled()) { sStream.done(); return; }
                     if (result.isSuccess()) {
                         CardDeck deck = cardDeckService.createForSubject(subjectId, "NOTE", result.getTitle());
                         StudyNote saved = studyNoteService.createForSubject(subjectId, deck.getId(), result.getTitle(),
@@ -169,21 +165,21 @@ public class StudyNoteController {
                         meta.put("title", result.getTitle());
                         meta.put("content", result.getContent());
                         meta.put("createdAt", saved.getCreatedAt() != null ? saved.getCreatedAt().toString() : null);
-                        emit(sEmitter, sCancelled, Map.of("done", meta, "progress", 100));
+                        sStream.send(Map.of("done", meta, "progress", 100));
                     } else {
-                        emit(sEmitter, sCancelled, Map.of("error", "笔记生成失败: 未从学科资料中提取到足够内容"));
+                        sStream.send(Map.of("error", "笔记生成失败: 未从学科资料中提取到足够内容"));
                     }
-                    sendDoneAndComplete(sEmitter, response, sCompleted);
+                    sStream.done();
                 } catch (Exception e) {
                     log.error("学科流式笔记异常: {}", e.getMessage(), e);
-                    if (!sCancelled.get()) emit(sEmitter, sCancelled, Map.of("error", "系统异常: " + e.getMessage()));
-                    sendDoneAndComplete(sEmitter, response, sCompleted);
+                    if (!sStream.isCancelled()) sStream.send(Map.of("error", ErrorMessages.internal()));
+                    sStream.done();
                 }
             }, asyncExecutor).whenComplete((v, ex) -> {
                 if (ex != null) log.error("学科笔记异步任务异常", ex);
-                sendDoneAndComplete(sEmitter, response, sCompleted);
+                sStream.done();
             });
-            return sEmitter;
+            return sStream.emitter();
         }
 
         String docIdStr = body.getDocId();
@@ -209,13 +205,7 @@ public class StudyNoteController {
         String studyMode = body.getStudyMode();
         String examTrack = body.getExamTrack();
 
-        SseEmitter emitter = new SseEmitter(300_000L); // 5 分钟超时
-        AtomicBoolean cancelled = new AtomicBoolean(false);
-        AtomicBoolean completed = new AtomicBoolean(false);
-
-        emitter.onTimeout(() -> { cancelled.set(true); log.warn("笔记 SSE 超时"); });
-        emitter.onError(t -> { cancelled.set(true); log.warn("笔记 SSE 错误: {}", t.getMessage()); });
-        emitter.onCompletion(() -> { cancelled.set(true); });
+        SseStream stream = SseStream.open(300_000L, response);
 
         final String docUuid = doc.getDocumentId();
         // P2: 进度估算 — 笔记预估 2500 tokens
@@ -233,24 +223,24 @@ public class StudyNoteController {
                 AiNoteGenerator.StudyNoteResult result = aiNoteGenerator.generateStream(
                         docId, docUuid, requirements, sectionContext, startChunk, endChunk, studyMode, examTrack,
                         token -> {
-                            if (cancelled.get()) return;
+                            if (stream.isCancelled()) return;
                             tokenBuffer.append(token);
                             tokenCount[0]++;
                             long now = System.currentTimeMillis();
                             if (now - lastFlush[0] >= 50) {
                                 int progress = Math.min(95, tokenCount[0] * 100 / estimatedTokens);
-                                emit(emitter, cancelled, Map.of("token", tokenBuffer.toString(), "progress", progress));
+                                stream.send(Map.of("token", tokenBuffer.toString(), "progress", progress));
                                 tokenBuffer.setLength(0);
                                 lastFlush[0] = now;
                             }
                         }
                 );
-                if (!cancelled.get() && !tokenBuffer.isEmpty()) {
+                if (!stream.isCancelled() && !tokenBuffer.isEmpty()) {
                     int progress = Math.min(95, tokenCount[0] * 100 / estimatedTokens);
-                    emit(emitter, cancelled, Map.of("token", tokenBuffer.toString(), "progress", progress));
+                    stream.send(Map.of("token", tokenBuffer.toString(), "progress", progress));
                 }
 
-                if (cancelled.get()) { sendDoneAndComplete(emitter, response, completed); return; }
+                if (stream.isCancelled()) { stream.done(); return; }
 
                 if (result.isSuccess()) {
                     // 持久化
@@ -264,38 +254,18 @@ public class StudyNoteController {
                     meta.put("title", result.getTitle());
                     meta.put("sourceSummary", result.getSourceSummary());
                     meta.put("createdAt", saved.getCreatedAt() != null ? saved.getCreatedAt().toString() : null);
-                    emit(emitter, cancelled, Map.of("done", meta));
+                    stream.send(Map.of("done", meta));
                 } else {
-                    emit(emitter, cancelled, Map.of("error", "笔记生成失败: 未从文档中提取到足够内容"));
+                    stream.send(Map.of("error", "笔记生成失败: 未从文档中提取到足够内容"));
                 }
-                sendDoneAndComplete(emitter, response, completed);
+                stream.done();
             } catch (Exception e) {
                 log.error("流式笔记异常: {}", e.getMessage(), e);
-                if (!cancelled.get()) emit(emitter, cancelled, Map.of("error", "系统异常: " + e.getMessage()));
-                sendDoneAndComplete(emitter, response, completed);
+                if (!stream.isCancelled()) stream.send(Map.of("error", ErrorMessages.internal()));
+                stream.done();
             }
         }, asyncExecutor);
 
-        return emitter;
-    }
-
-    private void emit(SseEmitter emitter, AtomicBoolean cancelled, Object data) {
-        try {
-            emitter.send(SseEmitter.event().data(data));
-        } catch (IOException e) {
-            cancelled.set(true);
-        }
-    }
-
-    private void sendDoneAndComplete(SseEmitter emitter, HttpServletResponse response, AtomicBoolean doneGuard) {
-        if (!doneGuard.compareAndSet(false, true)) return;
-        try {
-            emitter.send(SseEmitter.event().data("[DONE]"));
-            if (response != null) response.flushBuffer();
-        } catch (Exception ignored) {}
-        try { Thread.sleep(200); } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        try { emitter.complete(); } catch (Exception ignored) {}
+        return stream.emitter();
     }
 }

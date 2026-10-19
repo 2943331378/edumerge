@@ -1,5 +1,6 @@
 package com.edumerge.controller;
 
+import com.edumerge.common.util.ErrorMessages;
 import com.edumerge.common.result.Result;
 import com.edumerge.dto.AgentPlanRequest;
 import com.edumerge.security.SecurityUtils;
@@ -9,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import com.edumerge.web.sse.SseStream;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Map;
@@ -25,44 +27,31 @@ public class AgentController {
     @PostMapping(value = "/plan", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter plan(@RequestBody AgentPlanRequest req,
                            HttpServletResponse response) {
-        response.setHeader("Cache-Control", "no-cache");
-        response.setHeader("X-Accel-Buffering", "no");
-
         Long userId = SecurityUtils.getCurrentUserId();
         String trigger = req.getTrigger() != null ? req.getTrigger() : "manual";
 
-        SseEmitter emitter = new SseEmitter(300_000L);
-        var cancelled = new java.util.concurrent.atomic.AtomicBoolean(false);
-        var done = new java.util.concurrent.atomic.AtomicBoolean(false);
-
-        emitter.onTimeout(() -> { cancelled.set(true); log.warn("Agent SSE 超时"); });
-        emitter.onError(e -> { cancelled.set(true); log.warn("Agent SSE 错误: {}", e.getMessage()); });
-        emitter.onCompletion(() -> cancelled.set(true));
+        SseStream stream = SseStream.open(300_000L, response);
 
         java.util.concurrent.CompletableFuture.runAsync(() -> {
             try {
-                emit(emitter, cancelled,
-                        Map.of("event", "progress", "step", "DIAGNOSE", "message", "正在分析最近测验结果..."));
+                stream.send(Map.of("event", "progress", "step", "DIAGNOSE", "message", "正在分析最近测验结果..."));
 
                 var runState = agentService.triggerDiagnose(userId, trigger);
 
                 if (runState == null) {
-                    emit(emitter, cancelled,
-                            Map.of("event", "error", "code", 1001, "message", "无最近测验数据，无法诊断"));
+                    stream.send(Map.of("event", "error", "code", 1001, "message", "无最近测验数据，无法诊断"));
                 } else {
-                    emit(emitter, cancelled,
-                            Map.of("event", "done", "runId", runState.getRunId(), "status", runState.getStatus()));
+                    stream.send(Map.of("event", "done", "runId", runState.getRunId(), "status", runState.getStatus()));
                 }
             } catch (Exception e) {
                 log.error("Agent run 异常: {}", e.getMessage(), e);
-                emit(emitter, cancelled,
-                        Map.of("event", "error", "code", 5000, "message", "系统异常: " + e.getMessage()));
+                stream.send(Map.of("event", "error", "code", 5000, "message", ErrorMessages.internal()));
             } finally {
-                sendDoneAndComplete(emitter, response, done);
+                stream.done();
             }
         });
 
-        return emitter;
+        return stream.emitter();
     }
 
     /** 获取最新推荐 — 同步 JSON */
@@ -73,23 +62,5 @@ public class AgentController {
         return Result.success(recs);
     }
 
-    private void emit(SseEmitter emitter, java.util.concurrent.atomic.AtomicBoolean cancelled, Object data) {
-        try {
-            emitter.send(SseEmitter.event().data(data));
-        } catch (Exception e) {
-            cancelled.set(true);
-            log.debug("Agent SSE emit 失败: {}", e.getMessage());
-        }
-    }
 
-    private void sendDoneAndComplete(SseEmitter emitter, HttpServletResponse response,
-                                     java.util.concurrent.atomic.AtomicBoolean doneGuard) {
-        if (!doneGuard.compareAndSet(false, true)) return;
-        try { emitter.send(SseEmitter.event().data("[DONE]")); } catch (Exception ignored) {}
-        try { response.flushBuffer(); } catch (Exception ignored) {}
-        try { Thread.sleep(200); } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        try { emitter.complete(); } catch (Exception ignored) {}
-    }
 }

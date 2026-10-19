@@ -18,6 +18,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import com.edumerge.web.sse.SseStream;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -28,7 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.http.HttpStatus;
@@ -135,13 +135,8 @@ public class SlideController {
         }
         final Long userId = SecurityUtils.getCurrentUserId();
 
-        SseEmitter emitter = new SseEmitter(600_000L);
-        AtomicBoolean cancelled = new AtomicBoolean(false);
-        AtomicBoolean completed = new AtomicBoolean(false);
+        SseStream stream = SseStream.open(600_000L, response);
         AtomicLong currentSlideId = new AtomicLong(0);
-        emitter.onTimeout(() -> cancelled.set(true));
-        emitter.onError(t -> cancelled.set(true));
-        emitter.onCompletion(() -> cancelled.set(true));
 
         SecurityContext securityContext = SecurityContextHolder.getContext();
 
@@ -155,25 +150,25 @@ public class SlideController {
                         // 先登记 slideId 再判取消: 保证 outline 前断开也有收尾目标(否则 slide 永久卡 GENERATING)
                         outlineEvt -> {
                             currentSlideId.set(outlineEvt.slideId());
-                            if (cancelled.get()) {
+                            if (stream.isCancelled()) {
                                 throw new RuntimeException("client disconnected, abort slide generation");
                             }
                             List<Map<String, Object>> pages = new ArrayList<>();
                             for (AiSlideGenerator.OutlineItem item : outlineEvt.pages()) {
                                 pages.add(Map.of("no", item.no(), "title", item.title()));
                             }
-                            emit(emitter, cancelled, Map.of(
+                            stream.send(Map.of(
                                     "type", "outline",
                                     "slideId", outlineEvt.slideId(),
                                     "pages", pages));
                         },
                         // 单页事件
                         evt -> {
-                            if (cancelled.get()) {
+                            if (stream.isCancelled()) {
                                 // 客户端断开(SSE Broken pipe): 抛异常中断生成循环, 避免僵尸生成浪费算力
                                 throw new RuntimeException("client disconnected, abort slide generation");
                             }
-                            emit(emitter, cancelled, Map.of(
+                            stream.send(Map.of(
                                     "type", "page",
                                     "no", evt.pageIndex(),
                                     "title", evt.title() != null ? evt.title() : "",
@@ -181,12 +176,12 @@ public class SlideController {
                                     "error", evt.error() != null ? evt.error() : ""));
                         });
 
-                if (!cancelled.get()) {
+                if (!stream.isCancelled()) {
                     List<Integer> failedPages = new ArrayList<>();
                     for (SlidePage p : slideService.listFailedPages(slide.getId())) {
                         failedPages.add(p.getPageIndex());
                     }
-                    emit(emitter, cancelled, Map.of(
+                    stream.send(Map.of(
                             "type", "done",
                             "slideId", slide.getId(),
                             "status", slide.getStatus(),
@@ -196,22 +191,22 @@ public class SlideController {
             } catch (Exception e) {
                 log.error("流式演示文稿生成异常: {}", e.getMessage(), e);
                 // 不向客户端透传内部异常细节(可能泄露实现信息), 详细原因仅日志
-                if (!cancelled.get()) emit(emitter, cancelled, Map.of("type", "error", "message", "生成失败，请稍后重试"));
+                if (!stream.isCancelled()) stream.send(Map.of("type", "error", "message", "生成失败，请稍后重试"));
             } finally {
                 // 中断/异常收尾: 有已生成页则 PARTIAL, 否则 FAILED(状态不停留 GENERATING);
                 // 正常完成路径因状态已终态而 no-op
                 if (currentSlideId.get() > 0) {
                     try { slideService.finalizeInterrupted(currentSlideId.get()); } catch (Exception ignored) {}
                 }
-                sendDoneAndComplete(emitter, response, completed);
+                stream.done();
             }
         }, asyncExecutor).whenComplete((v, ex) -> {
             if (ex != null) log.error("演示文稿异步任务异常", ex);
             slideService.endGeneration(docId);
-            sendDoneAndComplete(emitter, response, completed);
+            stream.done();
         });
 
-        return emitter;
+        return stream.emitter();
     }
 
     /** 重命名文稿 */
@@ -235,25 +230,5 @@ public class SlideController {
         }
         return Result.success(slideService.regeneratePages(
                 slideId, SecurityUtils.getCurrentUserId(), pageIndexes));
-    }
-
-    private void emit(SseEmitter emitter, AtomicBoolean cancelled, Object data) {
-        try {
-            emitter.send(SseEmitter.event().data(data));
-        } catch (IOException e) {
-            cancelled.set(true);
-        }
-    }
-
-    private void sendDoneAndComplete(SseEmitter emitter, HttpServletResponse response, AtomicBoolean doneGuard) {
-        if (!doneGuard.compareAndSet(false, true)) return;
-        try {
-            emitter.send(SseEmitter.event().data("[DONE]"));
-            if (response != null) response.flushBuffer();
-        } catch (Exception ignored) {}
-        try { Thread.sleep(200); } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        try { emitter.complete(); } catch (Exception ignored) {}
     }
 }
