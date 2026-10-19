@@ -115,7 +115,7 @@ public class AiEssayGraderGenerator extends AiGeneratorBase {
         messages.add(new UserMessage(userSb.toString()));
 
         try {
-            ChatResponse response = chatContent(chatLanguageModel, messages);
+            ChatResponse response = chatJson(chatLanguageModel, messages);
             String raw = response.aiMessage().text();
             log.info("命题 LLM 响应: 长度={}", raw.length());
 
@@ -210,7 +210,7 @@ public class AiEssayGraderGenerator extends AiGeneratorBase {
         Exception lastError = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
-                ChatResponse response = chatContent(chatLanguageModel, messages);
+                ChatResponse response = chatJson(chatLanguageModel, messages);
                 String raw = response.aiMessage().text();
                 log.info("批改 LLM 响应 (attempt={}): 长度={}", attempt, raw.length());
 

@@ -70,7 +70,7 @@ public class AiDocumentGenerator extends AiGeneratorBase {
         List<ChatMessage> messages = List.of(
                 new SystemMessage(OUTLINE_SYSTEM),
                 new UserMessage("学习主题：" + topic));
-        String raw = chatContent(chatLanguageModel, messages).aiMessage().text();
+        String raw = chatJson(chatLanguageModel, messages).aiMessage().text();
         String json = extractJsonObject(raw);
         if (json == null) throw new IllegalStateException("AI 未返回有效大纲 JSON");
         try {

@@ -12,6 +12,8 @@ import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.request.ResponseFormat;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
@@ -27,6 +29,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 /**
  * AI 生成器基类 — 提供 Milvus 检索、上下文拼装、JSON 提取等公共工具方法
@@ -51,6 +54,18 @@ public abstract class AiGeneratorBase {
 
     @Value("${app.rag.similarity-threshold:0.35}")
     protected double similarityThreshold;
+
+    /** AI 调用最大尝试次数（含首次）；仅对可重试错误生效 */
+    @Value("${app.ai.retry.max-attempts:3}")
+    protected int aiRetryMaxAttempts;
+
+    /** 首次重试前的退避时长（后续每次翻倍，叠加 ±20% 抖动） */
+    @Value("${app.ai.retry.initial-backoff-ms:800}")
+    protected long aiRetryInitialBackoffMs;
+
+    /** 是否对生成类调用启用 json_object 模式（供应商不兼容时可全局关闭） */
+    @Value("${app.ai.json-mode.enabled:true}")
+    protected boolean aiJsonModeEnabled;
 
     /** 从 Milvus 检索指定文档的核心语义块 (生成任务不用 minScore 过滤, 直接取 top-K) */
     protected List<EmbeddingMatch<TextSegment>> retrieveTopChunks(String docUuid, int topK, String semanticQuery) {
@@ -116,12 +131,14 @@ public abstract class AiGeneratorBase {
                 for (int i = 0; i < chunks.size(); i++) {
                     DocumentChunk chunk = chunks.get(i);
                     TextSegment seg = TextSegment.from(chunk.getContent(),
-                            dev.langchain4j.data.document.Metadata.from("document_id", doc.getDocumentId())
-                                    .put("chunk_index", String.valueOf(chunk.getChunkIndex())));
+                            RetrievalMeta.markLexicalFallback(
+                                    dev.langchain4j.data.document.Metadata.from("document_id", doc.getDocumentId())
+                                            .put("chunk_index", String.valueOf(chunk.getChunkIndex()))));
                     result.add(new EmbeddingMatch<>(1.0 - result.size() * 0.005, doc.getDocumentId() + "_" + i, null, seg));
                 }
             }
-            log.info("MySQL 降级(跨文档)成功: 文档数={}, 取{}块", docs.size(), result.size());
+            log.warn("[检索降级] 向量检索不可用，改用词法兜底（按 chunk 顺序取块，非语义相关性）: 文档数={}, 取{}块, docUuids={}",
+                    docs.size(), result.size(), docUuids);
             return result;
         } catch (Exception ex) {
             log.error("MySQL 降级(跨文档)也失败: error={}", ex.getMessage(), ex);
@@ -131,7 +148,10 @@ public abstract class AiGeneratorBase {
 
     /**
      * MySQL 降级兜底: Embedding API 不可用时, 直接从 MySQL document_chunks 表取文档内容
-     * 按 chunk_index 顺序取前 topK 块, 保持文档结构完整性
+     * 按 chunk_index 顺序取前 topK 块, 保持文档结构完整性。
+     *
+     * <p><b>注意</b>：返回的 score 是排序占位值，不是相关度（见 {@link RetrievalMeta}）。
+     * 调用方不得把该 score 用于展示或阈值判断。
      */
     private List<EmbeddingMatch<TextSegment>> retrieveTopChunksFromMysql(String docUuid, int topK) {
         try {
@@ -150,11 +170,13 @@ public abstract class AiGeneratorBase {
             for (int i = 0; i < chunks.size(); i++) {
                 DocumentChunk chunk = chunks.get(i);
                 TextSegment seg = TextSegment.from(chunk.getContent(),
-                        dev.langchain4j.data.document.Metadata.from("document_id", docUuid)
-                                .put("chunk_index", String.valueOf(chunk.getChunkIndex())));
+                        RetrievalMeta.markLexicalFallback(
+                                dev.langchain4j.data.document.Metadata.from("document_id", docUuid)
+                                        .put("chunk_index", String.valueOf(chunk.getChunkIndex()))));
                 result.add(new EmbeddingMatch<>(1.0 - i * 0.01, docUuid + "_" + i, null, seg));
             }
-            log.info("MySQL 降级成功: docId={}, 取{}块", doc.getId(), result.size());
+            log.warn("[检索降级] 向量检索不可用，改用词法兜底（按 chunk 顺序取块，非语义相关性）: docUuid={}, 取{}块",
+                    docUuid, result.size());
             return result;
         } catch (Exception ex) {
             log.error("MySQL 降级也失败: docUuid={}, error={}", docUuid, ex.getMessage(), ex);
@@ -394,18 +416,175 @@ public abstract class AiGeneratorBase {
         return AI_CIRCUIT_BREAKER;
     }
 
-    /** 内容生成并行线程池 (4 线程, 仅用于分批并行 LLM 调用; 演示文稿页生成每批 4 页并行) */
+    /** 内容生成并行线程池 (4 线程, 仅用于分批并行 LLM 调用; 演示文稿页生成每批 4 页并行)
+     *
+     * <p>包 SecurityContext 代理：子线程内的模型路由（DelegatingChatModel）会回退到
+     * SecurityContext 取当前用户；没有这层代理时它只能靠全局的 MODE_INHERITABLETHREADLOCAL，
+     * 而那东西在复用线程上拿到的是不确定的旧身份。
+     */
     private static final ExecutorService PARALLEL_EXECUTOR;
     static {
-        PARALLEL_EXECUTOR = Executors.newFixedThreadPool(4);
+        PARALLEL_EXECUTOR = new org.springframework.security.concurrent.DelegatingSecurityContextExecutorService(
+                Executors.newFixedThreadPool(4));
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             PARALLEL_EXECUTOR.shutdownNow();
         }));
     }
 
-    /** 调用内容生成模型 (带熔断保护, 走 breaker() 钩子) */
+    /** 调用内容生成模型 (带熔断保护, 走 breaker() 钩子)
+     *
+     * <p>失败语义：仅对<b>可重试</b>错误（429 / 5xx / 超时 / 空响应）做指数退避重试；
+     * 鉴权错误、参数错误、余额不足不重试（重试只是白烧时间和 token）。
+     * 熔断开启时直接抛出，不重试（熔断的意义就是快速失败）。
+     */
     protected ChatResponse chatContent(ChatModel model, List<ChatMessage> messages) {
-        return breaker().execute(() -> model.chat(messages));
+        return chatWithRetry("chat", () -> breaker().execute(() -> model.chat(messages)));
+    }
+
+    /**
+     * 调用内容生成模型并要求 JSON 输出（服务端强制 json_object 模式）。
+     *
+     * <p>解决问题：以往完全靠提示词要求“只输出 JSON”，再在客户端用字符串切片抠 JSON ——
+     * 模型一旦加一段开场白、包一层 ```json 围栏，解析就失败，用户看到“生成失败请重试”。
+     *
+     * <p><b>兼容性</b>：注册表里可以配置任意 OpenAI 兼容模型，部分供应商不认
+     * {@code response_format}，会返回 400；此时识别到该错误后自动回退为普通调用，
+     * 行为与改造前一致（仍然走同一套提取逻辑）。可用 {@code app.ai.json-mode.enabled=false} 全局关闭。
+     */
+    protected ChatResponse chatJson(ChatModel model, List<ChatMessage> messages) {
+        if (!aiJsonModeEnabled) {
+            return chatContent(model, messages);
+        }
+        ChatRequest jsonRequest = ChatRequest.builder()
+                .messages(messages)
+                .responseFormat(ResponseFormat.JSON)
+                .build();
+        try {
+            return chatWithRetry("chat-json", () -> breaker().execute(() -> model.chat(jsonRequest)));
+        } catch (RuntimeException e) {
+            if (!isResponseFormatRejected(e)) {
+                throw e;
+            }
+            log.warn("[JSON模式] 当前模型不接受 response_format，本次回退普通调用"
+                    + "（如需全局关闭：app.ai.json-mode.enabled=false）: {}", truncateForLog(e.getMessage(), 200));
+            return chatContent(model, messages);
+        }
+    }
+
+    /** 带指数退避的重试执行器（仅供 AI 调用使用） */
+    private ChatResponse chatWithRetry(String tag, Supplier<ChatResponse> call) {
+        int maxAttempts = Math.max(1, aiRetryMaxAttempts);
+        RuntimeException lastError = null;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            ChatResponse response;
+            try {
+                response = call.get();
+            } catch (CircuitBreaker.CircuitBreakerOpenException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                lastError = e;
+                if (attempt >= maxAttempts || !isRetryable(e)) {
+                    // 不可重试（或已用尽）直接抛原始异常，不包装、不掩盖上游信息
+                    throw e;
+                }
+                long delay = backoffMillis(attempt);
+                log.warn("[AI重试] {} 第 {}/{} 次失败，{}ms 后重试: {}",
+                        tag, attempt, maxAttempts, delay, truncateForLog(e.getMessage(), 200));
+                sleepQuietly(delay);
+                continue;
+            }
+
+            if (!isBlankResponse(response) || attempt >= maxAttempts) {
+                return response;
+            }
+            // 空响应通常是上游瞬时挤兑/被安全策略截断，值得再试一次；
+            // 用尽后仍返回空响应（与原行为一致，由调用方决定如何报错）
+            long delay = backoffMillis(attempt);
+            log.warn("[AI重试] {} 第 {}/{} 次返回空内容，{}ms 后重试", tag, attempt, maxAttempts, delay);
+            sleepQuietly(delay);
+        }
+        throw lastError != null ? lastError : new IllegalStateException("AI 调用失败");
+    }
+
+    /** 指数退避 + 抖动，避免多线程同时重试打同一供应商 */
+    private long backoffMillis(int attempt) {
+        long base = Math.max(1L, aiRetryInitialBackoffMs) << Math.min(attempt - 1, 5);
+        long jitter = (long) (base * 0.2 * Math.random());
+        return base + jitter;
+    }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static boolean isBlankResponse(ChatResponse response) {
+        return response == null
+                || response.aiMessage() == null
+                || response.aiMessage().text() == null
+                || response.aiMessage().text().isBlank();
+    }
+
+    /**
+     * 是否属于「重试可能成功」的错误。
+     *
+     * <p>默认不重试：鉴权失败、参数非法、余额/配额不足、内容审核 —— 这些重试百次也一样失败，
+     * 只会把一次失败拖成 3 次失败并多烧掉两倍 token。
+     */
+    static boolean isRetryable(Throwable error) {
+        return isRetryable(error, 0);
+    }
+
+    private static boolean isRetryable(Throwable error, int depth) {
+        if (error == null || depth > 4) return false;
+        String msg = error.getMessage() != null ? error.getMessage().toLowerCase() : "";
+
+        // 明确不可重试
+        if (msg.contains("401") || msg.contains("403") || msg.contains("unauthorized")
+                || msg.contains("invalid api key") || msg.contains("invalid_api_key")
+                || msg.contains("insufficient") || msg.contains("balance")
+                || msg.contains("content_filter") || msg.contains("invalid_request")) {
+            return false;
+        }
+        // 网络类异常
+        if (error instanceof java.net.SocketTimeoutException
+                || error instanceof java.util.concurrent.TimeoutException
+                || error instanceof java.net.ConnectException
+                || error instanceof java.net.SocketException) {
+            return true;
+        }
+        // 限流 / 上游故障 / 超时文案
+        if (msg.contains("429") || msg.contains("500") || msg.contains("502")
+                || msg.contains("503") || msg.contains("504")
+                || msg.contains("timeout") || msg.contains("timed out")
+                || msg.contains("rate limit") || msg.contains("overloaded")
+                || msg.contains("temporarily") || msg.contains("connection reset")
+                || msg.contains("连接超时") || msg.contains("请求超时")) {
+            return true;
+        }
+        return isRetryable(error.getCause() != error ? error.getCause() : null, depth + 1);
+    }
+
+    /** 供应商是否拒绝 response_format（用于回退 JSON 模式） */
+    private static boolean isResponseFormatRejected(Throwable error) {
+        Throwable cur = error;
+        for (int depth = 0; cur != null && depth < 4; depth++, cur = cur.getCause() == cur ? null : cur.getCause()) {
+            String msg = cur.getMessage() != null ? cur.getMessage().toLowerCase() : "";
+            if (msg.contains("response_format") || msg.contains("json_object")
+                    || msg.contains("json mode") || msg.contains("must contain the word")) {
+                return true;
+            }
+            if (cur.getCause() == null) break;
+        }
+        return false;
+    }
+
+    private static String truncateForLog(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max) + "...";
     }
 
     /**
