@@ -42,9 +42,6 @@ export function GenerationResultCard({
   children,
 }: GenerationResultCardProps) {
   const [exiting, setExiting] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
-
-  if (dismissed) return null;
 
   return (
     <div

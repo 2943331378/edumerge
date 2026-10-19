@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   ChevronRight, ChevronLeft, X, Sparkles,
   Upload, NotebookText, GitFork, Layers, HelpCircle, BookOpen,
-  MessageSquare, ArrowRight,
+  ArrowRight,
 } from "lucide-react";
 
 const TOUR_KEY_PREFIX = "edumerge_onboarding_done";

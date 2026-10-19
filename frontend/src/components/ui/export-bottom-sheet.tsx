@@ -1,7 +1,5 @@
 "use client";
 
-import { Download } from "lucide-react";
-
 export interface ExportOption {
   icon: React.ComponentType<{ className?: string }>;
   iconColor?: string;

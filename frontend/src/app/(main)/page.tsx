@@ -1,31 +1,23 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { TutorWorkspace } from "@/components/chat/TutorWorkspace";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { ExamModeToggle, getTrackLabel } from "@/components/ExamModeToggle";
+import { ExamModeToggle } from "@/components/ExamModeToggle";
 import { AppSidebar, type UploadedDoc, type FolderInfo } from "@/components/app-sidebar";
 import { NotificationBell } from "@/components/NotificationBell";
 import { AppShell } from "@/components/shell/AppShell";
 import { useShell } from "@/components/shell/shell-context";
-import { listFolders, createFolder, deleteFolder, updateFolder, moveDocumentToFolder, updateStudyProfile, getStudyProfile, request } from "@/lib/api";
+import { listFolders, createFolder, deleteFolder, updateFolder, moveDocumentToFolder, updateStudyProfile, getStudyProfile } from "@/lib/api";
 import { LearningPath, type StepDef } from "@/components/learning-path";
-import { StudyNoteView } from "@/components/StudyNoteView";
-import { MindMapView } from "@/components/MindMapView";
-import { FlashcardView } from "@/components/FlashcardView";
-import { QuizView } from "@/components/QuizView";
-import { FlowNoteView } from "@/components/FlowNoteView";
-import { KnowledgeGraphPage } from "@/components/KnowledgeGraphPage";
 import { DocumentOutlineView } from "@/components/DocumentOutlineView";
-import { StatsDashboard } from "@/components/StatsDashboard";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { TodayActionCard } from "@/components/TodayActionCard";
 import { ShortcutsHelp } from "@/components/ShortcutsHelp";
-import { ModelSettingsDialog } from "@/components/ModelSettingsDialog";
 import { OnboardingTour, isOnboardingDone } from "@/components/OnboardingTour";
 import { StepHint, isStepHintDismissed, dismissStepHint } from "@/components/StepHint";
 import { useAuth } from "@/lib/auth-context";
@@ -41,10 +33,31 @@ import {
   Upload, NotebookText, GitFork, Layers, HelpCircle,
   MessageSquare, ChevronLeft, ChevronRight,
   FileText, Loader2, X, Menu, Search, LogOut, User, BookOpen,
-  CheckCircle2, Folder, PanelLeftClose, Sparkles, SlidersHorizontal, RotateCw,
+  CheckCircle2, Folder, PanelLeftClose, SlidersHorizontal, RotateCw, AlertTriangle,
 } from "lucide-react";
-import { LectureGenerateModal, LectureViewModal } from "@/components/lecture/LectureGenerateModal";
-import { LectureListModal } from "@/components/lecture/LectureListModal";
+
+/** 步骤视图懒加载占位 — 只在实际进入该步骤时下载对应 chunk */
+function LazyViewFallback() {
+  return (
+    <div className="flex flex-1 items-center justify-center py-10">
+      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground/50" />
+    </div>
+  );
+}
+
+// 重型步骤视图/聊天/看板按需加载，避免首屏把 Mermaid、KaTeX、Markdown、模考全部打进主包
+const StudyNoteView = dynamic(() => import("@/components/StudyNoteView").then((m) => m.StudyNoteView), { ssr: false, loading: LazyViewFallback });
+const MindMapView = dynamic(() => import("@/components/MindMapView").then((m) => m.MindMapView), { ssr: false, loading: LazyViewFallback });
+const FlashcardView = dynamic(() => import("@/components/FlashcardView").then((m) => m.FlashcardView), { ssr: false, loading: LazyViewFallback });
+const QuizView = dynamic(() => import("@/components/QuizView").then((m) => m.QuizView), { ssr: false, loading: LazyViewFallback });
+const FlowNoteView = dynamic(() => import("@/components/FlowNoteView").then((m) => m.FlowNoteView), { ssr: false, loading: LazyViewFallback });
+const KnowledgeGraphPage = dynamic(() => import("@/components/KnowledgeGraphPage").then((m) => m.KnowledgeGraphPage), { ssr: false, loading: LazyViewFallback });
+const TutorWorkspace = dynamic(() => import("@/components/chat/TutorWorkspace").then((m) => m.TutorWorkspace), { ssr: false, loading: () => null });
+const StatsDashboard = dynamic(() => import("@/components/StatsDashboard").then((m) => m.StatsDashboard), { ssr: false, loading: LazyViewFallback });
+const ModelSettingsDialog = dynamic(() => import("@/components/ModelSettingsDialog").then((m) => m.ModelSettingsDialog), { ssr: false, loading: () => null });
+const LectureGenerateModal = dynamic(() => import("@/components/lecture/LectureGenerateModal").then((m) => m.LectureGenerateModal), { ssr: false, loading: () => null });
+const LectureViewModal = dynamic(() => import("@/components/lecture/LectureGenerateModal").then((m) => m.LectureViewModal), { ssr: false, loading: () => null });
+const LectureListModal = dynamic(() => import("@/components/lecture/LectureListModal").then((m) => m.LectureListModal), { ssr: false, loading: () => null });
 
 const STEPS: StepDef[] = [
   { id: 1, label: "文档大纲", icon: Upload },
@@ -214,9 +227,10 @@ export default function HomePage() {
   const { currentStep, setCurrentStep, goStep, goNext, goPrev } = useStepNavigation();
 
   const {
-    sessions, activeSession, setActiveSession, sessionCache, loadSessions, updateSessionCache,
+    sessions, activeSession, setActiveSession, sessionCache, loadSessions, updateSessionCache, updateSessionCacheFor,
     handleSelectSession, handleDeleteDocument, handleRetryDocument, handleRenameDocument,
     sessionsLoading,
+    sessionsError,
   } = useSessionState(() => setCurrentStep(1));
 
   const { collapsed, toggleCollapsed } = useShell();
@@ -295,10 +309,9 @@ export default function HomePage() {
       });
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [activeSession?.docId]);
+  }, [activeSession?.docId, docModeMap]);
 
   const activeDocMode = activeSession?.docId ? docModeMap.get(activeSession.docId) || { studyMode: "UNDERSTAND", examTrack: null } : { studyMode: "UNDERSTAND", examTrack: null };
-  const isExamMode = activeDocMode.studyMode === "EXAM";
 
   // Enrich sidebar docs with study mode
   const sidebarDocs: UploadedDoc[] = (() => {
@@ -560,7 +573,7 @@ export default function HomePage() {
     } else {
       setStepHintVisible(!isStepHintDismissed(currentStep));
     }
-  }, [currentStep, activeSession, note, sessionCache]);
+  }, [currentStep, activeSession, note, sessionCache, completedSteps]);
   const dismissHint = () => {
     dismissStepHint(currentStep);
     setStepHintVisible(false);
@@ -591,7 +604,7 @@ export default function HomePage() {
     }
     const targetStep = OUTLINE_STEP_MAP[type];
     if (targetStep) setCurrentStep(targetStep);
-  }, [activeSession, sessionCache]);
+  }, [setCurrentStep, updateSessionCache]);
 
   /** 消费并清除大纲触发生成标志 — 防止残留 trigger 在后续进入页面时误触发生成 */
   const consumeOutlineTrigger = useCallback(() => {
@@ -632,7 +645,7 @@ export default function HomePage() {
         }
       }
     } catch { /* ignore */ }
-  }, [sessions]);
+  }, [sessions, setActiveSession, setCurrentStep]);
 
   // 深链直达：/?doc=&step=&graph= — 学科页「进入学习」、看板快捷操作等入口。
   // 消费后清 URL 防刷新重复触发；sessionStorage pending action 仍作兜底（语义不变）。
@@ -658,12 +671,37 @@ export default function HomePage() {
   }, [sessions, setActiveSession, setCurrentStep]);
 
   // 文档向量化异步处理中，自适应轮询（处理中 2s，空闲停止）
+  // 15 分钟上限：避免后端卡死时无限“假加载”，到上限后给出明确出口
+  const pollStartedAtRef = useRef<number | null>(null);
+  const pollTimeoutNotifiedRef = useRef(false);
   useEffect(() => {
     const hasPending = sessions.some(
       (s) => s.docStatus && s.docStatus !== "COMPLETED" && s.docStatus !== "FAILED",
     );
-    if (!hasPending) return; // 所有文档完成后停止轮询
-    const timer = setInterval(loadSessions, 2000);
+    if (!hasPending) {
+      pollStartedAtRef.current = null;
+      pollTimeoutNotifiedRef.current = false;
+      return;
+    }
+    if (pollStartedAtRef.current === null) pollStartedAtRef.current = Date.now();
+    const startedAt = pollStartedAtRef.current;
+    const notifyTimeout = () => {
+      if (pollTimeoutNotifiedRef.current) return;
+      pollTimeoutNotifiedRef.current = true;
+      toast.info("处理时间较长，请稍后刷新页面查看结果");
+    };
+    if (Date.now() - startedAt > 15 * 60_000) {
+      notifyTimeout();
+      return;
+    }
+    const timer = setInterval(() => {
+      if (Date.now() - startedAt > 15 * 60_000) {
+        clearInterval(timer);
+        notifyTimeout();
+        return;
+      }
+      loadSessions();
+    }, 2000);
     return () => clearInterval(timer);
   }, [sessions, loadSessions]);
 
@@ -719,6 +757,7 @@ export default function HomePage() {
   useEffect(() => {
     if (!restoreKey || activeSession?.docStatus !== "COMPLETED") return;
     let cancelled = false;
+    const restoreSessionId = activeSession?.id ?? null;
     (async () => {
       const api = await import("@/lib/api");
       const [studyNote, maps, cards, quizzes, flowNotes] = await Promise.all([
@@ -729,7 +768,7 @@ export default function HomePage() {
         api.listFlowNotes(restoreKey).catch(() => []),
       ]);
       if (cancelled) return;
-      updateSessionCache((prev) => {
+      updateSessionCacheFor(restoreSessionId, (prev) => {
         const next = new Set(prev.completedSteps ?? EMPTY_STEPS);
         next.add(1);
         if (studyNote) next.add(2);
@@ -1031,12 +1070,12 @@ export default function HomePage() {
             generateTrigger={activeCache?.outlineGenerateTrigger}
             onTriggerConsumed={consumeOutlineTrigger}
             generating={activeCache?.noteGenerating}
-            onGeneratingChange={(v) => updateSessionCache({ noteGenerating: v })}
+            onGeneratingChange={(v) => updateSessionCacheFor(sessionId, { noteGenerating: v })}
             onGenerated={() => {
               import("@/lib/api").then(({ getStudyNote }) => {
-                if (docId) getStudyNote(docId).then((n) => updateSessionCache({ note: n }));
+                if (docId) getStudyNote(docId).then((n) => updateSessionCacheFor(sessionId, { note: n }));
               });
-              updateSessionCache((prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 2]) }));
+              updateSessionCacheFor(sessionId, (prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 2]) }));
             }}
           />
         );
@@ -1056,8 +1095,8 @@ export default function HomePage() {
             generateTrigger={activeCache?.outlineGenerateTrigger}
             onTriggerConsumed={consumeOutlineTrigger}
             generating={activeCache?.mindMapGenerating}
-            onGeneratingChange={(v) => updateSessionCache({ mindMapGenerating: v })}
-            onGenerated={() => updateSessionCache((prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 3]) }))}
+            onGeneratingChange={(v) => updateSessionCacheFor(sessionId, { mindMapGenerating: v })}
+            onGenerated={() => updateSessionCacheFor(sessionId, (prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 3]) }))}
           />
         );
 
@@ -1075,8 +1114,8 @@ export default function HomePage() {
             generateTrigger={activeCache?.outlineGenerateTrigger}
             onTriggerConsumed={consumeOutlineTrigger}
             generating={activeCache?.flashcardGenerating}
-            onGeneratingChange={(v) => updateSessionCache({ flashcardGenerating: v })}
-            onGenerated={() => updateSessionCache((prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 4]) }))}
+            onGeneratingChange={(v) => updateSessionCacheFor(sessionId, { flashcardGenerating: v })}
+            onGenerated={() => updateSessionCacheFor(sessionId, (prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 4]) }))}
           />
         );
 
@@ -1094,8 +1133,8 @@ export default function HomePage() {
             generateTrigger={activeCache?.outlineGenerateTrigger}
             onTriggerConsumed={consumeOutlineTrigger}
             generating={activeCache?.quizGenerating}
-            onGeneratingChange={(v) => updateSessionCache({ quizGenerating: v })}
-            onGenerated={() => updateSessionCache((prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 5]) }))}
+            onGeneratingChange={(v) => updateSessionCacheFor(sessionId, { quizGenerating: v })}
+            onGenerated={() => updateSessionCacheFor(sessionId, (prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 5]) }))}
           />
         );
 
@@ -1108,7 +1147,7 @@ export default function HomePage() {
             docUuid={docUuid}
             embedded
             onContextChange={setChatContext}
-            onGenerated={() => updateSessionCache((prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 6]) }))}
+            onGenerated={() => updateSessionCacheFor(sessionId, (prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 6]) }))}
           />
         );
 
@@ -1228,6 +1267,20 @@ export default function HomePage() {
             </button>
           </div>
         </header>
+
+        {sessionsError && (
+          <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive md:px-4">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span className="flex-1">会话列表加载失败，可能是网络波动。</span>
+            <button
+              type="button"
+              onClick={() => void loadSessions()}
+              className="rounded-md px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
+            >
+              重试
+            </button>
+          </div>
+        )}
 
         {!showKnowledgeGraph && (
           <LearningPath

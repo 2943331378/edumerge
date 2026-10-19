@@ -2,7 +2,7 @@
  * API 抽象层 — 所有后端请求集中管理
  */
 
-import { getStoredToken } from "./auth-context";
+import { getStoredToken } from "./tokenStorage";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 

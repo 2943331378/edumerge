@@ -17,6 +17,7 @@ import { ExportBottomSheet } from "@/components/ui/export-bottom-sheet";
 import { Sparkles, Layers, RotateCw, ChevronLeft, ChevronRight, ChevronDown, ArrowLeft, Trash2, Sparkle, Pencil, X, Download, Shuffle, Star, Lightbulb, Loader2 } from "lucide-react";
 import { GenerationProgress, FLASHCARD_PHASES } from "@/components/GenerationProgress";
 import { GenerationResultCard } from "@/components/GenerationResultCard";
+import { StateBlock } from "@/components/ui/state-block";
 import type { DeckRecord, FlashcardItem } from "@/lib/api";
 import { listDecks, listFlashcardsByDeck, generateFlashcards as generateApi, deleteDeck, updateFlashcard, deleteFlashcard, reviewFlashcard, listDueFlashcards, toggleFlashcardImportant } from "@/lib/api";
 import { toast } from "sonner";
@@ -90,10 +91,11 @@ function splitAnswer(answer: string): { core: string; detail: string; isShort: b
   return { core: answer.slice(0, pos), detail: answer.slice(pos).trimStart(), isShort: false };
 }
 
-export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, docNameMap, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
+export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, docNameMap, onGenerated, onContextChange, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"decks" | "preview" | "cards">("decks");
   const [decks, setDecks] = useState<DeckRecord[]>([]);
+  const [decksError, setDecksError] = useState(false);
   const [cards, setCards] = useState<FlashcardItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -317,7 +319,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
         }
         break;
     }
-  }, [view, currentIdx, flipped, selfAssessed, goTo, handleSelfAssess]);
+  }, [view, currentIdx, flipped, goTo, handleSelfAssess]);
 
   useEffect(() => {
     window.addEventListener("keydown", handleCardKeyboard);
@@ -353,18 +355,20 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
     }
   }, [view, currentDeck, currentIdx, flipped, displayCards.length]);
 
-  const reloadDecks = async () => {
+  const reloadDecks = useCallback(async () => {
     if (!docId && !subjectId) return;
     const seq = ++deckReqSeqRef.current;
+    setDecksError(false);
     try {
       const list = await listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined, !!subjectId);
       if (seq !== deckReqSeqRef.current) return; // 竞态保护
       setDecks(list);
     } catch {
       if (seq !== deckReqSeqRef.current) return;
-      setDecks([]);
+      // 加载失败是 error 态，不是空态 — 保留已有列表并标记错误，由 UI 提供重试出口
+      setDecksError(true);
     }
-  };
+  }, [docId, subjectId]);
 
   // docId 变化时自动重载 deck 列表并回到列表视图；
   // 同时重置全部学习状态，防止切换文档后残留上一个文档的数据
@@ -382,8 +386,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
     setEditingCardId(null);
     setShowResultCard(false);
     lastGenerateAtRef.current = 0; // 切换文档重置生成冷却
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docId, subjectId]);
+  }, [docId, subjectId, reloadDecks]);
 
   const enterDeck = async (deck: DeckRecord) => {
     const seq = ++deckReqSeqRef.current;
@@ -607,7 +610,14 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
         {/* 内容: 空状态 或 卡片组网格 */}
         <div className="flex-1 overflow-y-auto p-6">
           {decks.length === 0 ? (
-            loading || isGenerating || generating ? (
+            decksError ? (
+              <StateBlock
+                variant="error"
+                title="卡片组加载失败"
+                description="网络或服务暂时不可用，已有数据不会丢失。"
+                onRetry={reloadDecks}
+              />
+            ) : loading || isGenerating || generating ? (
               /* 生成中只呈现进度卡：不再与空状态说明文案同时出现（同一件事说两遍） */
               <div className="flex flex-col items-center justify-center h-full gap-6 text-muted-foreground">
                 <GenerationProgress

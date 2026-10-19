@@ -56,13 +56,6 @@ const ACTIVITY_ICONS: Record<string, React.ComponentType<{ className?: string }>
   WRITE_ESSAY: PenLine,
 };
 
-const ACTIVITY_LABELS: Record<string, string> = {
-  READ_NOTE: "读笔记",
-  REVIEW_CARDS: "复习闪卡",
-  TAKE_QUIZ: "做测验",
-  WRITE_ESSAY: "论述练习",
-};
-
 // 每日时长选项
 const MINUTE_OPTIONS = [30, 60, 90, 120];
 // 天数选项

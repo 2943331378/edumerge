@@ -19,7 +19,7 @@ import type { ErrorBookItem } from "@/lib/api";
 import { listErrorBook, listMasteredQuizzes, markQuizMastered, unmarkQuizMastered } from "@/lib/api";
 import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
 import { StateBlock } from "@/components/ui/state-block";
-import { isAnswerMatch, isMultiCorrect, isAnsweredCorrect, isBlankAnswer } from "@/lib/answerJudge";
+import { isAnswerMatch, isAnsweredCorrect, isBlankAnswer } from "@/lib/answerJudge";
 import {
   BookX,
   RotateCw,
@@ -243,7 +243,7 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
       retakeMasteredRef.current.add(retakeCurrent.quizId);
       toast.success("答对了");
     }
-  }, [retakeSelected, retakeCurrent, mastered, persistMastered]);
+  }, [retakeSelected, retakeCurrent]);
 
   /** M2: 批量提交重做中答对的题目为已掌握（handleRetakeNext 与 exitRetake 共用） */
   const commitRetakeMastered = useCallback(() => {

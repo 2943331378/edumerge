@@ -17,6 +17,19 @@ export function SectionChips({
   const [sections, setSections] = useState<OutlineSection[]>([]);
   const [open, setOpen] = useState(false);
 
+  // Esc 关闭锚定下拉（AGENTS：锚定式下拉必须可键盘退出）
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
   useEffect(() => {
     if (!docId) { setSections([]); return; }
     let cancelled = false;
@@ -40,6 +53,7 @@ export function SectionChips({
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card px-2.5 py-1 text-[11px] w-full min-h-[28px] transition-colors hover:border-primary/40"
         aria-expanded={open}
+        aria-haspopup="menu"
         aria-label="选择章节"
       >
         <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", value ? "bg-primary" : "bg-muted-foreground/40")} />
@@ -49,9 +63,10 @@ export function SectionChips({
       {open && (
         <>
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} aria-hidden="true" />
-          <div className="absolute bottom-full left-0 z-30 mb-1.5 w-60 max-h-64 overflow-y-auto rounded-xl border border-border bg-card shadow-lg p-1 animate-in fade-in-0 zoom-in-95 duration-150">
+          <div className="absolute bottom-full left-0 z-30 mb-1.5 w-60 max-h-64 overflow-y-auto rounded-xl border border-border bg-card shadow-lg p-1 animate-in fade-in-0 zoom-in-95 duration-150" role="menu">
             <button
               type="button"
+              role="menuitem"
               onClick={() => { onChange(null); setOpen(false); }}
               className={cn(
                 "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",

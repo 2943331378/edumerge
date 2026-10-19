@@ -208,8 +208,5 @@ export function useAuth() {
   return ctx;
 }
 
-/** 获取当前存储的 token（在 api.ts fetch 拦截中使用） */
-export function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("edumerge_token") ?? sessionStorage.getItem("edumerge_token");
-}
+/** 获取当前存储的 token（保留兼容导出；实现已迁至 tokenStorage，避免循环依赖） */
+export { getStoredToken } from "./tokenStorage";

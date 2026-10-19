@@ -185,26 +185,29 @@ export default function RegisterPage() {
               {step === 1 ? (
                 <>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">用户名</label>
+                    <label htmlFor="register-username" className="text-xs font-medium uppercase tracking-widest text-muted-foreground">用户名</label>
                     <div className="relative">
                       <User className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "username" ? "text-primary" : "text-muted-foreground/40")} />
-                      <input type="text" value={username} onChange={e => setUsername(e.target.value)} onFocus={() => setFocused("username")} onBlur={() => setFocused(null)} placeholder="用于登录" className={cn(inputCls, "pl-10 pr-4")} autoFocus />
+                      <input id="register-username" name="username" type="text" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} onFocus={() => setFocused("username")} onBlur={() => setFocused(null)} placeholder="用于登录" className={cn(inputCls, "pl-10 pr-4")} autoFocus />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">邮箱</label>
+                    <label htmlFor="register-email" className="text-xs font-medium uppercase tracking-widest text-muted-foreground">邮箱</label>
                     <div className="relative">
                       <AtSign className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "email" ? "text-primary" : "text-muted-foreground/40")} />
-                      <input type="email" value={email} onChange={e => setEmail(e.target.value)} onFocus={() => setFocused("email")} onBlur={() => setFocused(null)} placeholder="your@email.com" className={cn(inputCls, "pl-10 pr-4")} />
+                      <input id="register-email" name="email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} onFocus={() => setFocused("email")} onBlur={() => setFocused(null)} placeholder="your@email.com" className={cn(inputCls, "pl-10 pr-4")} />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">邮箱验证码</label>
+                    <label htmlFor="register-code" className="text-xs font-medium uppercase tracking-widest text-muted-foreground">邮箱验证码</label>
                     <div className="relative">
                       <KeyRound className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "code" ? "text-primary" : "text-muted-foreground/40")} />
                       <input
+                        id="register-code"
+                        name="code"
                         type="text"
                         inputMode="numeric"
+                        autoComplete="one-time-code"
                         maxLength={6}
                         value={code}
                         onChange={e => setCode(e.target.value.replace(/\D/g, ""))}
@@ -224,10 +227,10 @@ export default function RegisterPage() {
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">显示名称</label>
+                    <label htmlFor="register-display-name" className="text-xs font-medium uppercase tracking-widest text-muted-foreground">显示名称</label>
                     <div className="relative">
                       <Sparkles className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "displayName" ? "text-primary" : "text-muted-foreground/40")} />
-                      <input type="text" value={displayName} onChange={e => setDisplayName(e.target.value)} onFocus={() => setFocused("displayName")} onBlur={() => setFocused(null)} placeholder="你的昵称" className={cn(inputCls, "pl-10 pr-4")} />
+                      <input id="register-display-name" name="displayName" type="text" autoComplete="nickname" value={displayName} onChange={e => setDisplayName(e.target.value)} onFocus={() => setFocused("displayName")} onBlur={() => setFocused(null)} placeholder="你的昵称" className={cn(inputCls, "pl-10 pr-4")} />
                     </div>
                   </div>
                 </>
@@ -243,10 +246,10 @@ export default function RegisterPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">密码</label>
+                    <label htmlFor="register-password" className="text-xs font-medium uppercase tracking-widest text-muted-foreground">密码</label>
                     <div className="relative">
                       <Lock className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "password" ? "text-primary" : "text-muted-foreground/40")} />
-                      <input type={showPassword ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} onFocus={() => setFocused("password")} onBlur={() => setFocused(null)} placeholder="至少 6 个字符" className={cn(inputCls, "pl-10 pr-10")} autoFocus />
+                      <input id="register-password" name="new-password" type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} onFocus={() => setFocused("password")} onBlur={() => setFocused(null)} placeholder="至少 6 个字符" className={cn(inputCls, "pl-10 pr-10")} autoFocus />
                       <button type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? "隐藏密码" : "显示密码"} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground/30 hover:text-foreground transition-colors">
                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
@@ -270,11 +273,14 @@ export default function RegisterPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground">确认密码</label>
+                    <label htmlFor="register-confirm-password" className="text-xs font-medium uppercase tracking-widest text-muted-foreground">确认密码</label>
                     <div className="relative">
                       <Lock className={cn("absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200", focused === "confirm" ? "text-primary" : "text-muted-foreground/40")} />
                       <input
+                        id="register-confirm-password"
+                        name="confirm-password"
                         type={showPassword ? "text" : "password"}
+                        autoComplete="new-password"
                         value={confirmPassword}
                         onChange={e => setConfirmPassword(e.target.value)}
                         onFocus={() => setFocused("confirm")}

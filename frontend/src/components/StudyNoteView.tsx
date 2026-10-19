@@ -16,7 +16,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import type { StudyNoteRecord } from "@/lib/api";
 import { deleteStudyNote, generateStudyNoteStream, listNoteHistory, updateStudyNote } from "@/lib/api";
 import {
@@ -34,6 +33,7 @@ import { printNote } from "@/lib/printExport";
 import { MermaidDiagram } from "@/components/MermaidDiagram";
 import { ChartPlaceholder } from "@/components/ChartPlaceholder";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StateBlock } from "@/components/ui/state-block";
 import { diffLines, type Change } from "diff";
 
 // rehype-sanitize 默认 schema 不保留 code 元素的 class 属性，
@@ -117,7 +117,7 @@ const markdownComponents: Components = {
     }
     return <pre>{children}</pre>;
   },
-  code: ({ className, children, node, ...props }) => {
+  code: ({ className, children, ...props }) => {
     const isBlock = className?.includes("language-");
     if (isBlock) {
       // Block code — render as styled code block (mermaid handled by pre above)
@@ -154,14 +154,15 @@ const markdownComponents: Components = {
   ),
 };
 
-export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, onGenerated, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
+export function StudyNoteView({ docId, subjectId = null, docStatus, onGenerated, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const [note, setNote] = useState<StudyNoteRecord | null>(null);
   const [history, setHistory] = useState<StudyNoteRecord[]>([]);
   const [activeVersionIdx, setActiveVersionIdx] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
   const [streamingContent, setStreamingContent] = useState<string | null>(null);
   const [streamingError, setStreamingError] = useState<string | null>(null);
-  const [streamingProgress, setStreamingProgress] = useState(0);
   const streamingContentRef = useRef("");
   const rafIdRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -219,6 +220,7 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
   }, [note?.title, onContextChange]);
 
   const loadHistory = (list: StudyNoteRecord[]) => {
+    setLoadError(false);
     setHistory(list);
     setActiveVersionIdx(0);
     setNote(list[0] ?? null);
@@ -235,18 +237,19 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
         return;
       }
       setLoading(true);
+      setLoadError(false);
       try {
         const list = await listNoteHistory(docId ?? undefined, subjectId ?? undefined);
         if (!cancelled) loadHistory(list);
       } catch {
-        if (!cancelled) { setNote(null); setHistory([]); }
+        if (!cancelled) { setLoadError(true); setNote(null); setHistory([]); }
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
     void load();
     return () => { cancelled = true; };
-  }, [docId, subjectId]);
+  }, [docId, subjectId, reloadToken]);
 
   // 实时预览区随内容增长滚到底部（瞬时滚动，避免 smooth 被高频打断）
   useEffect(() => {
@@ -291,7 +294,6 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
     streamingContentRef.current = "";
     setStreamingContent("");
     setStreamingError(null);
-    setStreamingProgress(0);
 
     generateStudyNoteStream(docId ?? null, {
       subjectId: subjectId ?? undefined,
@@ -315,7 +317,10 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
         }
       },
       onProgress: (progress) => {
-        if (mountedRef.current && abortRef.current === controller) setStreamingProgress(progress);
+        if (mountedRef.current && abortRef.current === controller) {
+          // 进度仅用于阶段文案（GenerationProgress 自行推进），无需额外 state
+          void progress;
+        }
       },
       onDone: async () => {
         clearTimeout(timeoutId);
@@ -329,7 +334,6 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
         if (!mountedRef.current) return; // 视图层更新只对挂载中的实例生效
         setStreamingContent(null);
         setStreamingError(null);
-        setStreamingProgress(0);
         streamingContentRef.current = "";
         const list = await listNoteHistory(docId ?? undefined, subjectId ?? undefined);
         if (!mountedRef.current) return;
@@ -489,6 +493,19 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, embedded, on
   }
 
   // Active SSE streaming — generation progress with phase narrative
+  if (loadError && !streamingContent) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <StateBlock
+          variant="error"
+          title="笔记加载失败"
+          description="网络或服务暂时不可用，已有笔记不会丢失。"
+          onRetry={() => setReloadToken((v) => v + 1)}
+        />
+      </div>
+    );
+  }
+
   if (streamingContent !== null && !streamingError) {
     return (
       <GenerationProgress

@@ -189,7 +189,7 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
 
               {/* 子步骤 */}
               <div className="flex items-center gap-1">
-                {phaseSteps.map((step, idx) => {
+                {phaseSteps.map((step) => {
                   if (!step) return null;
                   const isCompleted = completedSteps.has(step.id);
                   const isActive = currentStep === step.id;

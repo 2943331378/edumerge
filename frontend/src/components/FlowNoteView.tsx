@@ -13,7 +13,7 @@ import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import {
   BookOpen, Lightbulb, MessageCircle, AlertTriangle,
   Sparkles, Plus, RotateCw, Trash2, Check, Loader2,
-  FileText, Download, BarChart3,
+  FileText, Download,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";

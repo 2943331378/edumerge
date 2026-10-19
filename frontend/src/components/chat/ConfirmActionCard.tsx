@@ -1,9 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Loader2, CheckCircle2, XCircle, Zap } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 interface ConfirmActionCardProps {
   actionId: string;
@@ -47,7 +45,6 @@ function parseResultSummary(result?: string): string | null {
 
 export function ConfirmActionCard({
   actionId,
-  toolName,
   description,
   onConfirm,
   confirming,

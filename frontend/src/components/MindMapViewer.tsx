@@ -4,7 +4,7 @@ import { useEffect, useRef, useCallback, useState } from "react";
 import { useTheme } from "next-themes";
 import type { INode, IPureNode } from "markmap-common";
 import { Button } from "@/components/ui/button";
-import { Maximize2, Loader2, Printer, UnfoldVertical, FoldVertical, Image } from "lucide-react";
+import { Maximize2, Loader2, Printer, UnfoldVertical, FoldVertical, Image as ImageIcon } from "lucide-react";
 import { toast } from "sonner";
 import { MindMapNodePanel, type NodeDataItem } from "./MindMapNodePanel";
 
@@ -263,7 +263,7 @@ export function MindMapViewer({ markdown, nodeData, className = "", onContextCha
     if (!mmRef.current || !rootRef.current || !ready) return;
     mmRef.current.setData(rootRef.current, mmOptionsRef.current());
     setTimeout(() => mmRef.current?.fit(), 100);
-  }, [isDark]);
+  }, [isDark, ready]);
 
   // 点击节点后自动自适应
   useEffect(() => {
@@ -423,7 +423,7 @@ export function MindMapViewer({ markdown, nodeData, className = "", onContextCha
           <Maximize2 className="h-4 w-4 text-muted-foreground" />
         </Button>
         <Button variant="ghost" size="icon" className={btnBase} onClick={handleExportPNG} title="导出为 PNG 图片">
-          <Image className="h-4 w-4 text-muted-foreground" />
+          <ImageIcon className="h-4 w-4 text-muted-foreground" />
         </Button>
         <Button variant="ghost" size="icon" className={btnBase} onClick={handlePrint} title="打印 / 导出为 PDF">
           <Printer className="h-4 w-4 text-muted-foreground" />

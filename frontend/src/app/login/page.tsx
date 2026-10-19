@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
@@ -141,7 +140,9 @@ export default function LoginPage() {
                   )} />
                   <input
                     id="login-username"
+                    name="username"
                     type="text"
+                    autoComplete="username"
                     value={username}
                     onChange={(e) => { setUsername(e.target.value); if (fieldErrors.username) setFieldErrors((p) => ({ ...p, username: false })); }}
                     onFocus={() => setFocused("username")}
@@ -169,7 +170,9 @@ export default function LoginPage() {
                   )} />
                   <input
                     id="login-password"
+                    name="password"
                     type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => { setPassword(e.target.value); if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: false })); }}
                     onFocus={() => setFocused("password")}

@@ -64,12 +64,6 @@ function parseEssayFeedback(
   return feedback;
 }
 
-/** 截断文本到指定字数 */
-function truncateText(text: string, maxLen: number): string {
-  if (!text) return "";
-  return text.length > maxLen ? text.slice(0, maxLen) + "…" : text;
-}
-
 /** 格式化日期 */
 function formatDate(dateStr: string): string {
   try {
@@ -187,7 +181,6 @@ export function EssayView({
     } else {
       onContextChange?.(`用户在主观题练习列表 (${essays.length} 条记录)`);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, essays.length, onContextChange]);
 
   // ─── 操作处理 ─────────────────────────────────────────────────

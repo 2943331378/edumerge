@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import type { MindMapRecord } from "@/lib/api";
 import { listMindMaps, getMindMapDetail, generateMindMapStream, deleteMindMap } from "@/lib/api";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { StateBlock } from "@/components/ui/state-block";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MindMapViewer } from "./MindMapViewer";
@@ -62,12 +63,12 @@ interface Props {
   onGenerated?: () => void;
 }
 
-export function MindMapView({ docId, subjectId = null, docStatus, embedded, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange, onGenerated }: Props) {
+export function MindMapView({ docId, subjectId = null, docStatus, onContextChange, sectionContext, startChunk, endChunk, studyMode, examTrack, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange, onGenerated }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"list" | "viewer">("list");
   const [mindMaps, setMindMaps] = useState<MindMapRecord[]>([]);
+  const [listError, setListError] = useState(false);
   const [currentMap, setCurrentMap] = useState<MindMapRecord | null>(null);
-  const [loading, setLoading] = useState(false);
   const [streamingContent, setStreamingContent] = useState<string | null>(null);
   const [streamingError, setStreamingError] = useState<string | null>(null);
   const [streamingProgress, setStreamingProgress] = useState(0);
@@ -91,13 +92,14 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
   // 加载列表
   const reloadList = useCallback(async () => {
     if (!docId && !subjectId) { setMindMaps([]); return; }
+    setListError(false);
     try {
       const list = await listMindMaps(docId ?? undefined, subjectId ?? undefined);
       setMindMaps(list);
-    } catch { setMindMaps([]); toast.error("加载思维导图列表失败"); }
+    } catch { setListError(true); toast.error("加载思维导图列表失败"); }
   }, [docId, subjectId]);
 
-  useEffect(() => { reloadList(); setView("list"); setCurrentMap(null); lastGenerateAtRef.current = 0; }, [docId, subjectId]);
+  useEffect(() => { reloadList(); setView("list"); setCurrentMap(null); lastGenerateAtRef.current = 0; }, [docId, subjectId, reloadList]);
 
   // 生成思维导图（流式）
   const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
@@ -172,7 +174,7 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
         onTriggerConsumed?.(); // 失败也消费，避免下次进入重复触发
       },
     });
-  }, [docId, subjectId, generating, sectionContext, startChunk, endChunk, reloadList, onGeneratingChange, onTriggerConsumed]);
+  }, [docId, subjectId, generating, sectionContext, startChunk, endChunk, reloadList, onGeneratingChange, onTriggerConsumed, studyMode, examTrack, onGenerated]);
 
   /** 取消生成 — 跨挂载：本实例未启动的生成从注册表取 */
   const cancelGeneration = useCallback(() => {
@@ -236,7 +238,7 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
     } catch {
       toast.error("删除失败");
     }
-  }, []);
+  }, [confirm]);
 
   // ═══ 查看器模式 ═══
   if (view === "viewer" && currentMap) {
@@ -335,6 +337,13 @@ export function MindMapView({ docId, subjectId = null, docStatus, embedded, onCo
               <p className="text-xs text-muted-foreground/50">正在解析文档结构，提取知识层级</p>
             </div>
           </div>
+        ) : listError && mindMaps.length === 0 ? (
+          <StateBlock
+            variant="error"
+            title="思维导图列表加载失败"
+            description="网络或服务暂时不可用，已有数据不会丢失。"
+            onRetry={reloadList}
+          />
         ) : mindMaps.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full gap-6 text-muted-foreground">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/60">

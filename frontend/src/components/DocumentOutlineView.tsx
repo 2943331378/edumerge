@@ -23,8 +23,8 @@ import {
   BookOpen, FileText, Presentation, Wrench,
   Check, Minus, Pencil,
   RotateCw, Sparkles, Layers, GitFork, HelpCircle, NotebookText,
-  Loader2, RefreshCw, Download, MoreHorizontal,
-  ChevronDown, ChevronRight, Target, AlertTriangle,
+  RefreshCw, Download, MoreHorizontal,
+  ChevronDown, Target, AlertTriangle,
 } from "lucide-react";
 
 type OutlineGenerateType = "note" | "mindmap" | "flashcard" | "quiz" | "lecture";
@@ -904,7 +904,6 @@ function OutlineNode({
   onGenerate,
   openMenuId,
   onOpenMenuChange,
-  isLast,
 }: NodeProps) {
   const hasChildren = (node.children ?? []).length > 0;
   const isExpanded = expanded.has(node.id);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +14,19 @@ export function ModeSelector({ value, onChange }: { value: string; onChange: (m:
   const [open, setOpen] = useState(false);
   const current = MODES.find((m) => m.id === value) ?? MODES[0];
 
+  // Esc 关闭锚定下拉（AGENTS：锚定式下拉必须可键盘退出）
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
   return (
     <div className="relative shrink-0">
       <button
@@ -21,6 +34,7 @@ export function ModeSelector({ value, onChange }: { value: string; onChange: (m:
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card px-2.5 py-1 text-[11px] font-medium transition-colors hover:border-primary/40 min-h-[28px]"
         aria-expanded={open}
+        aria-haspopup="menu"
         aria-label="选择教学模式"
       >
         <span className="w-1.5 h-1.5 rounded-full bg-primary" />
@@ -30,11 +44,12 @@ export function ModeSelector({ value, onChange }: { value: string; onChange: (m:
       {open && (
         <>
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} aria-hidden="true" />
-          <div className="absolute bottom-full left-0 z-30 mb-1.5 w-48 rounded-xl border border-border bg-card shadow-lg overflow-hidden p-1 animate-in fade-in-0 zoom-in-95 duration-150">
+          <div className="absolute bottom-full left-0 z-30 mb-1.5 w-48 rounded-xl border border-border bg-card shadow-lg overflow-hidden p-1 animate-in fade-in-0 zoom-in-95 duration-150" role="menu">
             {MODES.map((m) => (
               <button
                 key={m.id}
                 type="button"
+                role="menuitem"
                 onClick={() => { onChange(m.id); setOpen(false); }}
                 className={cn(
                   "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",

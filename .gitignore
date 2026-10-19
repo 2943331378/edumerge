@@ -7,6 +7,9 @@ backend/application-dev.yml # 如果你的密钥写在这里，务必忽略！
 # 前端 (Next.js / Node)
 frontend/node_modules/
 frontend/.next/
+frontend/test-results/
+frontend/*.tar.gz
+frontend/tsconfig.tsbuildinfo
 frontend/out/
 frontend/.env* # 忽略所有环境变量文件！
 

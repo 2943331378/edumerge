@@ -23,6 +23,7 @@ export function useSessionState(onSessionChange?: () => void) {
   const [activeSession, setActiveSession] = useState<SessionRecord | null>(null);
   const [sessionCache, setSessionCache] = useState<Map<number, SessionCacheEntry>>(new Map());
   const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [sessionsError, setSessionsError] = useState(false);
 
   // 用 ref 跟踪 activeSession，供 updateSessionCache 读取，避免在 setState updater 中嵌套 setState
   const activeSessionRef = useRef<SessionRecord | null>(null);
@@ -33,6 +34,7 @@ export function useSessionState(onSessionChange?: () => void) {
   const loadSessions = useCallback(async () => {
     try {
       setSessionsLoading(true);
+      setSessionsError(false);
       const list = await listSessions();
       setSessions(list);
       setActiveSession((cur) => {
@@ -43,21 +45,35 @@ export function useSessionState(onSessionChange?: () => void) {
         const updated = list.find((s) => s.id === cur.id);
         return updated ?? cur;
       });
-    } catch { toast.error("加载会话列表失败"); }
+    } catch {
+      setSessionsError(true);
+      toast.error("加载会话列表失败");
+    }
     finally { setSessionsLoading(false); }
   }, []);
 
-  const updateSessionCache = useCallback((updates: Partial<SessionCacheEntry> | ((prev: SessionCacheEntry) => Partial<SessionCacheEntry>)) => {
-    const curSession = activeSessionRef.current;
-    if (!curSession) return;
+  /**
+   * 写入指定会话的缓存。异步任务完成时必须传 task 发起时的 sessionId，
+   * 不能依赖“当前激活会话”— 用户可能在任务执行期间切换文档。
+   */
+  const updateSessionCacheFor = useCallback((
+    sessionId: number | null | undefined,
+    updates: Partial<SessionCacheEntry> | ((prev: SessionCacheEntry) => Partial<SessionCacheEntry>),
+  ) => {
+    if (!sessionId) return;
     setSessionCache((prev) => {
       const next = new Map(prev);
-      const existing = next.get(curSession.id) ?? {};
+      const existing = next.get(sessionId) ?? {};
       const resolved = typeof updates === "function" ? updates(existing) : updates;
-      next.set(curSession.id, { ...existing, ...resolved });
+      next.set(sessionId, { ...existing, ...resolved });
       return next;
     });
   }, []);
+
+  /** 写入当前激活会话（仅用于同步交互；异步回调请用 updateSessionCacheFor） */
+  const updateSessionCache = useCallback((updates: Partial<SessionCacheEntry> | ((prev: SessionCacheEntry) => Partial<SessionCacheEntry>)) => {
+    updateSessionCacheFor(activeSessionRef.current?.id, updates);
+  }, [updateSessionCacheFor]);
 
   const handleSelectSession = useCallback((sessionId: number) => {
     const s = sessions.find((x) => x.id === sessionId);
@@ -118,10 +134,12 @@ export function useSessionState(onSessionChange?: () => void) {
     setSessionCache,
     loadSessions,
     updateSessionCache,
+    updateSessionCacheFor,
     handleSelectSession,
     handleDeleteDocument,
     handleRetryDocument,
     handleRenameDocument,
     sessionsLoading,
+    sessionsError,
   };
 }

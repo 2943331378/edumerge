@@ -10,12 +10,13 @@
  * - 数据治理: 通过 deck_id 外键实现题目与组的关联, 支持分组查询与清理
  */
 
-import { useState, useEffect, useRef, memo } from "react";
+import { useState, useEffect, useRef, useCallback, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, Pencil, Download, Clock, PenLine, Timer, Activity, Loader2 } from "lucide-react";
 import { GenerationProgress, QUIZ_PHASES } from "@/components/GenerationProgress";
 import { GenerationResultCard } from "@/components/GenerationResultCard";
+import { StateBlock } from "@/components/ui/state-block";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { DeckRecord, QuizItem, QuizAttemptRecord, WeaknessItem } from "@/lib/api";
@@ -27,7 +28,7 @@ import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
 import { saveProgress, loadProgress, clearProgress, quizProgressKey } from "@/lib/progressStorage";
 import { isAnswerMatch, isMultiCorrect, isAnsweredCorrect, isBlankAnswer } from "@/lib/answerJudge";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
-import { getStoredToken } from "@/lib/auth-context";
+import { getStoredToken } from "@/lib/tokenStorage";
 import { track } from "@/lib/analytics";
 
 interface Props {
@@ -108,6 +109,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [view, setView] = useState<"decks" | "quiz">("decks");
   const [decks, setDecks] = useState<DeckRecord[]>([]);
+  const [decksError, setDecksError] = useState(false);
   const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -286,9 +288,10 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, currentDeck, currentIdx, answers, selected, adaptive, adaptiveOrder, theta]);
 
-  const reloadDecks = async () => {
+  const reloadDecks = useCallback(async () => {
     if (!docId && !subjectId) return;
     const seq = ++deckReqSeqRef.current;
+    setDecksError(false);
     try {
       const [deckList, attemptList, weaknessData] = await Promise.all([
         listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined, !!subjectId),
@@ -303,9 +306,10 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
       setWeakness(weaknessData);
     } catch {
       if (seq !== deckReqSeqRef.current) return;
-      setDecks([]); setAttempts([]);
+      // 加载失败是 error 态，不是空态 — 保留已有列表并标记错误，由 UI 提供重试出口
+      setDecksError(true);
     }
-  };
+  }, [docId, subjectId]);
 
   // docId 变化时自动重载 deck 列表并回到列表视图；
   // 同时重置全部答题状态，防止切换文档后残留上一个文档的数据（导出串扰/得分残留）
@@ -333,8 +337,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
     setElapsedSeconds(0);
     lastGenerateAtRef.current = 0; // 切换文档重置生成冷却
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docId, subjectId]);
+  }, [docId, subjectId, reloadDecks]);
 
   /** 生成后自动加载列表并进入最新 Deck */
 
@@ -766,7 +769,14 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
         )}
         <div className="flex-1 overflow-y-auto p-6">
           {decks.length === 0 ? (
-            loading || isGenerating || generating ? (
+            decksError ? (
+              <StateBlock
+                variant="error"
+                title="测验组加载失败"
+                description="网络或服务暂时不可用，已有数据不会丢失。"
+                onRetry={reloadDecks}
+              />
+            ) : loading || isGenerating || generating ? (
               /* 生成中只呈现进度卡：不再与空状态说明文案同时出现（同一件事说两遍） */
               <div className="flex flex-col items-center justify-center h-full gap-6 text-muted-foreground">
                 <GenerationProgress

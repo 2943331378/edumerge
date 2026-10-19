@@ -22,10 +22,6 @@ export function sanitizeMermaid(raw: string): string {
   // Mermaid 不支持非 ASCII 节点 ID，将中文 ID 替换为 node_N
   const idMap = new Map<string, string>();
   let idCounter = 0;
-  code = code.replace(/^(\s*)([A-Za-z_][\w]*)(\s*\[)/gm, (match, prefix, id, bracket) => {
-    // 这个是正常英文 ID，保留
-    return match;
-  });
   // 替换行首的中文节点 ID: 如 "概念A[" → "node_0["
   code = code.replace(/(^|\n\s*)([一-鿿぀-ゟ゠-ヿ가-힯][\w一-鿿぀-ゟ゠-ヿ가-힯]*)(\s*[\[\{\(])/gm, (_m, prefix, id, bracket) => {
     if (!idMap.has(id)) idMap.set(id, `node_${idCounter++}`);

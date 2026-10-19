@@ -19,13 +19,6 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
   const [submitted, setSubmitted] = useState(false);
 
   // Count answerable items (skip items with no options for MCQ, etc.)
-  const answerable = useMemo(() => {
-    if (type !== "quiz") return items.length;
-    return items.filter((q) => {
-      const opts = q.options || [];
-      return opts.length > 0;
-    }).length;
-  }, [items, type]);
 
   const answered = useMemo(() => Object.keys(answers).length, [answers]);
 
@@ -247,7 +240,7 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
               ) : isMulti(quizType) ? (
                 /* Multi-select: checkboxes */
                 <div className="space-y-0.5">
-                  {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                  { }
                   {options.map((opt: string, oi: number) => {
                     const correctAnswers = (correctAnswer || "").split(",").map((s: string) => s.trim());
                     const selectedAnswers = (selected || "").split(",").map((s: string) => s.trim()).filter(Boolean);
@@ -283,7 +276,7 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
               ) : hasOptions(options) ? (
                 /* Multiple Choice: clickable options */
                 <div className="space-y-0.5">
-                  {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                  { }
                   {options.map((opt: string, oi: number) => {
                     const isCorrect = oi === 0;
                     const isSelected = selected === opt;
