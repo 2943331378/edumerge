@@ -34,10 +34,10 @@
 
 推 `main` → GitHub Actions：
 
-1. `ci.yml`：后端 `mvn clean verify`（默认只跑单元测试）、前端 `tsc` / `lint` / `vitest` / `build` / bundle 预算 / Playwright E2E、运维脚本/Compose/Nginx 语法检查。
+1. `ci.yml`：后端 `mvn clean verify`（默认只跑单元测试）、前端 `tsc` / `lint` / `vitest` / `build`、运维脚本/Compose/Nginx 语法检查。
 2. **CI 成功后才触发** `deploy.yml`（`workflow_run`）；CI 失败/取消不会构建、不会上线。手动 `workflow_dispatch` 是应急通道。
 3. `deploy.yml`：checkout 触发 CI 的 `head_sha`，构建并推送 `latest` + `head_sha` 镜像。
-3. 部署 job：
+4. 部署 job：
    - `scp` 当前 commit 的 `scripts/deploy_prod.sh`、`check_migration_status.sh`、`backend/src/main/resources/db` 到 `/tmp/edumerge-deploy`；
    - SSH 执行 `scripts/deploy_prod.sh`；
    - 脚本依次做：DB 备份 → 迁移门禁 → 保留 `:previous` 镜像 → `docker compose pull` → 启动 → 健康检查；
