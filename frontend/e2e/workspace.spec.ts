@@ -22,7 +22,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function login(page: import("@playwright/test").Page) {
-  await page.goto("/login");
+  const response = await page.goto("/login");
+  expect(response?.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
   // dev 服务器按需编译：等 hydration 完成，避免点击落到原生 form submit（GET /login?username=...）
   await page.waitForLoadState("networkidle");
   await page.locator("#login-username").fill("testuser");
