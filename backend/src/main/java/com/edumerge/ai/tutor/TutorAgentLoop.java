@@ -1,5 +1,6 @@
 package com.edumerge.ai.tutor;
 
+import com.edumerge.common.util.ErrorMessages;
 import com.edumerge.ai.AiGeneratorBase;
 import com.edumerge.service.LearnerMemoryService;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
@@ -25,7 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -64,7 +65,7 @@ public class TutorAgentLoop {
 
     /** @return 最终回答文本（用于持久化），confirm/cancel/clarify/error 时返回 null */
     public String execute(ToolContext ctx, String userMessage, String docTitle,
-                        SseEventWriter writer, AtomicBoolean cancelled, SecurityContext sc) {
+                        SseEventWriter writer, BooleanSupplier isCancelled, SecurityContext sc) {
         long startTime = System.currentTimeMillis();
 
         // 首轮：生成工具 + 澄清工具（意图模糊时用于询问用户）
@@ -88,7 +89,7 @@ public class TutorAgentLoop {
         messages.add(new UserMessage(userMessage));
 
         for (int i = 0; i < maxIterations; i++) {
-            if (cancelled.get()) return null;
+            if (isCancelled.getAsBoolean()) return null;
             if (System.currentTimeMillis() - startTime > maxWallTimeMs) {
                 writer.writeError("Agent 执行超时，已中断");
                 return null;
@@ -109,7 +110,7 @@ public class TutorAgentLoop {
                                 .build()));
             } catch (Exception e) {
                 log.error("Agent LLM 调用失败: {}", e.getMessage());
-                writer.writeError("AI 服务暂时不可用: " + e.getMessage());
+                writer.writeError("AI 服务暂时不可用，请稍后重试（错误编号：" + ErrorMessages.traceRef() + "）");
                 return null;
             }
             long llmMs = System.currentTimeMillis() - iterStart;
@@ -119,11 +120,11 @@ public class TutorAgentLoop {
 
             if (!aiMessage.hasToolExecutionRequests()) {
                 log.info("Agent: iter={}, llm_ms={}, tools=0 → final_answer", i, llmMs);
-                return streamFinalAnswer(aiMessage.text(), messages, writer, cancelled, sc);
+                return streamFinalAnswer(aiMessage.text(), messages, writer, isCancelled, sc);
             }
 
             for (ToolExecutionRequest toolReq : aiMessage.toolExecutionRequests()) {
-                if (cancelled.get()) return null;
+                if (isCancelled.getAsBoolean()) return null;
                 String toolName = toolReq.name();
                 String displayName = toolRegistry.displayName(toolName);
                 var tool = toolRegistry.get(toolName);
@@ -162,11 +163,11 @@ public class TutorAgentLoop {
         }
 
         log.warn("Agent 达到最大迭代次数 {}", maxIterations);
-        return streamFinalAnswer(null, messages, writer, cancelled, sc);
+        return streamFinalAnswer(null, messages, writer, isCancelled, sc);
     }
 
     private String streamFinalAnswer(String directText, List<ChatMessage> messages,
-                                    SseEventWriter writer, AtomicBoolean cancelled, SecurityContext sc) {
+                                    SseEventWriter writer, BooleanSupplier isCancelled, SecurityContext sc) {
         if (directText != null && !directText.isBlank()) {
             writer.writeToken(directText);
             return directText;
@@ -203,7 +204,7 @@ public class TutorAgentLoop {
         }
 
         if (errorRef.get() != null && !writer.isCancelled()) {
-            writer.writeError("生成回答失败: " + errorRef.get().getMessage());
+            writer.writeError("生成回答失败，请稍后重试（错误编号：" + ErrorMessages.traceRef() + "）");
             return null;
         }
         return fullText.toString();

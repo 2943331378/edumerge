@@ -1,26 +1,17 @@
 package com.edumerge.ai.tutor;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
+import com.edumerge.web.sse.SseStream;
 
-@Slf4j
 public class SseEventWriter {
 
-    private final SseEmitter emitter;
-    private final AtomicBoolean cancelled;
-    private final ObjectMapper objectMapper;
+    private final SseStream stream;
 
-    public SseEventWriter(SseEmitter emitter, AtomicBoolean cancelled, ObjectMapper objectMapper) {
-        this.emitter = emitter;
-        this.cancelled = cancelled;
-        this.objectMapper = objectMapper;
+    public SseEventWriter(SseStream stream) {
+        this.stream = stream;
     }
 
     public void writeToken(String text) {
@@ -53,30 +44,14 @@ public class SseEventWriter {
 
     public void writeDoneAndComplete(String path, long latencyMs) {
         send(Map.of("done", Map.of("path", path, "latencyMs", latencyMs)));
-        try {
-            emitter.send(SseEmitter.event().data("[DONE]"));
-        } catch (Exception e) {
-            log.debug("SSE [DONE] 推送失败: {}", e.getMessage());
-        }
-        try { Thread.sleep(200); } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        try { emitter.complete(); } catch (Exception e) {
-            log.debug("SSE complete 失败: {}", e.getMessage());
-        }
+        stream.done();
     }
 
     public boolean isCancelled() {
-        return cancelled.get();
+        return stream.isCancelled();
     }
 
     private void send(Object data) {
-        if (cancelled.get()) return;
-        try {
-            emitter.send(SseEmitter.event().data(data));
-        } catch (IOException e) {
-            cancelled.set(true);
-            log.debug("SSE emit 失败, 标记取消: {}", e.getMessage());
-        }
+        stream.send(data);
     }
 }

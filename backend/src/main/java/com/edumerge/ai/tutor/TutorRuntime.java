@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicReference;
 
 @Slf4j
@@ -75,13 +75,13 @@ public class TutorRuntime {
 
     public void handle(String message, String docUuid, String sessionId, Long docId,
                        String activityType, String contextHint, TutorMode mode, String sectionId,
-                       SseEventWriter writer, AtomicBoolean cancelled, SecurityContext securityContext) {
+                       SseEventWriter writer, BooleanSupplier isCancelled, SecurityContext securityContext) {
         long start = System.currentTimeMillis();
         String runId = UUID.randomUUID().toString().substring(0, 8);
         MDC.put("runId", runId);
         try {
             _handle(runId, message, docUuid, sessionId, docId, activityType,
-                    contextHint, mode, sectionId, writer, cancelled, securityContext, start);
+                    contextHint, mode, sectionId, writer, isCancelled, securityContext, start);
         } finally {
             MDC.remove("runId");
         }
@@ -94,7 +94,7 @@ public class TutorRuntime {
      */
     public void handleSubject(String message, Long subjectId, List<String> subjectDocUuids, String sessionId,
                               String activityType, String contextHint, TutorMode mode,
-                              SseEventWriter writer, AtomicBoolean cancelled, SecurityContext securityContext,
+                              SseEventWriter writer, BooleanSupplier isCancelled, SecurityContext securityContext,
                               com.edumerge.service.SubjectService subjectService) {
         long start = System.currentTimeMillis();
         String runId = UUID.randomUUID().toString().substring(0, 8);
@@ -121,10 +121,10 @@ public class TutorRuntime {
 
             switch (intent) {
                 case FAST -> handleSubjectFast(message, subjectId, subjectDocUuids, sessionId,
-                        activityType, contextHint, mode, writer, cancelled, start);
+                        activityType, contextHint, mode, writer, isCancelled, start);
                 case AGENT -> handleSubjectAgent(message, subjectId, subjectDocUuids, sessionId,
                         subject != null ? subject.getName() : null,
-                        activityType, contextHint, mode, writer, cancelled, securityContext, start);
+                        activityType, contextHint, mode, writer, isCancelled, securityContext, start);
                 case CLARIFY -> handleClarify(runId, message, null, userId, writer, start);
             }
         } finally {
@@ -134,7 +134,7 @@ public class TutorRuntime {
 
     private void handleSubjectFast(String message, Long subjectId, List<String> docUuids, String sessionId,
                                    String activityType, String contextHint, TutorMode mode,
-                                   SseEventWriter writer, AtomicBoolean cancelled, long start) {
+                                   SseEventWriter writer, BooleanSupplier isCancelled, long start) {
         writer.writeActivity("retrieve", "跨文档检索资料片段", "running", null);
 
         AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesRef = new AtomicReference<>(List.of());
@@ -193,14 +193,14 @@ public class TutorRuntime {
 
     private void handleSubjectAgent(String message, Long subjectId, List<String> docUuids, String sessionId,
                                     String subjectName, String activityType, String contextHint, TutorMode mode,
-                                    SseEventWriter writer, AtomicBoolean cancelled, SecurityContext sc, long start) {
+                                    SseEventWriter writer, BooleanSupplier isCancelled, SecurityContext sc, long start) {
         Long userId = null;
         try { userId = SecurityUtils.getCurrentUserId(); } catch (Exception ignored) {}
 
         ToolContext ctx = ToolContext.ofSubject(userId, subjectId, docUuids, sessionId, mode);
         SecurityContextHolder.setContext(sc);
         long agentStart = System.currentTimeMillis();
-        String answer = agentLoop.execute(ctx, message, subjectName, writer, cancelled, sc);
+        String answer = agentLoop.execute(ctx, message, subjectName, writer, isCancelled, sc);
         long agentMs = System.currentTimeMillis() - agentStart;
 
         // 持久化：doc_uuid 存 "subject:{id}" 标记（与 v1 学科对话一致）
@@ -230,7 +230,7 @@ public class TutorRuntime {
 
     private void _handle(String runId, String message, String docUuid, String sessionId, Long docId,
                        String activityType, String contextHint, TutorMode mode, String sectionId,
-                       SseEventWriter writer, AtomicBoolean cancelled, SecurityContext securityContext,
+                       SseEventWriter writer, BooleanSupplier isCancelled, SecurityContext securityContext,
                        long start) {
         // ═══════ 歧义检测（路由前）—— 所有消息必经此关 ═══════
         Long userId = null;
@@ -245,16 +245,16 @@ public class TutorRuntime {
 
         switch (intent) {
             case FAST -> handleFast(message, docUuid, sessionId, docId, activityType,
-                    contextHint, mode, sectionId, writer, cancelled, securityContext, start);
+                    contextHint, mode, sectionId, writer, isCancelled, securityContext, start);
             case AGENT -> handleAgent(message, docUuid, sessionId, docId, activityType,
-                    contextHint, mode, sectionId, writer, cancelled, securityContext, start);
+                    contextHint, mode, sectionId, writer, isCancelled, securityContext, start);
             case CLARIFY -> handleClarify(runId, message, docId, userId, writer, start);
         }
     }
 
     private void handleFast(String message, String docUuid, String sessionId, Long docId,
                             String activityType, String contextHint, TutorMode mode, String sectionId,
-                            SseEventWriter writer, AtomicBoolean cancelled, SecurityContext sc, long start) {
+                            SseEventWriter writer, BooleanSupplier isCancelled, SecurityContext sc, long start) {
         writer.writeActivity("retrieve", "检索文档片段", "running", null);
 
         AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesRef = new AtomicReference<>(List.of());
@@ -318,7 +318,7 @@ public class TutorRuntime {
 
     private void handleAgent(String message, String docUuid, String sessionId, Long docId,
                              String activityType, String contextHint, TutorMode mode, String sectionId,
-                             SseEventWriter writer, AtomicBoolean cancelled, SecurityContext sc, long start) {
+                             SseEventWriter writer, BooleanSupplier isCancelled, SecurityContext sc, long start) {
         String docTitle = null;
         if (docId != null) {
             try {
@@ -335,7 +335,7 @@ public class TutorRuntime {
         ToolContext ctx = ToolContext.ofDoc(userId, docId, docUuid, sessionId, mode);
         SecurityContextHolder.setContext(sc);
         long agentStart = System.currentTimeMillis();
-        String answer = agentLoop.execute(ctx, message, docTitle, writer, cancelled, sc);
+        String answer = agentLoop.execute(ctx, message, docTitle, writer, isCancelled, sc);
         long agentMs = System.currentTimeMillis() - agentStart;
 
         // 持久化对话记录，保持多轮历史

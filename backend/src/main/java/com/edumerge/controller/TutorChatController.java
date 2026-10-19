@@ -1,5 +1,6 @@
 package com.edumerge.controller;
 
+import com.edumerge.common.util.ErrorMessages;
 import com.edumerge.ai.tutor.PendingActionStore;
 import com.edumerge.ai.tutor.SseEventWriter;
 import com.edumerge.ai.tutor.ToolContext;
@@ -25,6 +26,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import com.edumerge.web.sse.SseStream;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -34,7 +36,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @RestController
@@ -109,13 +110,8 @@ public class TutorChatController {
             return err;
         }
 
-        SseEmitter emitter = new SseEmitter(600_000L);
         log.info("Tutor v2 流式请求: msgLen={}, mode={}", message.length(), mode);
-
-        AtomicBoolean cancelled = new AtomicBoolean(false);
-        emitter.onTimeout(() -> { cancelled.set(true); log.warn("Tutor SSE 超时 (600s)"); });
-        emitter.onError(t -> { cancelled.set(true); log.warn("Tutor SSE 错误: {}", t.getMessage()); });
-        emitter.onCompletion(() -> cancelled.set(true));
+        SseStream stream = SseStream.open(600_000L, response);
 
         SecurityContext securityContext = SecurityContextHolder.getContext();
 
@@ -143,34 +139,31 @@ public class TutorChatController {
 
         CompletableFuture.runAsync(() -> {
             SecurityContextHolder.setContext(securityContext);
-            SseEventWriter writer = new SseEventWriter(emitter, cancelled, objectMapper);
+            SseEventWriter writer = new SseEventWriter(stream);
             try {
                 if (finalSubjectUuids != null) {
                     tutorRuntime.handleSubject(finalMessage, finalSubjectId, finalSubjectUuids,
                             finalSessionId, finalActivityType, finalContextHint, finalMode,
-                            writer, cancelled, securityContext, subjectService);
+                            writer, stream::isCancelled, securityContext, subjectService);
                 } else {
                     tutorRuntime.handle(finalMessage, finalDocUuid, finalSessionId, finalDocId,
                             finalActivityType, finalContextHint, finalMode, finalSectionId,
-                            writer, cancelled, securityContext);
+                            writer, stream::isCancelled, securityContext);
                 }
             } catch (Exception e) {
                 log.error("Tutor v2 异常: {}", e.getMessage(), e);
                 if (!writer.isCancelled()) {
-                    writer.writeError("系统异常: " + (e.getMessage() != null ? e.getMessage() : "未知错误"));
+                    writer.writeError(ErrorMessages.internal());
                     writer.writeDoneAndComplete("ERROR", 0);
                 }
             }
         }, asyncExecutor);
 
-        return emitter;
+        return stream.emitter();
     }
 
     @PostMapping(value = "/actions/confirm", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter confirmAction(@RequestBody ConfirmActionRequest body, HttpServletResponse response) {
-        response.setHeader("Cache-Control", "no-cache");
-        response.setHeader("X-Accel-Buffering", "no");
-
         String actionId = body.getActionId();
         if (actionId == null || actionId.isBlank()) {
             SseEmitter err = new SseEmitter();
@@ -196,17 +189,13 @@ public class TutorChatController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权执行此操作");
         }
 
-        SseEmitter emitter = new SseEmitter(600_000L);
-        AtomicBoolean cancelled = new AtomicBoolean(false);
-        emitter.onTimeout(() -> cancelled.set(true));
-        emitter.onError(t -> cancelled.set(true));
-        emitter.onCompletion(() -> cancelled.set(true));
+        SseStream confirmStream = SseStream.open(600_000L, response);
 
         SecurityContext sc = SecurityContextHolder.getContext();
 
         CompletableFuture.runAsync(() -> {
             SecurityContextHolder.setContext(sc);
-            SseEventWriter writer = new SseEventWriter(emitter, cancelled, objectMapper);
+            SseEventWriter writer = new SseEventWriter(confirmStream);
             long start = System.currentTimeMillis();
             try {
                 String displayName = toolRegistry.displayName(action.toolName());
@@ -233,13 +222,13 @@ public class TutorChatController {
             } catch (Exception e) {
                 log.error("确认执行失败: {}", e.getMessage(), e);
                 if (!writer.isCancelled()) {
-                    writer.writeError("执行失败: " + e.getMessage());
+                    writer.writeError("执行失败，请稍后重试（错误编号：" + ErrorMessages.traceRef() + "）");
                     writer.writeDoneAndComplete("ERROR", System.currentTimeMillis() - start);
                 }
             }
         }, asyncExecutor);
 
-        return emitter;
+        return confirmStream.emitter();
     }
 
     /** 生成完成后发送 DRILL 内嵌答题数据 */

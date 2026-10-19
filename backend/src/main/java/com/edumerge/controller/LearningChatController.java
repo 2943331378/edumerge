@@ -1,5 +1,6 @@
 package com.edumerge.controller;
 
+import com.edumerge.common.util.ErrorMessages;
 import com.edumerge.ai.AiRagService;
 import com.edumerge.dto.ChatContextResponse;
 import com.edumerge.dto.ChatStreamRequest;
@@ -30,6 +31,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import com.edumerge.web.sse.SseStream;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -83,9 +85,6 @@ public class LearningChatController {
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestBody ChatStreamRequest body,
                               HttpServletResponse response) {
-        response.setHeader("Cache-Control", "no-cache");
-        response.setHeader("X-Accel-Buffering", "no");
-
         String message = body.getMessage();
         String documentId = body.getDocumentId();
         String sessionIdStr = body.getSessionId();
@@ -138,37 +137,31 @@ public class LearningChatController {
             return err;
         }
 
-        SseEmitter emitter = new SseEmitter(600_000L);
         log.info("流式对话请求: msgLen={}, documentId='{}', mode={}", message.length(), finalDocId, mode);
-
-        AtomicBoolean cancelled = new AtomicBoolean(false);
-        AtomicBoolean completed = new AtomicBoolean(false);
-        emitter.onTimeout(() -> { cancelled.set(true); log.warn("SSE 超时 (600s)"); });
-        emitter.onError(throwable -> { cancelled.set(true); log.warn("SSE 连接错误: {}", throwable.getMessage()); });
-        emitter.onCompletion(() -> { cancelled.set(true); log.debug("SSE 连接关闭，标记取消"); });
+        SseStream sseStream = SseStream.open(600_000L, response);
 
         SecurityContext securityContext = SecurityContextHolder.getContext();
 
         CompletableFuture.runAsync(() -> {
             SecurityContextHolder.setContext(securityContext);
             try {
-                if (cancelled.get()) return;
+                if (sseStream.isCancelled()) return;
 
                 // Activity: 检索开始
-                emit(emitter, cancelled, Map.of("activity", Map.of(
+                sseStream.send(Map.of("activity", Map.of(
                         "kind", "retrieve", "title", "检索文档片段", "status", "running")));
 
                 AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesRef = new AtomicReference<>(List.of());
                 StreamingChatResponseHandler streamHandler = new StreamingChatResponseHandler() {
                             @Override
                             public void onPartialResponse(String token) {
-                                if (!cancelled.get()) emit(emitter, cancelled, Map.of("token", token));
+                                if (!sseStream.isCancelled()) sseStream.send(Map.of("token", token));
                             }
 
                             @Override
                             public void onCompleteResponse(ChatResponse aiResponse) {
                                 try {
-                                    if (cancelled.get()) { sendDoneAndComplete(emitter, response, completed); return; }
+                                    if (sseStream.isCancelled()) { sseStream.done(); return; }
                                     List<EmbeddingMatch<TextSegment>> streamedMatches = matchesRef.get();
                                     List<Map<String, Object>> sources = streamedMatches.stream()
                                             .map(m -> Map.<String, Object>of(
@@ -176,11 +169,11 @@ public class LearningChatController {
                                                     "content", m.embedded().text(),
                                                     "score", m.score()))
                                             .toList();
-                                    emit(emitter, cancelled, Map.of("sources", sources));
-                                    sendDoneAndComplete(emitter, response, completed);
+                                    sseStream.send(Map.of("sources", sources));
+                                    sseStream.done();
                                 } catch (Exception e) {
                                     log.error("SSE onComplete 异常: {}", e.getMessage(), e);
-                                    sendDoneAndComplete(emitter, response, completed);
+                                    sseStream.done();
                                 }
                             }
 
@@ -188,12 +181,12 @@ public class LearningChatController {
                             public void onError(Throwable error) {
                                 try {
                                     log.error("流式生成错误: {}", error.getMessage(), error);
-                                    if (cancelled.get()) { sendDoneAndComplete(emitter, response, completed); return; }
-                                    emit(emitter, cancelled, Map.of("error", error.getMessage() != null ? error.getMessage() : "未知错误"));
-                                    sendDoneAndComplete(emitter, response, completed);
+                                    if (sseStream.isCancelled()) { sseStream.done(); return; }
+                                    sseStream.send(Map.of("error", ErrorMessages.internal()));
+                                    sseStream.done();
                                 } catch (Exception e) {
                                     log.error("SSE onError 异常: {}", e.getMessage(), e);
-                                    sendDoneAndComplete(emitter, response, completed);
+                                    sseStream.done();
                                 }
                             }
                 };
@@ -208,7 +201,7 @@ public class LearningChatController {
                 }
 
                 // Activity: 检索完成
-                if (!cancelled.get()) {
+                if (!sseStream.isCancelled()) {
                     List<EmbeddingMatch<TextSegment>> matches = matchesRef.get();
                     double maxScore = matches.stream().mapToDouble(EmbeddingMatch::score).max().orElse(0);
                     AiRagService.RetrievalTiming timing = aiRagService.getLastRetrievalTiming();
@@ -216,20 +209,20 @@ public class LearningChatController {
                     if (timing != null) {
                         detail += " · 耗时 " + timing.totalMs() + "ms";
                     }
-                    emit(emitter, cancelled, Map.of("activity", Map.of(
+                    sseStream.send(Map.of("activity", Map.of(
                             "kind", "retrieve", "title", "检索完成", "status", "done",
                             "detail", detail)));
                 }
             } catch (Exception e) {
                 log.error("流式对话异常: {}", e.getMessage(), e);
-                if (!cancelled.get()) {
-                    emit(emitter, cancelled, Map.of("error", "系统异常: " + (e.getMessage() != null ? e.getMessage() : "未知错误")));
+                if (!sseStream.isCancelled()) {
+                    sseStream.send(Map.of("error", ErrorMessages.internal()));
                 }
-                sendDoneAndComplete(emitter, response, completed);
+                sseStream.done();
             }
         }, asyncExecutor);
 
-        return emitter;
+        return sseStream.emitter();
     }
 
     @GetMapping("/v2/context")
@@ -370,33 +363,5 @@ public class LearningChatController {
         return sb.toString();
     }
 
-    private void emit(SseEmitter emitter, AtomicBoolean cancelled, Object data) {
-        try {
-            emitter.send(SseEmitter.event().data(data));
-        } catch (IOException e) {
-            cancelled.set(true);
-            log.debug("SSE emit 失败, 标记取消: {}", e.getMessage());
-        }
-    }
 
-    private void sendDoneAndComplete(SseEmitter emitter, HttpServletResponse response, AtomicBoolean doneGuard) {
-        if (!doneGuard.compareAndSet(false, true)) return;
-        try {
-            emitter.send(SseEmitter.event().data("[DONE]"));
-        } catch (Exception e) {
-            log.debug("SSE [DONE] 推送失败: {}", e.getMessage());
-        }
-        try {
-            response.flushBuffer();
-        } catch (Exception e) {
-            log.debug("SSE flush 失败: {}", e.getMessage());
-        }
-        try { Thread.sleep(200); } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            log.debug("SSE delay interrupted");
-        }
-        try { emitter.complete(); } catch (Exception e) {
-            log.debug("SSE complete 失败: {}", e.getMessage());
-        }
-    }
 }

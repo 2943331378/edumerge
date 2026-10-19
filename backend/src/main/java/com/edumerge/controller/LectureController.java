@@ -17,6 +17,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import com.edumerge.web.sse.SseStream;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -27,7 +28,6 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -37,6 +37,9 @@ import java.util.concurrent.atomic.AtomicLong;
 @RestController
 @RequestMapping("/lectures")
 public class LectureController {
+
+    /** SSE 心跳间隔：远小于 nginx 默认 60s 空闲超时 */
+    private static final long HEARTBEAT_INTERVAL_MS = 15_000L;
 
     private final LectureService lectureService;
     private final ExecutorService asyncExecutor;
@@ -125,18 +128,16 @@ public class LectureController {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "今日讲解文稿生成次数已达上限");
         }
 
-        SseEmitter emitter = new SseEmitter(1_800_000L);
-        AtomicBoolean cancelled = new AtomicBoolean(false);
-        AtomicBoolean completed = new AtomicBoolean(false);
-        Object emitterLock = new Object();
+        // 逐帧 flush + 心跳：讲解文稿单场景生成耗时长，需要即时可见并防止代理空闲断连
+        SseStream stream = SseStream.open(1_800_000L, response, true);
         SecurityContext securityContext = SecurityContextHolder.getContext();
-        startHeartbeat(emitter, emitterLock, cancelled, completed, response);
+        stream.startHeartbeat(asyncExecutor, HEARTBEAT_INTERVAL_MS);
 
         CompletableFuture.runAsync(() -> {
             SecurityContextHolder.setContext(securityContext);
             try {
                 Lecture result = lectureService.generateStreaming(lectureId, evt -> {
-                    if (cancelled.get()) {
+                    if (stream.isCancelled()) {
                         throw new RuntimeException("client disconnected, abort lecture generation");
                     }
                     Map<String, Object> payload = new java.util.LinkedHashMap<>();
@@ -146,10 +147,10 @@ public class LectureController {
                     payload.put("status", evt.status());
                     payload.put("error", evt.error() != null ? evt.error() : "");
                     payload.put("scene", evt.scene());
-                    emit(emitter, emitterLock, cancelled, response, payload);
+                    stream.send(payload);
                 });
 
-                if (!cancelled.get()) {
+                if (!stream.isCancelled()) {
                     List<Integer> failedScenes = new ArrayList<>();
                     if (result.getStatus() != null
                             && (LectureService.STATUS_PARTIAL.equals(result.getStatus())
@@ -169,71 +170,29 @@ public class LectureController {
                             "status", result.getStatus(),
                             "totalScenes", result.getTotalScenes() != null ? result.getTotalScenes() : 0,
                             "failedScenes", failedScenes);
-                    emit(emitter, emitterLock, cancelled, response, done);
+                    stream.send(done);
                 }
             } catch (Exception e) {
                 log.error("讲解文稿流式生成异常: lectureId={}, error={}", lectureId, e.getMessage(), e);
-                if (!cancelled.get()) {
-                    emit(emitter, emitterLock, cancelled, response, Map.of("type", "error", "message", "生成失败，请稍后重试"));
+                if (!stream.isCancelled()) {
+                    stream.send(Map.of("type", "error", "message", "生成失败，请稍后重试"));
                 }
             } finally {
                 if (lectureId != null) {
                     try { lectureService.finalizeInterrupted(lectureId); } catch (Exception ignored) {}
                 }
-                sendDoneAndComplete(emitter, emitterLock, response, completed);
+                stream.done();
             }
         }, asyncExecutor).whenComplete((v, ex) -> {
             if (ex != null) log.error("讲解文稿异步任务异常: lectureId={}", lectureId, ex);
             lectureService.endGeneration(lecture.getDocId());
-            sendDoneAndComplete(emitter, emitterLock, response, completed);
+            stream.done();
         });
 
-        return emitter;
+        return stream.emitter();
     }
 
-    private void emit(SseEmitter emitter, Object lock, AtomicBoolean cancelled,
-                      HttpServletResponse response, Object data) {
-        try {
-            synchronized (lock) {
-                emitter.send(SseEmitter.event().data(data));
-                if (response != null) response.flushBuffer();
-            }
-        } catch (IOException e) {
-            cancelled.set(true);
-        }
-    }
 
-    private void startHeartbeat(SseEmitter emitter, Object lock, AtomicBoolean cancelled,
-                                AtomicBoolean completed, HttpServletResponse response) {
-        CompletableFuture.delayedExecutor(15, TimeUnit.SECONDS, asyncExecutor).execute(() -> {
-            if (cancelled.get() || completed.get()) return;
-            try {
-                synchronized (lock) {
-                    if (!completed.get()) {
-                        emitter.send(SseEmitter.event().comment("heartbeat"));
-                        if (response != null) response.flushBuffer();
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-            startHeartbeat(emitter, lock, cancelled, completed, response);
-        });
-    }
 
-    private void sendDoneAndComplete(SseEmitter emitter, Object lock,
-                                     HttpServletResponse response, AtomicBoolean guard) {
-        if (!guard.compareAndSet(false, true)) return;
-        try {
-            synchronized (lock) {
-                emitter.send(SseEmitter.event().data("[DONE]"));
-                if (response != null) response.flushBuffer();
-            }
-        } catch (Exception ignored) {
-        }
-        try { Thread.sleep(200); } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        try { emitter.complete(); } catch (Exception ignored) {}
-    }
 
 }
