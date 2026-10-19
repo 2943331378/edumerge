@@ -13,11 +13,14 @@ import com.edumerge.dto.SendRegisterCodeRequest;
 import com.edumerge.dto.ToggleAutoPrepareRequest;
 import com.edumerge.dto.UserResponse;
 import com.edumerge.entity.User;
+import com.edumerge.security.AuthCookieService;
 import com.edumerge.security.JwtUtils;
 import com.edumerge.security.SecurityUtils;
 import com.edumerge.service.EmailVerificationService;
 import com.edumerge.service.PasswordResetService;
 import com.edumerge.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
@@ -32,16 +35,19 @@ public class AuthController {
     private final PasswordResetService passwordResetService;
     private final EmailVerificationService emailVerificationService;
     private final com.edumerge.security.TokenBlacklistService tokenBlacklistService;
+    private final AuthCookieService authCookieService;
 
     public AuthController(UserService userService, JwtUtils jwtUtils,
                           PasswordResetService passwordResetService,
                           EmailVerificationService emailVerificationService,
-                          com.edumerge.security.TokenBlacklistService tokenBlacklistService) {
+                          com.edumerge.security.TokenBlacklistService tokenBlacklistService,
+                          AuthCookieService authCookieService) {
         this.userService = userService;
         this.jwtUtils = jwtUtils;
         this.passwordResetService = passwordResetService;
         this.emailVerificationService = emailVerificationService;
         this.tokenBlacklistService = tokenBlacklistService;
+        this.authCookieService = authCookieService;
     }
 
     /** 发送注册邮箱验证码 — 邮箱已注册则拒绝 */
@@ -52,7 +58,8 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public Result<LoginResponse> register(@Valid @RequestBody CreateUserRequest req) {
+    public Result<LoginResponse> register(@Valid @RequestBody CreateUserRequest req,
+                                          HttpServletResponse response) {
         if (userService.isUsernameTaken(req.getUsername())) {
             return Result.fail(ResultCode.USER_ALREADY_EXISTS.getCode(), "用户名已被注册");
         }
@@ -65,35 +72,47 @@ public class AuthController {
 
         User user = userService.register(req.getUsername(), req.getEmail(),
                 req.getPassword(), req.getDisplayName());
-        return Result.success("注册成功", buildLoginResponse(user));
+        return Result.success("注册成功", writeLoginResponse(response, user, true));
     }
 
     @PostMapping("/login")
-    public Result<LoginResponse> login(@Valid @RequestBody LoginRequest req) {
+    public Result<LoginResponse> login(@Valid @RequestBody LoginRequest req,
+                                       HttpServletResponse response) {
         User user = userService.login(req.getUsername(), req.getPassword());
         if (user == null) {
             return Result.fail(ResultCode.INVALID_CREDENTIALS.getCode(), "用户名或密码错误");
         }
-        log.info("用户登录成功: id={}, username={}", user.getId(), user.getUsername());
-        return Result.success("登录成功", buildLoginResponse(user));
+        boolean remember = !Boolean.FALSE.equals(req.getRememberMe());
+        log.info("用户登录成功: id={}, username={}, remember={}", user.getId(), user.getUsername(), remember);
+        return Result.success("登录成功", writeLoginResponse(response, user, remember));
     }
 
     /** 刷新 access token — 用 refresh token 换取新的 access token（同时轮换新 refresh token） */
     @PostMapping("/refresh")
-    public Result<LoginResponse> refresh(@Valid @RequestBody RefreshTokenRequest req) {
-        String refreshToken = req.getRefreshToken();
+    public Result<LoginResponse> refresh(@RequestBody(required = false) RefreshTokenRequest req,
+                                         HttpServletRequest request,
+                                         HttpServletResponse response) {
+        String refreshToken = req != null ? req.getRefreshToken() : null;
+        if (refreshToken == null || refreshToken.isBlank()) {
+            refreshToken = authCookieService.readRefreshToken(request);
+        }
         if (!jwtUtils.validateToken(refreshToken) || !jwtUtils.isRefreshToken(refreshToken)) {
+            authCookieService.clearAuthCookies(response);
             return Result.fail(ResultCode.INVALID_CREDENTIALS.getCode(), "refreshToken 无效或已过期");
         }
 
         Long userId = jwtUtils.getUserId(refreshToken);
         User user = userService.getById(userId);
         if (user == null) {
+            authCookieService.clearAuthCookies(response);
             return Result.fail(ResultCode.USER_NOT_EXIST.getCode(), "用户不存在");
         }
 
-        log.info("Token 刷新成功: userId={}", userId);
-        return Result.success("Token 刷新成功", buildLoginResponse(user));
+        // 旋转 refresh token：旧 token 拉黑，避免被重复使用
+        blacklistUntilExpiry(refreshToken);
+        boolean remember = !Boolean.FALSE.equals(jwtUtils.parseToken(refreshToken).get("remember", Boolean.class));
+        log.info("Token 刷新成功: userId={}, remember={}", userId, remember);
+        return Result.success("Token 刷新成功", writeLoginResponse(response, user, remember));
     }
 
     /**
@@ -103,13 +122,19 @@ public class AuthController {
     @PostMapping("/logout")
     public Result<Void> logout(@RequestHeader(value = org.springframework.http.HttpHeaders.AUTHORIZATION,
                                               required = false) String authHeader,
-                               @RequestBody(required = false) LogoutRequest req) {
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            blacklistUntilExpiry(authHeader.substring(7));
+                               @RequestBody(required = false) LogoutRequest req,
+                               HttpServletRequest request,
+                               HttpServletResponse response) {
+        String accessToken = authHeader != null && authHeader.startsWith("Bearer ")
+                ? authHeader.substring(7)
+                : authCookieService.readAccessToken(request);
+        blacklistUntilExpiry(accessToken);
+        String refreshToken = req != null ? req.getRefreshToken() : null;
+        if (refreshToken == null || refreshToken.isBlank()) {
+            refreshToken = authCookieService.readRefreshToken(request);
         }
-        if (req != null) {
-            blacklistUntilExpiry(req.getRefreshToken());
-        }
+        blacklistUntilExpiry(refreshToken);
+        authCookieService.clearAuthCookies(response);
         return Result.success("已登出", null);
     }
 
@@ -140,11 +165,18 @@ public class AuthController {
         return Result.success("密码重置成功，请使用新密码登录", null);
     }
 
-    private LoginResponse buildLoginResponse(User user) {
+    private LoginResponse writeLoginResponse(HttpServletResponse response, User user, boolean remember) {
+        LoginResponse body = buildLoginResponse(user, remember);
+        authCookieService.writeAuthCookies(response, body.getToken(), body.getRefreshToken(),
+                jwtUtils.getExpirationMs() / 1000, jwtUtils.getRefreshExpirationMs() / 1000, remember);
+        return body;
+    }
+
+    private LoginResponse buildLoginResponse(User user, boolean remember) {
         String role = user.getRole() != null ? user.getRole() : "USER";
         return LoginResponse.builder()
                 .token(jwtUtils.generateToken(user.getId(), user.getUsername(), role))
-                .refreshToken(jwtUtils.generateRefreshToken(user.getId(), user.getUsername(), role))
+                .refreshToken(jwtUtils.generateRefreshToken(user.getId(), user.getUsername(), role, remember))
                 .tokenType("Bearer")
                 .expiresIn(jwtUtils.getExpirationMs() / 1000)
                 .user(toResponse(user))

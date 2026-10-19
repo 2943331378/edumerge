@@ -29,7 +29,6 @@ import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
 import { saveProgress, loadProgress, clearProgress, quizProgressKey } from "@/lib/progressStorage";
 import { isAnswerMatch, isMultiCorrect, isAnsweredCorrect, isBlankAnswer } from "@/lib/answerJudge";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
-import { getStoredToken } from "@/lib/tokenStorage";
 import { track } from "@/lib/analytics";
 import { queryKeys } from "@/lib/queryKeys";
 import { useGenerationJob } from "@/hooks/useGenerationJob";
@@ -639,10 +638,10 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
             const lastPlan = Number(localStorage.getItem(planKey) ?? 0);
             if (Date.now() - lastPlan >= 10 * 60 * 1000) {
               localStorage.setItem(planKey, String(Date.now()));
-              const token = getStoredToken();
               fetch('/api/agent/plan', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
                 body: JSON.stringify({ trigger: 'quiz_completed' }),
               }).catch(() => { /* silent */ });
             }

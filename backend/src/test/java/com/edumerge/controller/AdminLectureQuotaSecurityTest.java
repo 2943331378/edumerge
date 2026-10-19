@@ -1,6 +1,7 @@
 package com.edumerge.controller;
 
 import com.edumerge.config.SecurityConfig;
+import com.edumerge.security.AuthCookieService;
 import com.edumerge.security.JwtAuthFilter;
 import com.edumerge.security.JwtUtils;
 import com.edumerge.security.TokenBlacklistService;
@@ -34,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         AdminLectureStatsController.class,
         SecurityConfig.class,
         JwtAuthFilter.class,
+        AuthCookieService.class,
         JwtUtils.class
 })
 class AdminLectureQuotaSecurityTest {

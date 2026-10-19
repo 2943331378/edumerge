@@ -56,12 +56,19 @@ test.describe("学习工作区主链路（API mock）", () => {
 
     await login(page);
     expect(state.uploaded).toBe(false);
+    // token 只存在于 HttpOnly Cookie，JS 既读不到也不应写入 localStorage
+    expect(await page.evaluate(() => localStorage.getItem("edumerge_token"))).toBeNull();
+    expect(await page.evaluate(() => document.cookie)).not.toContain("edumerge_token");
 
     await uploadDocument(page);
 
     expect(state.uploaded).toBe(true);
     await expect(page.getByText("向量空间")).toBeVisible();
     await expect(page.getByText("线性代数.md").first()).toBeVisible();
+
+    // 刷新后仅凭 HttpOnly Cookie 恢复登录态
+    await page.reload();
+    await expect(page.getByText("矩阵与行列式").first()).toBeVisible();
 
     // Overlay 原语：? 打开快捷键帮助，Esc 关闭
     await page.keyboard.press("?");
@@ -113,5 +120,23 @@ test.describe("学习工作区主链路（API mock）", () => {
     await expect(page.getByText("测验完成")).toBeVisible();
     await expect(page.getByText(/答对 1\/1/)).toBeVisible();
     expect(state.quizAttempts).toBe(1);
+  });
+
+  test("过期 Cookie 不会造成登录重定向循环", async ({ page, context }) => {
+    // exp=1600000000（2020 年）的 JWT，仅用于验证代理的过期判断
+    await context.addCookies([
+      {
+        name: "edumerge_token",
+        value: "eyJhbGciOiJub25lIn0.eyJleHAiOjE2MDAwMDAwMDB9.",
+        domain: "localhost",
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/landing/);
+    expect((await context.cookies()).some((c) => c.name === "edumerge_token")).toBe(false);
   });
 });

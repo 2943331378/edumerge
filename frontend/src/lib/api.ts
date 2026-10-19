@@ -2,41 +2,32 @@
  * API 抽象层 — 所有后端请求集中管理
  */
 
-import { getStoredToken } from "./tokenStorage";
-
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 
 export function getAuthHeaders(): Record<string, string> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (typeof window !== "undefined") {
-    const token = getStoredToken();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-  }
-  return headers;
+  // 认证凭证由 HttpOnly Cookie 自动携带；这里只保留内容类型。
+  return { "Content-Type": "application/json" };
 }
 
-/** 尝试用 refresh token 换取新的 access token，成功返回 true */
+/** 用 HttpOnly refresh cookie 换取新 access cookie，成功返回 true */
 let refreshPromise: Promise<boolean> | null = null;
 async function tryRefreshToken(): Promise<boolean> {
   // 防止并发刷新：多个 401 同时触发时只发一次 refresh 请求
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     try {
-      const rt = localStorage.getItem("edumerge_refresh_token") ?? sessionStorage.getItem("edumerge_refresh_token");
-      if (!rt) return false;
       const res = await fetch(`${BASE}/auth/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken: rt }),
+        credentials: "same-origin",
+        body: "{}",
       });
       const json = await res.json().catch(() => null);
-      if (json?.code !== 0 || !json?.data?.token) return false;
-      const useLocal = !!localStorage.getItem("edumerge_token");
+      if (!res.ok || json?.code !== 0 || !json?.data?.user) return false;
+      // 后端已轮换 HttpOnly cookie；只同步非敏感用户信息用于展示/记住登录。
+      const useLocal = !!localStorage.getItem("edumerge_user");
       const store = useLocal ? localStorage : sessionStorage;
-      store.setItem("edumerge_token", json.data.token);
-      if (json.data.refreshToken) store.setItem("edumerge_refresh_token", json.data.refreshToken);
       store.setItem("edumerge_user", JSON.stringify(json.data.user));
-      document.cookie = `edumerge_token=${encodeURIComponent(json.data.token)}; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Lax${typeof window !== "undefined" && window.location.protocol === "https:" ? "; Secure" : ""}`;
       return true;
     } catch {
       return false;
@@ -49,18 +40,23 @@ async function tryRefreshToken(): Promise<boolean> {
   }
 }
 
+let redirectingToLogin = false;
 function clearAuthAndRedirect() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || redirectingToLogin) return;
+  redirectingToLogin = true;
   localStorage.removeItem("edumerge_token");
   localStorage.removeItem("edumerge_refresh_token");
   localStorage.removeItem("edumerge_user");
   sessionStorage.removeItem("edumerge_token");
   sessionStorage.removeItem("edumerge_refresh_token");
   sessionStorage.removeItem("edumerge_user");
-  document.cookie = "edumerge_token=; path=/; max-age=0";
   // 整页跳转会抹掉 toast，改用标记在登录页落地后提示（用户需要知道"为什么被登出"）
   try { sessionStorage.setItem("edumerge_auth_expired", "1"); } catch { /* storage 不可用时静默 */ }
-  window.location.href = "/login";
+
+  const goLogin = () => { window.location.href = "/login"; };
+  // Cookie 是 HttpOnly，JS 无法删除；让后端清 Cookie 后再跳登录页，避免代理看到旧 Cookie 又弹回首页。
+  void logoutApi().finally(goLogin);
+  setTimeout(goLogin, 1500);
 }
 
 /**
@@ -69,11 +65,11 @@ function clearAuthAndRedirect() {
  */
 export async function logoutApi(): Promise<void> {
   try {
-    const rt = localStorage.getItem("edumerge_refresh_token") ?? sessionStorage.getItem("edumerge_refresh_token");
     await fetch(`${BASE}/auth/logout`, {
       method: "POST",
       headers: getAuthHeaders(),
-      body: JSON.stringify(rt ? { refreshToken: rt } : {}),
+      credentials: "same-origin",
+      body: "{}",
     });
   } catch {
     // 本地清理兜底，网络失败不阻断登出
@@ -110,6 +106,7 @@ export async function request<T>(url: string, options?: RequestInit, timeoutMs =
   try {
     const res = await fetch(`${BASE}${url}`, {
       headers: getAuthHeaders(),
+      credentials: "same-origin",
       ...options,
       signal,
     });
@@ -119,6 +116,7 @@ export async function request<T>(url: string, options?: RequestInit, timeoutMs =
         // 用新 token 重试原请求
         const retryRes = await fetch(`${BASE}${url}`, {
           headers: getAuthHeaders(),
+          credentials: "same-origin",
           ...options,
           signal,
         });
@@ -150,11 +148,11 @@ export async function request<T>(url: string, options?: RequestInit, timeoutMs =
  * 401 → 刷新 → 用新 token 重放一次; 刷新失败返回原 401 Response 由调用方处理。
  */
 export async function fetchWithTokenRefresh(url: string, init?: RequestInit): Promise<Response> {
-  let res = await fetch(url, init);
+  let res = await fetch(url, { credentials: "same-origin", ...init });
   if (res.status === 401) {
     const refreshed = await tryRefreshToken();
     if (refreshed) {
-      res = await fetch(url, { ...init, headers: getAuthHeaders() });
+      res = await fetch(url, { credentials: "same-origin", ...init });
     }
   }
   return res;
@@ -361,7 +359,6 @@ export async function regenerateDocumentOutline(docId: number): Promise<Document
 
 function uploadWithToken(
   file: File,
-  token: string | null,
   onProgress?: (percent: number) => void,
   signal?: AbortSignal,
 ): Promise<UploadResult> {
@@ -393,9 +390,13 @@ function uploadWithToken(
       } else {
         try {
           const json = JSON.parse(xhr.responseText);
-          reject(new Error(json.message ?? `HTTP ${xhr.status}`));
+          const error = new Error(json.message ?? `HTTP ${xhr.status}`) as Error & { status?: number };
+          error.status = xhr.status;
+          reject(error);
         } catch {
-          reject(new Error(`HTTP ${xhr.status}`));
+          const error = new Error(`HTTP ${xhr.status}`) as Error & { status?: number };
+          error.status = xhr.status;
+          reject(error);
         }
       }
     });
@@ -410,7 +411,7 @@ function uploadWithToken(
     });
 
     xhr.open("POST", `${BASE}/documents/upload`);
-    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.withCredentials = true;
     xhr.send(formData);
   });
 }
@@ -420,20 +421,19 @@ export async function uploadDocument(
   onProgress?: (percent: number) => void,
   signal?: AbortSignal,
 ): Promise<UploadResult> {
-  const token = typeof window !== "undefined" ? getStoredToken() : null;
   // 已取消的 signal 直接短路（不发起请求）
   if (signal?.aborted) throw new DOMException("上传已取消", "AbortError");
   try {
-    return await uploadWithToken(file, token, onProgress, signal);
+    return await uploadWithToken(file, onProgress, signal);
   } catch (err: unknown) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
-    // 401 → 尝试 token 刷新后重试一次
+    // 401 → 尝试 refresh cookie 后重试一次
+    const status = (err as { status?: number })?.status;
     const msg = err instanceof Error ? err.message : "";
-    if (msg.includes("401")) {
+    if (status === 401 || msg.includes("401")) {
       const refreshed = await tryRefreshToken();
       if (refreshed) {
-        const newToken = getStoredToken();
-        return uploadWithToken(file, newToken, onProgress, signal);
+        return uploadWithToken(file, onProgress, signal);
       }
       clearAuthAndRedirect();
     }
@@ -647,8 +647,7 @@ function xhrSSE<T>(
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
     xhr.setRequestHeader("Content-Type", "application/json");
-    const token = getStoredToken();
-    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.withCredentials = true;
 
     let processedLen = 0;
     let done = false;
@@ -1830,10 +1829,7 @@ export async function getStorageInfo(): Promise<StorageInfo> {
 }
 
 export async function exportUsersCsv(): Promise<Blob> {
-  const token = getStoredToken();
-  const res = await fetch(`${BASE}/admin/users/export`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const res = await fetch(`${BASE}/admin/users/export`, { credentials: "same-origin" });
   if (!res.ok) throw new Error("导出失败");
   return res.blob();
 }

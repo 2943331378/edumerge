@@ -48,6 +48,9 @@ langchain4j:
     embedding-api-key: ${AI_API_KEY}
 
 app:
+  auth:
+    # 生产必须走 HTTPS；若本地以 prod profile 跑 HTTP，可显式设 AUTH_COOKIE_SECURE=false
+    cookie-secure: ${AUTH_COOKIE_SECURE:true}
   ai:
     vision:
       base-url: ${VISION_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}

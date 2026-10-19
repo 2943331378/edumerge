@@ -1,11 +1,10 @@
 package com.edumerge.dto;
 
-import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 @Data
 public class RefreshTokenRequest {
 
-    @NotBlank(message = "缺少 refreshToken")
+    /** 兼容旧客户端；浏览器主路径从 HttpOnly Cookie 读取。 */
     private String refreshToken;
 }

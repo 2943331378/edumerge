@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { logoutApi } from "./api";
+import { logoutApi, request } from "./api";
 
 interface UserInfo {
   id: number;
@@ -27,19 +27,23 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-const TOKEN_KEY = "edumerge_token";
-const REFRESH_KEY = "edumerge_refresh_token";
+const LEGACY_TOKEN_KEY = "edumerge_token";
+const LEGACY_REFRESH_KEY = "edumerge_refresh_token";
 const USER_KEY = "edumerge_user";
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
+const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/landing", "/demo"];
 
-function setCookie(name: string, value: string, days = 7) {
-  const maxAge = days * 24 * 60 * 60;
-  const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${maxAge}; SameSite=Lax${secure}`;
+/** 浏览器主路径用 HttpOnly Cookie 认证；localStorage 只保存非敏感的用户展示信息。 */
+function clearLegacyTokens() {
+  localStorage.removeItem(LEGACY_TOKEN_KEY);
+  localStorage.removeItem(LEGACY_REFRESH_KEY);
+  sessionStorage.removeItem(LEGACY_TOKEN_KEY);
+  sessionStorage.removeItem(LEGACY_REFRESH_KEY);
 }
 
-function deleteCookie(name: string) {
-  document.cookie = `${name}=; path=/; max-age=0`;
+function isPublicPath() {
+  if (typeof window === "undefined") return true;
+  return PUBLIC_PATHS.some((p) => window.location.pathname.startsWith(p));
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -49,63 +53,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    // Check localStorage first (rememberMe=true), then sessionStorage (rememberMe=false)
-    const savedToken = localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY);
+    clearLegacyTokens();
+    // rememberMe=true 存 localStorage；false 存 sessionStorage。token 本身只存在于 HttpOnly Cookie。
     const savedUser = localStorage.getItem(USER_KEY) ?? sessionStorage.getItem(USER_KEY);
-    if (savedToken && savedUser) {
-      try {
-        const parsed: UserInfo = JSON.parse(savedUser);
-        // Check JWT expiry by decoding the payload
-        const payload = JSON.parse(atob(savedToken.split(".")[1]));
-        if (payload.exp && payload.exp * 1000 < Date.now()) {
-          throw new Error("Token expired");
-        }
-        setToken(savedToken);
-        setUser(parsed);
-      } catch {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(USER_KEY);
-        localStorage.removeItem(REFRESH_KEY);
-        sessionStorage.removeItem(TOKEN_KEY);
-        sessionStorage.removeItem(USER_KEY);
-        sessionStorage.removeItem(REFRESH_KEY);
-        deleteCookie(TOKEN_KEY);
-        import("sonner").then(({ toast }) => toast.error("登录已过期，请重新登录")).catch(() => {});
-      }
+    if (!savedUser) {
+      setLoading(false);
+      return;
+    }
+    try {
+      const parsed: UserInfo = JSON.parse(savedUser);
+      setToken("cookie");
+      setUser(parsed);
+    } catch {
+      localStorage.removeItem(USER_KEY);
+      sessionStorage.removeItem(USER_KEY);
     }
     setLoading(false);
+
+    // 受保护页面用后端校验 Cookie；401 会由 request() 统一跳登录页。
+    if (!isPublicPath()) {
+      void request<UserInfo>("/auth/profile").then((fresh) => setUser(fresh)).catch(() => {});
+    }
   }, []);
 
-  const saveAuth = useCallback((t: string, u: UserInfo, rt?: string, rememberMe = true) => {
+  const saveAuth = useCallback((u: UserInfo, rememberMe = true) => {
     // 换账号/重新登录时清空上一个用户的查询缓存（sessions/通知/看板等）
     queryClient.clear();
-    const storage = rememberMe ? localStorage : sessionStorage;
-    // Clear both storages first to avoid stale tokens
-    localStorage.removeItem(TOKEN_KEY);
+    clearLegacyTokens();
     localStorage.removeItem(USER_KEY);
-    localStorage.removeItem(REFRESH_KEY);
-    sessionStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(USER_KEY);
-    sessionStorage.removeItem(REFRESH_KEY);
-    storage.setItem(TOKEN_KEY, t);
+    const storage = rememberMe ? localStorage : sessionStorage;
     storage.setItem(USER_KEY, JSON.stringify(u));
-    if (rt) storage.setItem(REFRESH_KEY, rt);
-    setCookie(TOKEN_KEY, t, rememberMe ? 7 : 1);
-    setToken(t);
+    // 仅作为“已登录”布尔标记，不是凭证；页面权限由后端 Cookie 校验。
+    setToken("cookie");
     setUser(u);
   }, [queryClient]);
 
   const logout = useCallback(() => {
-    // 先通知服务端拉黑 token（best-effort），再清本地凭证
+    // 服务端拉黑 access/refresh 并清 HttpOnly Cookie（best-effort）
     void logoutApi();
     queryClient.clear();
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(REFRESH_KEY);
+    clearLegacyTokens();
     localStorage.removeItem(USER_KEY);
-    sessionStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(REFRESH_KEY);
     sessionStorage.removeItem(USER_KEY);
-    deleteCookie(TOKEN_KEY);
     setToken(null);
     setUser(null);
   }, [queryClient]);
@@ -114,7 +104,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await fetch(`${BASE}/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
+      credentials: "same-origin",
+      body: JSON.stringify({ username, password, rememberMe }),
     });
     if (res.status === 401) {
       logout();
@@ -128,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let json;
     try { json = await res.json(); } catch { throw new Error("服务器返回了无效的数据格式"); }
     if (json.code !== 0) throw new Error(json.message ?? "登录失败");
-    saveAuth(json.data.token, json.data.user, json.data.refreshToken, rememberMe);
+    saveAuth(json.data.user, rememberMe);
   }, [logout, saveAuth]);
 
   const sendRegisterCode = useCallback(async (email: string) => {
@@ -151,6 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await fetch(`${BASE}/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
       body: JSON.stringify({ username, email, password, displayName, code }),
     });
     if (res.status === 401) {
@@ -165,7 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let json;
     try { json = await res.json(); } catch { throw new Error("服务器返回了无效的数据格式"); }
     if (json.code !== 0) throw new Error(json.message ?? "注册失败");
-    saveAuth(json.data.token, json.data.user, json.data.refreshToken);
+    saveAuth(json.data.user, true);
   }, [logout, saveAuth]);
 
   const forgotPassword = useCallback(async (email: string) => {
@@ -212,6 +204,3 @@ export function useAuth() {
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");
   return ctx;
 }
-
-/** 获取当前存储的 token（保留兼容导出；实现已迁至 tokenStorage，避免循环依赖） */
-export { getStoredToken } from "./tokenStorage";

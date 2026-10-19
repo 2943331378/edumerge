@@ -394,10 +394,10 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
           onClick={async () => {
             const newVal = auth.user?.autoPrepare !== 0 ? 0 : 1;
             try {
-              const token = typeof window !== "undefined" ? localStorage.getItem("edumerge_token") ?? sessionStorage.getItem("edumerge_token") : null;
               await fetch(`${BASE}/auth/profile/auto-prepare`, {
                 method: "PUT",
-                headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                headers: { "Content-Type": "application/json" },
+                credentials: "same-origin",
                 body: JSON.stringify({ enabled: newVal === 1 }),
               });
               // Update local user state

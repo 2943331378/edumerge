@@ -21,10 +21,7 @@ describe("request", () => {
     vi.restoreAllMocks();
   });
 
-  it("401 时用 refresh token 换新 token 并重放原请求", async () => {
-    localStorage.setItem("edumerge_token", "old-token");
-    localStorage.setItem("edumerge_refresh_token", "refresh-token");
-
+  it("401 时用 HttpOnly refresh cookie 换新 cookie 并重放原请求", async () => {
     const fetchMock = vi
       .fn()
       // 原请求 401
@@ -48,10 +45,14 @@ describe("request", () => {
     await expect(request<{ id: number }[]>("/sessions")).resolves.toEqual([{ id: 1 }]);
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    const refreshInit = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(refreshInit.credentials).toBe("same-origin");
+    expect(refreshInit.body).toBe("{}");
     const retryInit = fetchMock.mock.calls[2][1] as RequestInit;
-    expect((retryInit.headers as Record<string, string>).Authorization).toBe("Bearer new-token");
-    expect(localStorage.getItem("edumerge_token")).toBe("new-token");
-    expect(localStorage.getItem("edumerge_refresh_token")).toBe("new-refresh-token");
+    expect((retryInit.headers as Record<string, string>).Authorization).toBeUndefined();
+    expect(retryInit.credentials).toBe("same-origin");
+    expect(localStorage.getItem("edumerge_token")).toBeNull();
+    expect(sessionStorage.getItem("edumerge_token")).toBeNull();
   });
 
   it("HTTP 2xx 但业务 code 非 0 时抛出后端 message", async () => {

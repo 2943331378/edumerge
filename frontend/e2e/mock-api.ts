@@ -137,6 +137,9 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "*",
 };
 
+const AUTH_SET_COOKIE = `edumerge_token=${TOKEN}; Path=/; HttpOnly; SameSite=Lax`;
+const AUTH_CLEAR_COOKIE = "edumerge_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax";
+
 function jsonBody(data: unknown) {
   return JSON.stringify({ code: 0, message: "ok", data });
 }
@@ -159,35 +162,78 @@ export async function installMockApi(page: Page): Promise<MockApiState> {
     const url = new URL(request.url());
     const path = url.pathname.replace(/^\/api/, "");
 
-    const json = (data: unknown, status = 200) =>
+    const json = (data: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
       route.fulfill({
         status,
         contentType: "application/json; charset=utf-8",
-        headers: CORS_HEADERS,
+        headers: { ...CORS_HEADERS, ...extraHeaders },
         body: jsonBody(data),
       });
+    const unauthorized = () =>
+      route.fulfill({
+        status: 401,
+        contentType: "application/json; charset=utf-8",
+        headers: CORS_HEADERS,
+        body: JSON.stringify({ code: 401, message: "未登录或登录已过期" }),
+      });
+    const isAuthed = () => (request.headers()["cookie"] ?? "").includes("edumerge_token=");
 
     // ── 认证 ──
     if (path === "/auth/login" && method === "POST") {
-      return json({
-        token: TOKEN,
-        refreshToken: "refresh-token-e2e",
-        user: {
-          id: 1,
-          username: "testuser",
-          email: "test@example.com",
-          displayName: "测试用户",
-          role: "USER",
+      return json(
+        {
+          token: TOKEN,
+          refreshToken: "refresh-token-e2e",
+          user: {
+            id: 1,
+            username: "testuser",
+            email: "test@example.com",
+            displayName: "测试用户",
+            role: "USER",
+            autoPrepare: 1,
+          },
         },
+        200,
+        { "set-cookie": AUTH_SET_COOKIE },
+      );
+    }
+    if (path === "/auth/profile" && method === "GET") {
+      if (!isAuthed()) return unauthorized();
+      return json({
+        id: 1,
+        username: "testuser",
+        email: "test@example.com",
+        displayName: "测试用户",
+        role: "USER",
+        autoPrepare: 1,
       });
     }
-    if (path === "/auth/logout") return json(null);
+    if (path === "/auth/logout") {
+      return json(null, 200, { "set-cookie": AUTH_CLEAR_COOKIE });
+    }
     if (path === "/auth/refresh") {
-      return json({ token: TOKEN, refreshToken: "refresh-token-e2e" });
+      if (!isAuthed()) return unauthorized();
+      return json(
+        {
+          token: TOKEN,
+          refreshToken: "refresh-token-e2e",
+          user: {
+            id: 1,
+            username: "testuser",
+            email: "test@example.com",
+            displayName: "测试用户",
+            role: "USER",
+            autoPrepare: 1,
+          },
+        },
+        200,
+        { "set-cookie": AUTH_SET_COOKIE },
+      );
     }
 
     // ── 文档 / 会话 ──
     if (path === "/sessions" && method === "GET") {
+      if (!isAuthed()) return unauthorized();
       return json(state.uploaded ? [SESSION] : []);
     }
     if (path === "/documents/upload" && method === "POST") {

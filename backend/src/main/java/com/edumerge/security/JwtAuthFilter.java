@@ -23,10 +23,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtUtils jwtUtils;
     private final TokenBlacklistService tokenBlacklistService;
+    private final AuthCookieService authCookieService;
 
-    public JwtAuthFilter(JwtUtils jwtUtils, TokenBlacklistService tokenBlacklistService) {
+    public JwtAuthFilter(JwtUtils jwtUtils, TokenBlacklistService tokenBlacklistService,
+                         AuthCookieService authCookieService) {
         this.jwtUtils = jwtUtils;
         this.tokenBlacklistService = tokenBlacklistService;
+        this.authCookieService = authCookieService;
     }
 
     @Override
@@ -61,6 +64,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(header) && header.startsWith("Bearer ")) {
             return header.substring(7);
         }
-        return null;
+        // 浏览器主路径：HttpOnly Cookie（JS 不可读），Authorization 仅保留旧客户端兼容
+        return authCookieService.readAccessToken(request);
     }
 }
