@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.BufferedInputStream;
@@ -56,6 +57,8 @@ public class DocumentService {
     private final ConversationMapper conversationMapper;
     private final ChatHistoryMapper chatHistoryMapper;
     private final SubjectService subjectService;
+    /** 用于把「写库」与「文件/网络 IO」分离的事务模板（见 upload/delete） */
+    private final TransactionTemplate transactionTemplate;
 
     @Autowired
     public DocumentService(DocumentMapper documentMapper, DocumentChunkMapper documentChunkMapper,
@@ -69,7 +72,7 @@ public class DocumentService {
                            StudyNoteMapper studyNoteMapper, MindMapMapper mindMapMapper,
                            FlowNoteMapper flowNoteMapper, CardDeckMapper cardDeckMapper,
                            ConversationMapper conversationMapper, ChatHistoryMapper chatHistoryMapper,
-                           SubjectService subjectService) {
+                           SubjectService subjectService, TransactionTemplate transactionTemplate) {
         this.documentMapper = documentMapper;
         this.documentChunkMapper = documentChunkMapper;
         this.sessionMapper = sessionMapper;
@@ -91,6 +94,7 @@ public class DocumentService {
         this.conversationMapper = conversationMapper;
         this.chatHistoryMapper = chatHistoryMapper;
         this.subjectService = subjectService;
+        this.transactionTemplate = transactionTemplate;
     }
 
     // ═══════ CRUD ═══════
@@ -164,6 +168,23 @@ public class DocumentService {
         if (message != null) doc.setStatusMessage(message);
         documentMapper.updateById(doc);
         log.info("文档状态已更新: id={}, status={}", id, status);
+    }
+
+    /**
+     * 查询长时间未推进的文档（UPLOADING / PROCESSING 且 updated_at 早于 cutoff）。
+     *
+     * <p>用于崩溃恢复：进程重启时未 ack 的消息虽会被 broker 重投，
+     * 但若消息已 ack 而进程在处理中崩溃、或 broker 数据丢失，文档就会永远停在中间态。
+     * 由定时任务扫出来置 FAILED，给用户一个可重试的出口。
+     */
+    @Transactional(readOnly = true)
+    public List<Document> listStuckProcessing(java.time.LocalDateTime cutoff, int limit) {
+        return documentMapper.selectList(
+                new LambdaQueryWrapper<Document>()
+                        .in(Document::getStatus, List.of("UPLOADING", "PROCESSING"))
+                        .lt(Document::getUpdatedAt, cutoff)
+                        .orderByAsc(Document::getUpdatedAt)
+                        .last("LIMIT " + limit));
     }
 
     @Transactional
@@ -285,31 +306,51 @@ public class DocumentService {
         // 1.12 删除文档大纲
         outlineService.deleteByDocId(id);
 
-        // 2. 删除 Milvus 向量
-        if (doc.getDocumentId() != null && !doc.getDocumentId().isBlank()) {
-            try {
-                milvusEmbeddingStore.deleteByDocumentId(doc.getDocumentId());
-            } catch (Exception e) {
-                log.warn("Milvus 向量删除失败（可能集合中无此文档数据）: {}", e.getMessage());
-            }
-        }
-
-        // 3. 删除 MySQL 切片记录
+        // 2. 删除 MySQL 切片记录
         documentChunkMapper.delete(new LambdaQueryWrapper<DocumentChunk>()
                 .eq(DocumentChunk::getDocumentId, id));
 
-        // 4. 删除物理文件
-        if (doc.getFilePath() != null) {
-            try {
-                Files.deleteIfExists(Path.of(doc.getFilePath()));
-            } catch (IOException e) {
-                log.warn("文件删除失败: {}", e.getMessage());
-            }
-        }
-
-        // 5. 软删除文档记录
+        // 3. 软删除文档记录
         documentMapper.deleteById(id);
+
+        // 4. 外部副作用（Milvus 向量 / 磁盘文件）必须放在事务提交之后
+        //    原因：若提交失败（唯一索引冲突、连接断、死锁），此刻已删掉的向量与文件是
+        //    不可恢复的 —— 用户会得到一个“删了但还在、点开又什么都没有”的僵尸文档。
+        //    放在 afterCommit：数据库先赢，外部资源后跟。
+        final String documentUuid = doc.getDocumentId();
+        final String filePathToDelete = doc.getFilePath();
+        runAfterCommit(() -> {
+            if (documentUuid != null && !documentUuid.isBlank()) {
+                try {
+                    milvusEmbeddingStore.deleteByDocumentId(documentUuid);
+                } catch (Exception e) {
+                    log.warn("Milvus 向量删除失败（可能集合中无此文档数据）: {}", e.getMessage());
+                }
+            }
+            if (filePathToDelete != null) {
+                try {
+                    Files.deleteIfExists(Path.of(filePathToDelete));
+                } catch (IOException e) {
+                    log.warn("文件删除失败: {}", e.getMessage());
+                }
+            }
+        });
+
         log.info("文档已删除: id={}, fileName={}", id, doc.getFileName());
+    }
+
+    /** 事务已提交后才执行外部副作用；无事务时直接执行 */
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     // ═══════ 重试处理 ═══════
@@ -390,11 +431,14 @@ public class DocumentService {
     /**
      * 上传文档：保存文件 → 创建文档记录 → 创建会话 → 发送向量化任务
      *
+     * <p><b>事务边界</b>：本方法<b>不加</b> {@code @Transactional}。文件落盘是几十 MB 的
+     * 阻塞 IO，包在事务里会长时间占用一个数据库连接；因此只把「文档 + 会话」两次写库
+     * 圈进 {@link TransactionTemplate}，IO 与 MQ 发送都在事务外。写库失败时补删刚落的文件。
+     *
      * @return 包含 documentId, sessionId, fileName, size, status 的 Map
      * @throws IllegalArgumentException 文件校验失败
      * @throws IOException              文件保存失败
      */
-    @Transactional
     public Map<String, Object> upload(String originalName, long fileSize, InputStream inputStream) {
         String extension = getSupportedExtension(originalName);
         if (extension == null) {
@@ -477,30 +521,35 @@ public class DocumentService {
                 .filePath(filePath.toString())
                 .status("UPLOADING")
                 .build();
-        create(doc);
 
-        Session session = sessionService.create(userId, doc.getId(), doc.getTitle());
-
-        // 事务提交后再发送 MQ 消息，避免事务回滚时消费者处理不存在的文档
-        final String finalUuid = uuid;
-        final String finalPath = filePath.toString();
-        final String finalName = safeName;
-        final Long finalDocId = doc.getId();
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                try {
-                    boolean sent = embeddingProducer.sendEmbeddingTask(finalUuid, finalPath, finalName, userId);
-                    if (!sent) {
-                        updateStatus(finalDocId, "FAILED", null, null, "消息队列不可用，请稍后重试");
-                        log.error("上传消息发送失败, 已回滚状态为 FAILED: docId={}", finalDocId);
-                    }
-                } catch (Exception e) {
-                    log.error("afterCommit 发送 MQ 异常, 尝试回滚状态为 FAILED: docId={}", finalDocId, e);
-                    try { updateStatus(finalDocId, "FAILED", null, null, "发送异常: " + e.getMessage()); } catch (Exception ignored) {}
-                }
+        // 仅这段属于事务：两次 INSERT，不含任何磁盘/网络 IO
+        Session session;
+        try {
+            session = transactionTemplate.execute(status -> {
+                create(doc);
+                return sessionService.create(userId, doc.getId(), doc.getTitle());
+            });
+        } catch (RuntimeException e) {
+            // 写库失败 → 回滚刚才落的文件，不要留下孤儿文件
+            try {
+                Files.deleteIfExists(filePath);
+            } catch (IOException ioEx) {
+                log.warn("回滚已上传文件失败: {}", ioEx.getMessage());
             }
-        });
+            throw e;
+        }
+
+        // 事务已提交（上面的 execute 返回即已提交）→ 再发 MQ，消费者看不到不存在的文档
+        try {
+            boolean sent = embeddingProducer.sendEmbeddingTask(uuid, filePath.toString(), safeName, userId);
+            if (!sent) {
+                updateStatus(doc.getId(), "FAILED", null, null, "消息队列不可用，请稍后重试");
+                log.error("上传消息发送失败, 已回滚状态为 FAILED: docId={}", doc.getId());
+            }
+        } catch (Exception e) {
+            log.error("发送 MQ 异常, 尝试回滚状态为 FAILED: docId={}", doc.getId(), e);
+            try { updateStatus(doc.getId(), "FAILED", null, null, "发送异常: " + e.getMessage()); } catch (Exception ignored) {}
+        }
 
         return Map.of(
                 "documentId", uuid,
