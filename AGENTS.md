@@ -154,6 +154,13 @@ password: test123
 
 ## 测试规范
 
+- **两条命令，两种语义**，别混：
+  - `mvn test`：默认只跑单元测试（不依赖 MySQL/Milvus/Redis），**必须在干净机器上为绿**。
+  - `mvn test -Pintegration`：额外跑 `@Tag("integration")` 的用例（需本机基础设施）。
+- **新增依赖基础设施的测试必须打 `@Tag("integration")`**，否则会把默认套件打红（历史上
+  `EduMergeApplicationTests` / `AdminLectureQuotaSecurityTest` 就是这样长期红着，等于没跑）。
+  能改成 `@WebMvcTest` 切片的一律改切片（参考 `AdminLectureQuotaSecurityTest`）。
+
 - 后端测试使用 JUnit 5 与 Mockito。测试方法名应描述行为，例如 `generateStreaming_persistsAndNotifiesPerBatch`。
 - 前端测试使用 Vitest、Testing Library 与 jsdom，文件命名为 `*.test.ts` 或 `*.test.tsx`。
 - 单元测试不应依赖真实 AI 模型或基础设施，AI 服务、数据库和网络调用应使用 mock。

@@ -3,7 +3,7 @@ package com.edumerge.mapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.entity.ConceptMastery;
 import com.edumerge.entity.AgentRunState;
-import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,9 +14,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Mapper 集成测试 — 验证 MyBatis-Plus CRUD 正确性
- * 需要 Spring 上下文 + 真实数据库
+ *
+ * <p>需要 Spring 上下文 + 真实数据库/Milvus，因此打 {@code integration} 标签：
+ * 默认 {@code mvn test} 不跑，{@code mvn test -Pintegration} 才跑。
  */
-@Disabled("Requires database — run when DB is available")
+@Tag("integration")
 @SpringBootTest
 class ConceptMasteryMapperTest {
 

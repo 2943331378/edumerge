@@ -23,6 +23,9 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <langchain4j.version>1.12.1</langchain4j.version>
         <milvus-java-sdk.version>2.4.4</milvus-java-sdk.version>
+        <!-- 测试分层：默认只跑不依赖 MySQL/Milvus/Redis 的单元测试。
+             @Tag("integration") 的用例需要真实基础设施，用 `mvn test -Pintegration` 跑。 -->
+        <test.excludedGroups>integration</test.excludedGroups>
     </properties>
 
     <dependencies>
@@ -247,6 +250,14 @@
 
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <excludedGroups>${test.excludedGroups}</excludedGroups>
+                </configuration>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
                     <source>17</source>
@@ -258,4 +269,15 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- `mvn test -Pintegration`：跑全量测试，需要本机有 MySQL / Milvus / Redis。
+             用不存在的标签占位（而不是留空），避免部分 surefire 版本把空值当作"排除全部"。 -->
+        <profile>
+            <id>integration</id>
+            <properties>
+                <test.excludedGroups>__no_exclusion__</test.excludedGroups>
+            </properties>
+        </profile>
+    </profiles>
 </project>
