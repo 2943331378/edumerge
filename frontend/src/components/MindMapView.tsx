@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import type { MindMapRecord } from "@/lib/api";
 import { listMindMaps, getMindMapDetail, generateMindMapStream, deleteMindMap } from "@/lib/api";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { useStreamGeneration } from "@/hooks/useStreamGeneration";
 import { StateBlock } from "@/components/ui/state-block";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -73,21 +74,23 @@ export function MindMapView({ docId, subjectId = null, docStatus, onContextChang
   const [streamingError, setStreamingError] = useState<string | null>(null);
   const [streamingProgress, setStreamingProgress] = useState(0);
   const streamingRef = useRef("");
-  const abortRef = useRef<AbortController | null>(null);
-  const mountedRef = useRef(true);
-  const prevCounterRef = useRef<number | undefined>(undefined);
-
-  // Cleanup: 只做本地资源回收。generating 存于 sessionCache，卸载不清 —
-  // 后台任务跨步骤/跨挂载状态连续（onDone/onError 无条件回写缓存兜底）。
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      prevCounterRef.current = undefined;
-    };
-  }, []);
+  const handleGenerateRef = useRef<() => void>(() => {});
 
   const isReady = subjectId ? true : docStatus === "COMPLETED";
+
+  const streamJob = useStreamGeneration({
+    abortKey: mindmapAbortKey(docId, subjectId),
+    abortRegistry: ACTIVE_MINDMAP_ABORTS,
+    enabled: !!(docId || subjectId),
+    resetKey: `${docId ?? "s"}:${subjectId ?? "n"}`,
+    generating,
+    trigger: generateTrigger,
+    triggerType: "mindmap",
+    onTrigger: handleGenerateRef,
+    onTriggerConsumed,
+    onGeneratingChange,
+  });
+  const { begin: beginGeneration, finish: finishGeneration, isCurrent, isMounted, cancel: cancelGenerationJob } = streamJob;
 
   // 加载列表
   const reloadList = useCallback(async () => {
@@ -99,28 +102,12 @@ export function MindMapView({ docId, subjectId = null, docStatus, onContextChang
     } catch { setListError(true); toast.error("加载思维导图列表失败"); }
   }, [docId, subjectId]);
 
-  useEffect(() => { reloadList(); setView("list"); setCurrentMap(null); lastGenerateAtRef.current = 0; }, [docId, subjectId, reloadList]);
+  useEffect(() => { reloadList(); setView("list"); setCurrentMap(null); }, [docId, subjectId, reloadList]);
 
   // 生成思维导图（流式）
-  const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   const handleGenerate = useCallback(() => {
-    if (!docId && !subjectId) return;
-    if (generating) {
-      toast.info("正在生成中，请稍候");
-      return;
-    }
-    const now = Date.now();
-    if (now - lastGenerateAtRef.current < 30_000) {
-      toast.info("生成过于频繁，请稍后再试");
-      return;
-    }
-    lastGenerateAtRef.current = now;
-    const controller = new AbortController();
-    const abortKey = mindmapAbortKey(docId, subjectId);
-    abortRef.current = controller;
-    ACTIVE_MINDMAP_ABORTS.set(abortKey, controller);
-    const timeoutId = setTimeout(() => controller.abort(), 290_000);
-    onGeneratingChange?.(true);
+    const controller = beginGeneration();
+    if (!controller) return;
     streamingRef.current = "";
     setStreamingContent("");
     setStreamingError(null);
@@ -135,23 +122,18 @@ export function MindMapView({ docId, subjectId = null, docStatus, onContextChang
       examTrack: examTrack || undefined,
       signal: controller.signal,
       onToken: (token) => {
-        if (!mountedRef.current || abortRef.current !== controller) return;
+        if (!isMounted() || !isCurrent(controller)) return;
         streamingRef.current += token;
         setStreamingContent(streamingRef.current);
       },
       onProgress: (p) => {
-        if (mountedRef.current && abortRef.current === controller) setStreamingProgress(p);
+        if (isMounted() && isCurrent(controller)) setStreamingProgress(p);
       },
       onDone: async (meta) => {
-        clearTimeout(timeoutId);
-        if (abortRef.current !== controller) return; // 过期回调
-        abortRef.current = null;
-        ACTIVE_MINDMAP_ABORTS.delete(abortKey);
-        // 缓存层无条件回写 — 跨步骤状态连续性
-        onGeneratingChange?.(false);
+        if (!finishGeneration(controller)) return; // 过期回调
         onGenerated?.();
         onTriggerConsumed?.(); // 成功消费
-        if (!mountedRef.current) return;
+        if (!isMounted()) return;
         setStreamingContent(null);
         setStreamingError(null);
         setStreamingProgress(0);
@@ -164,33 +146,22 @@ export function MindMapView({ docId, subjectId = null, docStatus, onContextChang
         toast.success("思维导图生成成功");
       },
       onError: (msg) => {
-        clearTimeout(timeoutId);
-        if (abortRef.current !== controller) return;
-        abortRef.current = null;
-        ACTIVE_MINDMAP_ABORTS.delete(abortKey);
-        onGeneratingChange?.(false);
-        if (!mountedRef.current) return;
+        if (!finishGeneration(controller, { failed: true })) return;
+        if (!isMounted()) return;
         setStreamingError(msg || "生成中断");
         onTriggerConsumed?.(); // 失败也消费，避免下次进入重复触发
       },
     });
-  }, [docId, subjectId, generating, sectionContext, startChunk, endChunk, reloadList, onGeneratingChange, onTriggerConsumed, studyMode, examTrack, onGenerated]);
+  }, [docId, subjectId, sectionContext, startChunk, endChunk, studyMode, examTrack, reloadList, beginGeneration, finishGeneration, isCurrent, isMounted, onGenerated, onTriggerConsumed]);
+  handleGenerateRef.current = handleGenerate;
 
   /** 取消生成 — 跨挂载：本实例未启动的生成从注册表取 */
   const cancelGeneration = useCallback(() => {
-    const key = mindmapAbortKey(docId, subjectId);
-    const controller = abortRef.current ?? ACTIVE_MINDMAP_ABORTS.get(key);
-    if (!controller) return;
-    controller.abort();
-    abortRef.current = null;
-    ACTIVE_MINDMAP_ABORTS.delete(key);
+    if (!cancelGenerationJob()) return;
     setStreamingContent(null);
     setStreamingError(null);
     streamingRef.current = "";
-    onGeneratingChange?.(false);
-    onTriggerConsumed?.(); // 取消也消费
-    toast.info("已取消生成");
-  }, [docId, subjectId, onGeneratingChange, onTriggerConsumed]);
+  }, [cancelGenerationJob]);
 
   // 生成任务在本视图卸载期间完成时（缓存 generating 翻转）→ 自动刷新列表
   const prevGeneratingRef = useRef(generating);
@@ -199,22 +170,6 @@ export function MindMapView({ docId, subjectId = null, docStatus, onContextChang
     prevGeneratingRef.current = generating;
     if (was && !generating) reloadList();
   }, [generating, reloadList]);
-
-  // 从大纲跳转自动触发
-  // 防护: ① 命中即乐观消费（onTriggerConsumed 清除残留 trigger）
-  //       ② ts 新鲜度校验(<60s)；历史残留/旧数据无 ts 直接失效
-  //       ③ handleGenerate 30s 冷却
-  useEffect(() => {
-    const t = generateTrigger;
-    if (t && t.counter !== prevCounterRef.current && t.type === "mindmap" && Date.now() - (t.ts ?? 0) < 60_000) {
-      prevCounterRef.current = t.counter;
-      onTriggerConsumed?.();
-      handleGenerate();
-    } else {
-      prevCounterRef.current = t?.counter;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generateTrigger?.counter]);
 
   // 查看指定导图
   const handleView = useCallback(async (deckId: number) => {

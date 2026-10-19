@@ -34,6 +34,7 @@ import { MermaidDiagram } from "@/components/MermaidDiagram";
 import { ChartPlaceholder } from "@/components/ChartPlaceholder";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StateBlock } from "@/components/ui/state-block";
+import { useStreamGeneration } from "@/hooks/useStreamGeneration";
 import { diffLines, type Change } from "diff";
 
 // rehype-sanitize 默认 schema 不保留 code 元素的 class 属性，
@@ -165,20 +166,13 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, onGenerated,
   const [streamingError, setStreamingError] = useState<string | null>(null);
   const streamingContentRef = useRef("");
   const rafIdRef = useRef<number | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
-  const mountedRef = useRef(true);
+  const handleGenerateRef = useRef<() => void>(() => {});
 
-  // Cleanup: 只做本地资源回收。生成状态（generating）存于 sessionCache，
-  // 不在卸载时清除 — 任务在后台继续，跨步骤/跨挂载状态连续由缓存保证。
-  // （不 abort 请求的既有约定保持不变，React double-mount 安全：缓存幂等）
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      prevCounterRef.current = undefined;
-      if (rafIdRef.current !== null) cancelAnimationFrame(rafIdRef.current);
-    };
+  // 只清理 rAF；生成请求本身不在卸载时 abort（既有约定：
+  // 任务在后台继续，跨步骤/跨挂载状态由 sessionCache.generating 保证）
+  useEffect(() => () => {
+    if (rafIdRef.current !== null) cancelAnimationFrame(rafIdRef.current);
   }, []);
 
   // 编辑模式状态
@@ -189,6 +183,19 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, onGenerated,
   const [showResultCard, setShowResultCard] = useState(false);
 
   const isReady = subjectId ? true : docStatus === "COMPLETED";
+  const streamJob = useStreamGeneration({
+    abortKey: noteAbortKey(docId, subjectId),
+    abortRegistry: ACTIVE_NOTE_ABORTS,
+    enabled: !!(docId || subjectId),
+    resetKey: `${docId ?? "s"}:${subjectId ?? "n"}`,
+    generating,
+    trigger: generateTrigger,
+    triggerType: "note",
+    onTrigger: handleGenerateRef,
+    onTriggerConsumed,
+    onGeneratingChange,
+  });
+  const { begin: beginGeneration, finish: finishGeneration, isCurrent, isMounted, cancel: cancelGenerationJob } = streamJob;
   const generatedAt = note?.createdAt ? new Date(note.createdAt).toLocaleString("zh-CN") : "";
   const hasHistory = history.length > 1;
 
@@ -264,33 +271,14 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, onGenerated,
     prevGeneratingRef.current = generating;
     if (was && !generating && (docId || subjectId)) {
       listNoteHistory(docId ?? undefined, subjectId ?? undefined)
-        .then((list) => { if (mountedRef.current) loadHistory(list); })
+        .then((list) => { if (isMounted()) loadHistory(list); })
         .catch(() => { /* 静默：下次进入会重试 */ });
     }
-  }, [generating, docId, subjectId]);
+  }, [generating, docId, subjectId, isMounted]);
 
-  const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
-  // 切换文档重置生成冷却
-  useEffect(() => { lastGenerateAtRef.current = 0; }, [docId, subjectId]);
   const handleGenerate = () => {
-    if (!docId && !subjectId) return;
-    if (generating) {
-      // 跨挂载防重：缓存层 generating 为真（含在别的步骤里触发的生成）时给出明确反馈
-      toast.info("正在生成中，请稍候");
-      return;
-    }
-    const now = Date.now();
-    if (now - lastGenerateAtRef.current < 30_000) {
-      toast.info("生成过于频繁，请稍后再试");
-      return;
-    }
-    lastGenerateAtRef.current = now;
-    const controller = new AbortController();
-    const abortKey = noteAbortKey(docId, subjectId);
-    abortRef.current = controller;
-    ACTIVE_NOTE_ABORTS.set(abortKey, controller);
-    const timeoutId = setTimeout(() => controller.abort(), 290_000);
-    onGeneratingChange?.(true);
+    const controller = beginGeneration();
+    if (!controller) return;
     streamingContentRef.current = "";
     setStreamingContent("");
     setStreamingError(null);
@@ -304,88 +292,46 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, onGenerated,
       examTrack: examTrack || undefined,
       signal: controller.signal,
       onToken: (token) => {
-        if (!mountedRef.current || abortRef.current !== controller) return;
+        if (!isMounted() || !isCurrent(controller)) return;
         streamingContentRef.current += token;
         // rAF 合帧：每帧最多一次 setState，长文流式不因逐 token 重渲卡顿
         if (rafIdRef.current === null) {
           rafIdRef.current = requestAnimationFrame(() => {
             rafIdRef.current = null;
-            if (mountedRef.current && abortRef.current === controller) {
+            if (isMounted() && isCurrent(controller)) {
               setStreamingContent(streamingContentRef.current);
             }
           });
         }
       },
-      onProgress: (progress) => {
-        if (mountedRef.current && abortRef.current === controller) {
-          // 进度仅用于阶段文案（GenerationProgress 自行推进），无需额外 state
-          void progress;
-        }
-      },
       onDone: async () => {
-        clearTimeout(timeoutId);
-        if (abortRef.current !== controller) return; // 过期回调（新一轮生成已取代）
-        abortRef.current = null;
-        ACTIVE_NOTE_ABORTS.delete(abortKey);
-        // 缓存层无条件回写（父组件 setState 天然安全）— 跨步骤状态连续性的关键
-        onGeneratingChange?.(false);
+        if (!finishGeneration(controller)) return; // 过期回调（新一轮生成已取代）
         onGenerated?.();
         onTriggerConsumed?.(); // 成功消费
-        if (!mountedRef.current) return; // 视图层更新只对挂载中的实例生效
+        if (!isMounted()) return; // 视图层更新只对挂载中的实例生效
         setStreamingContent(null);
         setStreamingError(null);
         streamingContentRef.current = "";
         const list = await listNoteHistory(docId ?? undefined, subjectId ?? undefined);
-        if (!mountedRef.current) return;
+        if (!isMounted()) return;
         loadHistory(list);
         setShowResultCard(true);
       },
       onError: (msg) => {
-        clearTimeout(timeoutId);
-        // 失败/取消不计入 30s 冷却 — 保证错误态的「重新生成」永远可用
-        lastGenerateAtRef.current = 0;
-        if (abortRef.current !== controller) return;
-        abortRef.current = null;
-        ACTIVE_NOTE_ABORTS.delete(abortKey);
-        onGeneratingChange?.(false);
-        if (!mountedRef.current) return;
+        if (!finishGeneration(controller, { failed: true })) return;
+        if (!isMounted()) return;
         setStreamingError(msg || "生成中断");
         onTriggerConsumed?.(); // 失败也消费，避免下次进入重复触发
       },
     });
   };
-
-  // 从大纲页面跳转过来时自动触发生成
-  // 防护: ① 命中即乐观消费（onTriggerConsumed 清除残留 trigger）
-  //       ② ts 新鲜度校验(<60s)；历史残留/旧数据无 ts 直接失效
-  //       ③ handleGenerate 30s 冷却
-  const prevCounterRef = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    const t = generateTrigger;
-    if (t && t.counter !== prevCounterRef.current && t.type === "note" && Date.now() - (t.ts ?? 0) < 60_000) {
-      prevCounterRef.current = t.counter;
-      onTriggerConsumed?.();
-      handleGenerate();
-    } else {
-      prevCounterRef.current = t?.counter;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generateTrigger?.counter]);
+  handleGenerateRef.current = handleGenerate;
 
   const cancelGeneration = () => {
-    // 跨挂载取消：本实例未启动的生成（如切换步骤期间触发的）从注册表取
-    const key = noteAbortKey(docId, subjectId);
-    const controller = abortRef.current ?? ACTIVE_NOTE_ABORTS.get(key);
-    if (!controller) return;
-    controller.abort();
-    abortRef.current = null;
-    ACTIVE_NOTE_ABORTS.delete(key);
+    if (!cancelGenerationJob()) return;
     setStreamingContent(null);
     setStreamingError(null);
     streamingContentRef.current = "";
-    onGeneratingChange?.(false);
-    onTriggerConsumed?.(); // 取消也消费
-    toast.info("已取消生成");
   };
 
   const switchVersion = (idx: number) => {
