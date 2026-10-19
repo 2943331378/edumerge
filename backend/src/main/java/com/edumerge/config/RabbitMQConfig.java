@@ -1,6 +1,7 @@
 package com.edumerge.config;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.core.Binding;
@@ -29,6 +30,19 @@ public class RabbitMQConfig {
     public static final String EMBEDDING_EXCHANGE = "edumerge.embedding.exchange";
     /** 向量化 routing key */
     public static final String EMBEDDING_ROUTING_KEY = "embedding.task";
+
+    // ===== 向量化死信队列 =====
+    /**
+     * 死信交换机 / 队列：消费失败的任务在此留档，供人工排查与补跑。
+     *
+     * <p><b>为什么不给主队列挂 x-dead-letter-exchange</b>：修改已存在队列的 arguments
+     * 会让 channel 以 PRECONDITION_FAILED 关闭（队列已按旧参数建好），即一次部署就把
+     * 文档处理整体打挂。因此这里改用「显式 republish 到死信」——主队列参数保持原样，
+     * 死信队列是新增的独立资源，滚动发布安全。
+     */
+    public static final String EMBEDDING_DLX = "edumerge.embedding.dlx";
+    public static final String EMBEDDING_DLQ = "edumerge.embedding.dlq";
+    public static final String EMBEDDING_DLQ_ROUTING_KEY = "embedding.dead";
 
     /**
      * 配置 JSON 消息转换器
@@ -75,6 +89,26 @@ public class RabbitMQConfig {
                 .bind(embeddingQueue)
                 .to(embeddingExchange)
                 .with(EMBEDDING_ROUTING_KEY);
+    }
+
+    // ===== 死信队列配置 =====
+    @Bean
+    public Queue embeddingDeadLetterQueue() {
+        return new Queue(EMBEDDING_DLQ, true, false, false);
+    }
+
+    @Bean
+    public DirectExchange embeddingDeadLetterExchange() {
+        return new DirectExchange(EMBEDDING_DLX, true, false);
+    }
+
+    @Bean
+    public Binding embeddingDeadLetterBinding(Queue embeddingDeadLetterQueue,
+                                              DirectExchange embeddingDeadLetterExchange) {
+        return org.springframework.amqp.core.BindingBuilder
+                .bind(embeddingDeadLetterQueue)
+                .to(embeddingDeadLetterExchange)
+                .with(EMBEDDING_DLQ_ROUTING_KEY);
     }
 
     /**
