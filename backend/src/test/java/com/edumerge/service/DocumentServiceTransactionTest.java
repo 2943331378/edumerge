@@ -76,6 +76,7 @@ class DocumentServiceTransactionTest {
     private SessionService sessionService;
     private EmbeddingProducer embeddingProducer;
     private SubjectService subjectService;
+    private DocumentDeletionService documentDeletionService;
     private TransactionTemplate transactionTemplate;
     private DocumentService documentService;
 
@@ -89,6 +90,7 @@ class DocumentServiceTransactionTest {
         sessionService = mock(SessionService.class);
         embeddingProducer = mock(EmbeddingProducer.class);
         subjectService = mock(SubjectService.class);
+        documentDeletionService = mock(DocumentDeletionService.class);
         transactionTemplate = new TransactionTemplate(new StubTransactionManager());
 
         when(embeddingProducer.sendEmbeddingTask(anyString(), anyString(), anyString(), anyLong()))
@@ -100,12 +102,7 @@ class DocumentServiceTransactionTest {
                 documentMapper, documentChunkMapper, sessionMapper, milvusEmbeddingStore,
                 outlineService, sessionService, embeddingProducer, mock(AiOutlineGenerator.class),
                 new ObjectMapper(), uploadDir.toString(),
-                mock(FlashcardMapper.class), mock(FlashcardReviewLogMapper.class),
-                mock(QuizMapper.class), mock(QuizAttemptMapper.class),
-                mock(StudyNoteMapper.class), mock(MindMapMapper.class),
-                mock(FlowNoteMapper.class), mock(CardDeckMapper.class),
-                mock(ConversationMapper.class), mock(ChatHistoryMapper.class),
-                subjectService, transactionTemplate);
+                subjectService, transactionTemplate, documentDeletionService);
 
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(new AuthUser(1L, "testuser", "USER"), null,
@@ -132,6 +129,9 @@ class DocumentServiceTransactionTest {
             verify(milvusEmbeddingStore, never()).deleteByDocumentId(anyString());
             assertTrue(Files.exists(file), "事务提交前不得删除磁盘文件");
         });
+
+        // 下游数据清理必须发生在同一事务内（文档与会话状态不能半残）
+        verify(documentDeletionService).cascadeDelete(42L);
 
         // 提交之后才执行外部副作用
         verify(milvusEmbeddingStore).deleteByDocumentId("uuid-42");

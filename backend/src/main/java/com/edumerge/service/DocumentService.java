@@ -46,19 +46,11 @@ public class DocumentService {
     private final AiOutlineGenerator outlineGenerator;
     private final ObjectMapper objectMapper;
     private final String uploadDir;
-    private final FlashcardMapper flashcardMapper;
-    private final FlashcardReviewLogMapper flashcardReviewLogMapper;
-    private final QuizMapper quizMapper;
-    private final QuizAttemptMapper quizAttemptMapper;
-    private final StudyNoteMapper studyNoteMapper;
-    private final MindMapMapper mindMapMapper;
-    private final FlowNoteMapper flowNoteMapper;
-    private final CardDeckMapper cardDeckMapper;
-    private final ConversationMapper conversationMapper;
-    private final ChatHistoryMapper chatHistoryMapper;
     private final SubjectService subjectService;
     /** 用于把「写库」与「文件/网络 IO」分离的事务模板（见 upload/delete） */
     private final TransactionTemplate transactionTemplate;
+    /** 文档下游数据清理（级联删除规则集中管理，见 DocumentDependencyRegistry） */
+    private final DocumentDeletionService documentDeletionService;
 
     @Autowired
     public DocumentService(DocumentMapper documentMapper, DocumentChunkMapper documentChunkMapper,
@@ -67,12 +59,8 @@ public class DocumentService {
                            EmbeddingProducer embeddingProducer, AiOutlineGenerator outlineGenerator,
                            ObjectMapper objectMapper,
                            @Value("${app.document.upload-dir:./uploads}") String uploadDir,
-                           FlashcardMapper flashcardMapper, FlashcardReviewLogMapper flashcardReviewLogMapper,
-                           QuizMapper quizMapper, QuizAttemptMapper quizAttemptMapper,
-                           StudyNoteMapper studyNoteMapper, MindMapMapper mindMapMapper,
-                           FlowNoteMapper flowNoteMapper, CardDeckMapper cardDeckMapper,
-                           ConversationMapper conversationMapper, ChatHistoryMapper chatHistoryMapper,
-                           SubjectService subjectService, TransactionTemplate transactionTemplate) {
+                           SubjectService subjectService, TransactionTemplate transactionTemplate,
+                           DocumentDeletionService documentDeletionService) {
         this.documentMapper = documentMapper;
         this.documentChunkMapper = documentChunkMapper;
         this.sessionMapper = sessionMapper;
@@ -83,18 +71,9 @@ public class DocumentService {
         this.outlineGenerator = outlineGenerator;
         this.objectMapper = objectMapper;
         this.uploadDir = uploadDir;
-        this.flashcardMapper = flashcardMapper;
-        this.flashcardReviewLogMapper = flashcardReviewLogMapper;
-        this.quizMapper = quizMapper;
-        this.quizAttemptMapper = quizAttemptMapper;
-        this.studyNoteMapper = studyNoteMapper;
-        this.mindMapMapper = mindMapMapper;
-        this.flowNoteMapper = flowNoteMapper;
-        this.cardDeckMapper = cardDeckMapper;
-        this.conversationMapper = conversationMapper;
-        this.chatHistoryMapper = chatHistoryMapper;
         this.subjectService = subjectService;
         this.transactionTemplate = transactionTemplate;
+        this.documentDeletionService = documentDeletionService;
     }
 
     // ═══════ CRUD ═══════
@@ -242,73 +221,10 @@ public class DocumentService {
             throw new IllegalArgumentException("文档不存在: " + id);
         }
 
-        // 1. 级联清理所有关联数据（子表优先）
-
-        // 1.1 闪卡复习记录（依赖 flashcards）
-        List<Flashcard> fCards = flashcardMapper.selectList(
-                new LambdaQueryWrapper<Flashcard>().eq(Flashcard::getDocId, id));
-        if (!fCards.isEmpty()) {
-            List<Long> fIds = fCards.stream().map(Flashcard::getId).toList();
-            flashcardReviewLogMapper.delete(new LambdaQueryWrapper<FlashcardReviewLog>()
-                    .in(FlashcardReviewLog::getFlashcardId, fIds));
-        }
-
-        // 1.2 闪卡
-        flashcardMapper.delete(new LambdaQueryWrapper<Flashcard>()
-                .eq(Flashcard::getDocId, id));
-
-        // 1.3 答题记录
-        quizAttemptMapper.delete(new LambdaQueryWrapper<QuizAttempt>()
-                .eq(QuizAttempt::getDocId, id));
-
-        // 1.4 测验题
-        quizMapper.delete(new LambdaQueryWrapper<Quiz>()
-                .eq(Quiz::getDocId, id));
-
-        // 1.5 学习笔记
-        studyNoteMapper.delete(new LambdaQueryWrapper<StudyNote>()
-                .eq(StudyNote::getDocId, id));
-
-        // 1.6 思维导图
-        mindMapMapper.delete(new LambdaQueryWrapper<MindMap>()
-                .eq(MindMap::getDocId, id));
-
-        // 1.7 FlowNote
-        flowNoteMapper.delete(new LambdaQueryWrapper<FlowNote>()
-                .eq(FlowNote::getDocId, id));
-
-        // 1.8 卡片组
-        cardDeckMapper.delete(new LambdaQueryWrapper<CardDeck>()
-                .eq(CardDeck::getDocId, id));
-
-        // 1.9 对话消息（依赖 conversations 的 sessionId）
-        List<Conversation> convs = conversationMapper.selectList(
-                new LambdaQueryWrapper<Conversation>().eq(Conversation::getDocId, id));
-        if (!convs.isEmpty()) {
-            List<String> sessionIds = convs.stream()
-                    .map(Conversation::getSessionId)
-                    .filter(s -> s != null && !s.isBlank())
-                    .toList();
-            if (!sessionIds.isEmpty()) {
-                chatHistoryMapper.delete(new LambdaQueryWrapper<ChatHistory>()
-                        .in(ChatHistory::getSessionId, sessionIds));
-            }
-        }
-
-        // 1.10 对话线程
-        conversationMapper.delete(new LambdaQueryWrapper<Conversation>()
-                .eq(Conversation::getDocId, id));
-
-        // 1.11 删除关联会话
-        sessionMapper.delete(new LambdaQueryWrapper<Session>()
-                .eq(Session::getDocId, id));
-
-        // 1.12 删除文档大纲
-        outlineService.deleteByDocId(id);
-
-        // 2. 删除 MySQL 切片记录
-        documentChunkMapper.delete(new LambdaQueryWrapper<DocumentChunk>()
-                .eq(DocumentChunk::getDocumentId, id));
+        // 1. 清理下游数据（数据库内）—— 规则与覆盖面见 DocumentDependencyRegistry
+        //    此前这里是 12 段手写删除，且漏了 slides/lectures/section_coverage 等 8 张表，
+        //    父行又是软删除（外键 CASCADE 永不触发），漏掉的表会静默产生孤儿数据。
+        documentDeletionService.cascadeDelete(id);
 
         // 3. 软删除文档记录
         documentMapper.deleteById(id);
