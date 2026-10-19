@@ -338,4 +338,5 @@ docker image prune -f        # 只清 dangling；不要手删 :previous
 - **Compose**：`/opt/edumerge/docker-compose.yml` 已加 backend/frontend healthcheck 与 json-file 日志轮转（50MB × 3）；备份 `docker-compose.yml.bak-ops-20261019212727`；`docker compose config -q` 通过。健康检查路径对齐 `/api/actuator/health`。
 - **JWT**：发现 `.env` 的 `JWT_SECRET`（65 字符）与运行中容器（50 字符，来自 `/root/.bashrc`）不一致；已把 `.env` 对齐到运行中值，备份 `.env.bak-jwtalign-20261019212834`。`deploy_prod.sh` 新增一致性保护，避免下次部署意外把全员登出。
 - **权限**：`.env`、`.env.bak*`、`backups/*.sql.gz` 改为 `600`，`backups/` 改为 `700`。
-- **容量**：1870MB 内存，可用约 346MB；Swap 3072MB（已用 1693MB）；磁盘 40G 用 58%；Milvus 三容器与 MySQL/Redis/RabbitMQ 同机。无硬性 FAIL，但内存压力真实存在；优先评估迁出 Milvus 或扩容。
+- **容量**：1870MB 内存，可用约 350–410MB；Swap 3072MB（已用约 1660MB）；磁盘 40G 用 58%；MySQL 连接 11/500；Milvus 三容器与 MySQL/Redis/RabbitMQ 同机。`dmesg` 有 2026-05-18 的 OOM 历史（mysqld/java/bt），当前无新增，但 swap 已用一半以上，内存压力真实存在；优先评估迁出 Milvus 或扩容。
+- **主机名解析**：`/etc/hosts` 增加 `127.0.0.1 <hostname>`，消除 Milvus 启动时 `UnknownHostException` 警告；备份 `/etc/hosts.bak-20261019213047`。
