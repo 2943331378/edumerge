@@ -3,15 +3,29 @@ package com.edumerge.security;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 
+/**
+ * JWT 签发与校验。
+ *
+ * <p><b>密钥策略</b>：prod 环境下 {@code app.jwt.secret} 为空直接拒绝启动。
+ * 历史实现会静默生成随机密钥——后果是「能启动、能登录，但重启后全员掉线、
+ * 多实例之间 token 互不认可」，而日志里只有一行 info，是典型的
+ * 「把配置错误伪装成正常运行」。开发环境保留随机密钥（重启掉登录可接受）但打 WARN。
+ */
+@Slf4j
 @Component
 public class JwtUtils {
+
+    /** HS256 要求 ≥256 bit；低于此长度 jjwt 会在启动时抛 WeakKeyException（信息不友好） */
+    private static final int MIN_SECRET_BYTES = 32;
 
     private final SecretKey key;
     private final long expirationMs;
@@ -19,14 +33,29 @@ public class JwtUtils {
 
     public JwtUtils(@Value("${app.jwt.secret:}") String secret,
                     @Value("${app.jwt.expiration-ms:604800000}") long expirationMs,
-                    @Value("${app.jwt.refresh-expiration-ms:604800000}") long refreshExpirationMs) {
-        if (secret == null || secret.isBlank()) {
-            this.key = Jwts.SIG.HS256.key().build();
-        } else {
-            this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
-        }
+                    @Value("${app.jwt.refresh-expiration-ms:604800000}") long refreshExpirationMs,
+                    Environment environment) {
         this.expirationMs = expirationMs;
         this.refreshExpirationMs = refreshExpirationMs;
+
+        if (secret == null || secret.isBlank()) {
+            if (environment.matchesProfiles("prod")) {
+                throw new IllegalStateException(
+                        "生产环境必须通过 JWT_SECRET 注入签名密钥（当前为空）："
+                                + "随机密钥会导致重启后全员掉线、多实例 token 互不认可。");
+            }
+            this.key = Jwts.SIG.HS256.key().build();
+            log.warn("未配置 app.jwt.secret，已生成随机密钥（重启后所有 token 失效）。仅可用于本地开发，生产必须注入 JWT_SECRET。");
+            return;
+        }
+
+        byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (secretBytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "app.jwt.secret 长度不足：HS256 要求至少 " + MIN_SECRET_BYTES + " 字节（当前 "
+                            + secretBytes.length + " 字节）。请用 `openssl rand -base64 48` 生成后注入。");
+        }
+        this.key = Keys.hmacShaKeyFor(secretBytes);
     }
 
     /** 生成 access token (默认 7d) */
