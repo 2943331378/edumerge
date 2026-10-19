@@ -188,9 +188,13 @@ app:
     expiration-ms: 7200000      # 2h (access token；过期后前端 401 自动走 /auth/refresh)
     refresh-expiration-ms: 604800000  # 7d (refresh token；每次 /auth/refresh 轮换新值)
 
+  auth:
+    # HttpOnly Cookie 认证（与 Authorization: Bearer 并存，头优先）。
+    # 生产走 HTTPS，默认 Secure；本地 HTTP 调试由 application-dev.yml 覆盖为 false。
+    cookie-secure: ${AUTH_COOKIE_SECURE:true}
+
   slides:
     enabled: ${SLIDES_ENABLED:false}  # 演示文稿功能开关(上线期双保险), dev profile 覆盖为 true
-
   lecture:
     quota:
       daily: ${LECTURE_DAILY_QUOTA:5}  # 每日可开始的讲解文稿生成次数

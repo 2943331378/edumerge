@@ -150,6 +150,7 @@ password: test123
 - **异步线程不得依赖 `SecurityContextHolder` 隐式继承**：已移除 `MODE_INHERITABLETHREADLOCAL`。跨线程身份要么用 `DelegatingSecurityContextExecutorService` 包线程池（`documentTaskExecutor`/`asyncExecutor`/`PARALLEL_EXECUTOR`/`SCENE_EXECUTOR` 已包），要么显式 `setContext` + `clear`，要么用 `ModelContextHolder.wrap` 携带 userId。
 - **新增 AI 端点必须登记到 `RateLimitFilter.AI_ENDPOINTS`**：否则该端点绕过用户级日配额（`app.ai.quota.daily-calls`，默认 300/天），等于给账单留后门。登记用正则（路径含 `{docId}` 这类变量，前缀匹配会漏或误伤）；`RateLimitFilterTest.aiEndpointMatching_coversRealRoutes` 会校验真实路由。
 - **SSE 只允许用 `web/sse/SseStream`**：它负责串行化 send（`SseEmitter` 非线程安全）、`[DONE]`→flush→200ms→complete、取消传播、心跳。禁止在 Controller 里再写 `emit` / `sendDoneAndComplete` / 手排 `[DONE]` 顺序。事件名与载荷结构由业务侧构造（前端依赖它，不要改字段）。
+- **认证凭证有两个来源，头优先**：`Authorization: Bearer` 与 HttpOnly Cookie（`edumerge_token`/`edumerge_refresh`，写入口只有 `AuthCookieService`）并存。`JwtAuthFilter.extractToken` 必须保持“头优先、Cookie 兜底”；Cookie 也必须过 `isAccessToken` 类型校验与黑名单，否则 refresh token 可绕过。Cookie 为 `HttpOnly` + `SameSite=Lax`（CSRF 缓解）+ `Secure`（`app.auth.cookie-secure`，prod 默认 true、dev 覆盖 false）。登录/注册/刷新必须写 Cookie，登出/刷新失败必须 `clearAuthCookies`（否则用户以为登出、凭证还在）。
 - **Spring Security 过滤器顺序**：`MdcTraceFilter` 必须排在安全链（order=-100）之后，否则读不到认证信息。
 - **事务边界**：Milvus 写入/删除、磁盘文件读写、MQ 发送都不得包在数据库事务里。删除路径用 `runAfterCommit`，上传路径用 `TransactionTemplate` 只圈住写库。（历史上 delete 在事务内删向量与文件，回滚即产生“删了但还在、点开空的”僵尸文档。）
 - **检索降级必须可识别**：MySQL 词法兜底走 `RetrievalMeta.markLexicalFallback(...)`，其 `score` 是排序占位值，<b>不得</b>用作相关度展示/阈值判断。新增兜底路径同样要标记。
