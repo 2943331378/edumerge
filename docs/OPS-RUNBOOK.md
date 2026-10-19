@@ -340,3 +340,4 @@ docker image prune -f        # 只清 dangling；不要手删 :previous
 - **权限**：`.env`、`.env.bak*`、`backups/*.sql.gz` 改为 `600`，`backups/` 改为 `700`。
 - **容量**：1870MB 内存，可用约 350–410MB；Swap 3072MB（已用约 1660MB）；磁盘 40G 用 58%；MySQL 连接 11/500；Milvus 三容器与 MySQL/Redis/RabbitMQ 同机。`dmesg` 有 2026-05-18 的 OOM 历史（mysqld/java/bt），当前无新增，但 swap 已用一半以上，内存压力真实存在；优先评估迁出 Milvus 或扩容。
 - **主机名解析**：`/etc/hosts` 增加 `127.0.0.1 <hostname>`，消除 Milvus 启动时 `UnknownHostException` 警告；备份 `/etc/hosts.bak-20261019213047`。
+- **Actuator 暴露面**：`/api/actuator/prometheus` 公网曾返回 200；已在 `html_work-tong.cn.conf`、`node_front.conf` 加 `location = /api/actuator/prometheus { return 404; }`，验证公网 404、`/api/actuator/health` 仍 200。Prometheus 只允许本机 `127.0.0.1:8085` 抓取。

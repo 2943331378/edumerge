@@ -74,6 +74,7 @@ password: test123
 5. 敏感配置：`JWT_SECRET`、数据库密码、AI Key 等通过服务器环境变量或 `/opt/edumerge/.env` 注入。
 6. 健康检查走 `http://127.0.0.1:8085/api/actuator/health`（`server.servlet.context-path=/api`），不是 `/actuator/health`。
 7. `JWT_SECRET` 必须让 `.env`、shell 环境（如 `/root/.bashrc`）与 CI secret 三者一致；否则下次 `docker compose up` 会换密钥导致全员登出。`deploy_prod.sh` 已内置不一致拒绝，确认轮换才设 `ALLOW_JWT_ROTATION=1`。
+8. `/api/actuator/prometheus` 只允许本机抓取；Nginx 对公网精确返回 404（`location = /api/actuator/prometheus`），不要整段放行 Actuator。
 
 服务器资源限制：生产 ECS 内存约 2GB，不要在服务器 Docker 内执行 `npm ci` 或 `npm install`，否则容易 OOM。默认发布走 CI/CD 镜像；旧的手动前端流程（本地构建 standalone → tar → SCP → 服务器轻量 Docker 镜像）仅作为应急参考。
 
