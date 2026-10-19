@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import type { MutableRefObject } from "react";
-import { useStreamGeneration, type GenerationTrigger } from "./useStreamGeneration";
+import { useGenerationJob, type GenerationTrigger } from "./useGenerationJob";
 
 vi.mock("sonner", () => ({
   toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
@@ -9,7 +9,7 @@ vi.mock("sonner", () => ({
 
 const registry = new Map<string, AbortController>();
 
-function baseProps(overrides: Partial<Parameters<typeof useStreamGeneration>[0]> = {}) {
+function baseProps(overrides: Partial<Parameters<typeof useGenerationJob>[0]> = {}) {
   const onTrigger = vi.fn();
   const onTriggerRef: MutableRefObject<() => void> = { current: onTrigger };
   const props = {
@@ -27,7 +27,7 @@ function baseProps(overrides: Partial<Parameters<typeof useStreamGeneration>[0]>
   return { props, onTrigger };
 }
 
-describe("useStreamGeneration", () => {
+describe("useGenerationJob", () => {
   beforeEach(() => {
     registry.clear();
     vi.clearAllMocks();
@@ -35,7 +35,7 @@ describe("useStreamGeneration", () => {
 
   it("begin 启动任务并回写 generating，finish 收尾", () => {
     const { props } = baseProps();
-    const { result } = renderHook(() => useStreamGeneration(props));
+    const { result } = renderHook(() => useGenerationJob(props));
 
     const controller = result.current.begin();
     expect(controller).toBeInstanceOf(AbortController);
@@ -49,7 +49,7 @@ describe("useStreamGeneration", () => {
 
   it("30s 冷却内重复 begin 被拦截", () => {
     const { props } = baseProps();
-    const { result } = renderHook(() => useStreamGeneration(props));
+    const { result } = renderHook(() => useGenerationJob(props));
 
     expect(result.current.begin()).not.toBeNull();
     expect(result.current.begin()).toBeNull();
@@ -57,7 +57,7 @@ describe("useStreamGeneration", () => {
 
   it("failed finish 重置冷却，允许立即重试", () => {
     const { props } = baseProps();
-    const { result } = renderHook(() => useStreamGeneration(props));
+    const { result } = renderHook(() => useGenerationJob(props));
 
     const first = result.current.begin()!;
     result.current.finish(first, { failed: true });
@@ -66,7 +66,7 @@ describe("useStreamGeneration", () => {
 
   it("cancel 会 abort 当前 controller 并消费 trigger", () => {
     const { props } = baseProps();
-    const { result } = renderHook(() => useStreamGeneration(props));
+    const { result } = renderHook(() => useGenerationJob(props));
 
     const controller = result.current.begin()!;
     expect(result.current.cancel()).toBe(true);
@@ -79,7 +79,7 @@ describe("useStreamGeneration", () => {
     const { props, onTrigger } = baseProps();
     const { rerender } = renderHook(
       ({ trigger }: { trigger?: GenerationTrigger }) =>
-        useStreamGeneration({ ...props, trigger }),
+        useGenerationJob({ ...props, trigger }),
       { initialProps: { trigger: undefined as GenerationTrigger | undefined } },
     );
 

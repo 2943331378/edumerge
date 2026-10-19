@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import type { MindMapRecord } from "@/lib/api";
 import { listMindMaps, getMindMapDetail, generateMindMapStream, deleteMindMap } from "@/lib/api";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
-import { useStreamGeneration } from "@/hooks/useStreamGeneration";
+import { useGenerationJob } from "@/hooks/useGenerationJob";
 import { StateBlock } from "@/components/ui/state-block";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -78,7 +78,7 @@ export function MindMapView({ docId, subjectId = null, docStatus, onContextChang
 
   const isReady = subjectId ? true : docStatus === "COMPLETED";
 
-  const streamJob = useStreamGeneration({
+  const streamJob = useGenerationJob({
     abortKey: mindmapAbortKey(docId, subjectId),
     abortRegistry: ACTIVE_MINDMAP_ABORTS,
     enabled: !!(docId || subjectId),

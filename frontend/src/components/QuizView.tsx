@@ -32,6 +32,15 @@ import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { getStoredToken } from "@/lib/tokenStorage";
 import { track } from "@/lib/analytics";
 import { queryKeys } from "@/lib/queryKeys";
+import { useGenerationJob } from "@/hooks/useGenerationJob";
+
+/**
+ * 跨挂载共享进行中的生成 AbortController — 切换步骤不中断生成，
+ * 重新进入视图后仍可取消。key = quiz:{docId | s{subjectId}}。
+ */
+const ACTIVE_QUIZ_ABORTS = new Map<string, AbortController>();
+const quizAbortKey = (docId: number | null, subjectId: number | null) =>
+  `quiz:${docId ?? `s${subjectId}`}`;
 
 interface Props {
   docId: number | null;
@@ -241,23 +250,23 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
     }
   };
 
-  const abortRef = useRef<AbortController | null>(null);
-  const generatingRef = useRef(false);
-  const mountedRef = useRef(true);
-  const prevCounterRef = useRef<number | undefined>(undefined);
+  const handleGenerateRef = useRef<() => void>(() => {});
   // 异步请求竞态保护: 请求序号，仅最新请求的响应可写 state
   const deckReqSeqRef = useRef(0);
 
-  // Cleanup: 只做本地资源回收。generating 存于 sessionCache，卸载不清 —
-  // 后台任务跨步骤/跨挂载状态连续（handleGenerate 尾部无条件回写缓存兜底）。
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      prevCounterRef.current = undefined;
-      generatingRef.current = false;
-    };
-  }, []);
+  const generationJob = useGenerationJob({
+    abortKey: quizAbortKey(docId, subjectId),
+    abortRegistry: ACTIVE_QUIZ_ABORTS,
+    enabled: !!(sessionId || subjectId),
+    resetKey: `${docId ?? "s"}:${subjectId ?? "n"}:${sessionId ?? "n"}`,
+    generating,
+    trigger: generateTrigger,
+    triggerType: "quiz",
+    onTrigger: handleGenerateRef,
+    onTriggerConsumed,
+    onGeneratingChange,
+  });
+  const { begin: beginGeneration, finish: finishGeneration, isCurrent, isMounted, cancel: cancelGenerationJob } = generationJob;
 
   // Timer interval — 低频 5s 心跳，供进度保存/完成页展示（显示由 TimerText 每秒自刷，见 #30）
   useEffect(() => {
@@ -278,16 +287,9 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
   }, []);
 
   const cancelGeneration = () => {
-    // 只有本实例发起的任务才可取消：跨挂载任务由发起方持 AbortController
-    if (!abortRef.current && !isGenerating) return;
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
-    }
+    if (!cancelGenerationJob()) return;
     setLoading(false);
     setIsGenerating(false);
-    onGeneratingChange?.(false);
-    toast.info("已取消生成");
   };
 
   // Report current quiz context to parent for chat context injection
@@ -346,12 +348,10 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
     setAdaptiveOrder([]);
     setStartTime(null);
     setElapsedSeconds(0);
-    lastGenerateAtRef.current = 0; // 切换文档重置生成冷却
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
   }, [docId, subjectId]);
 
-  /** 生成后自动加载列表并进入最新 Deck */
-
+  /** 打开卡组并恢复答题进度 */
   const enterDeck = async (deck: DeckRecord) => {
     const seq = ++deckReqSeqRef.current;
     setCurrentDeck(deck);
@@ -506,39 +506,26 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
     setLoading(false);
   };
 
+
   /** 生成后自动加载列表并进入最新 Deck */
-  const lastGenerateAtRef = useRef(0); // 生成冷却（30s），防双击/多入口叠加
   const handleGenerate = async () => {
-    if (!sessionId && !subjectId) return;
-    if (generating || generatingRef.current) {
-      // 跨挂载防重：生成进行中（含在别的步骤里触发的）时给出明确反馈而非静默无响应
-      toast.info("正在生成中，请稍候");
-      return;
-    }
-    const now = Date.now();
-    if (now - lastGenerateAtRef.current < 30_000) {
-      toast.info("生成过于频繁，请稍后再试");
-      return;
-    }
-    lastGenerateAtRef.current = now;
-    if (!docId && !subjectId) { toast.error("文档尚未处理完成，请稍后再试"); return; }
-    generatingRef.current = true;
-    const controller = new AbortController();
-    abortRef.current = controller;
+    if (!subjectId && !docId) { toast.error("文档尚未处理完成，请稍后再试"); return; }
+    const controller = beginGeneration();
+    if (!controller) return;
     setLoading(true);
     setIsGenerating(true);
-    onGeneratingChange?.(true);
+    let failed = false;
     try {
       if (subjectId) {
         await generateApi(undefined, undefined, undefined, controller.signal, undefined, undefined, undefined, subjectId);
       } else {
         await generateApi(docId ?? undefined, docUuid ?? undefined, sessionId ?? undefined, controller.signal, sectionContext || undefined, startChunk, endChunk);
       }
-      if (abortRef.current !== controller) return; // 过期回调（新一轮生成已取代）
+      if (!isCurrent(controller)) return; // 过期回调（新一轮生成已取代）
       onGenerated?.(); // 缓存层：completedSteps 更新（跨挂载仍生效）
-      if (!mountedRef.current) return; // 视图层更新只对挂载中的实例生效
+      if (!isMounted()) return; // 视图层更新只对挂载中的实例生效
       const fresh = await listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined, !!subjectId);
-      if (!mountedRef.current || abortRef.current !== controller) return;
+      if (!isMounted() || !isCurrent(controller)) return;
       queryClient.setQueryData<QuizOverview>(quizKey, (prev) =>
         prev ? { ...prev, decks: fresh } : { decks: fresh, attempts: EMPTY_ATTEMPTS, weakness: EMPTY_WEAKNESS },
       );
@@ -552,38 +539,21 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
       setResultStats({ questionCount: totalQuestions, deckCount: fresh.length });
       setShowResultCard(true);
     } catch (err) {
-      if (abortRef.current === controller && (err as Error).name !== "AbortError") {
+      if (isCurrent(controller) && (err as Error).name !== "AbortError") {
+        failed = true;
         toast.error("测试题生成失败");
       }
     } finally {
-      generatingRef.current = false;
-      onTriggerConsumed?.(); // 无论成功/失败/取消都消费，杜绝残留
-    }
-    if (abortRef.current === controller) {
-      abortRef.current = null;
-      onGeneratingChange?.(false); // 缓存层无条件回写 — 跨挂载状态连续性
-      if (mountedRef.current) {
-        setLoading(false);
-        setIsGenerating(false);
+      if (finishGeneration(controller, { failed })) {
+        onTriggerConsumed?.(); // 成功/失败都消费，杜绝残留
+        if (isMounted()) {
+          setLoading(false);
+          setIsGenerating(false);
+        }
       }
     }
   };
-
-  // 从大纲页面跳转过来时自动触发生成
-  // 防护: ① 命中即乐观消费（onTriggerConsumed 清除残留 trigger，重挂载/StrictMode 不再触发）
-  //       ② ts 新鲜度校验（<60s 视为有效；历史残留/旧数据无 ts 直接失效）
-  //       ③ handleGenerate 内 30s 冷却，防止双击/多入口叠加消耗 AI
-  useEffect(() => {
-    const t = generateTrigger;
-    if (t && t.counter !== prevCounterRef.current && t.type === "quiz" && Date.now() - (t.ts ?? 0) < 60_000) {
-      prevCounterRef.current = t.counter;
-      onTriggerConsumed?.();
-      handleGenerate();
-    } else {
-      prevCounterRef.current = t?.counter;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generateTrigger?.counter]);
+  handleGenerateRef.current = handleGenerate;
 
   // 生成任务在本视图卸载期间完成时（缓存 generating 翻转）→ 自动刷新题组列表
   const prevGeneratingRef = useRef(generating);

@@ -34,7 +34,7 @@ import { MermaidDiagram } from "@/components/MermaidDiagram";
 import { ChartPlaceholder } from "@/components/ChartPlaceholder";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StateBlock } from "@/components/ui/state-block";
-import { useStreamGeneration } from "@/hooks/useStreamGeneration";
+import { useGenerationJob } from "@/hooks/useGenerationJob";
 import { diffLines, type Change } from "diff";
 
 // rehype-sanitize 默认 schema 不保留 code 元素的 class 属性，
@@ -183,7 +183,7 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, onGenerated,
   const [showResultCard, setShowResultCard] = useState(false);
 
   const isReady = subjectId ? true : docStatus === "COMPLETED";
-  const streamJob = useStreamGeneration({
+  const streamJob = useGenerationJob({
     abortKey: noteAbortKey(docId, subjectId),
     abortRegistry: ACTIVE_NOTE_ABORTS,
     enabled: !!(docId || subjectId),

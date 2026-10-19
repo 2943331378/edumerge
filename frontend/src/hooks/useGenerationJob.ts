@@ -9,7 +9,7 @@ export interface GenerationTrigger {
   ts?: number;
 }
 
-interface UseStreamGenerationOptions {
+interface UseGenerationJobOptions {
   /** 当前文档/学科对应的取消 key */
   abortKey: string;
   /** 跨挂载共享的 AbortController 注册表（模块级 Map） */
@@ -30,7 +30,7 @@ interface UseStreamGenerationOptions {
   timeoutMs?: number;
 }
 
-export interface StreamGenerationController {
+export interface GenerationJobController {
   /** 通过全部前置检查后启动一次生成；返回 null 表示被防重/冷却拦截 */
   begin: () => AbortController | null;
   /** 成功/失败统一收尾；返回 false 表示该 controller 已被新一轮生成取代 */
@@ -57,7 +57,7 @@ function clearTimerRef(ref: MutableRefObject<ReturnType<typeof setTimeout> | nul
  *
  * 视图只负责自己的流式 state 与 API 回调。
  */
-export function useStreamGeneration({
+export function useGenerationJob({
   abortKey,
   abortRegistry,
   enabled,
@@ -70,7 +70,7 @@ export function useStreamGeneration({
   onGeneratingChange,
   cooldownMs = 30_000,
   timeoutMs = 290_000,
-}: UseStreamGenerationOptions): StreamGenerationController {
+}: UseGenerationJobOptions): GenerationJobController {
   const mountedRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
