@@ -125,6 +125,25 @@ public class JwtUtils {
         }
     }
 
+    /**
+     * 是否为 access token。
+     *
+     * <p>必须有此判断：refresh token（7 天）与 access token（2 小时）签名相同、都能通过
+     * {@link #validateToken}，若不区分类型，refresh token 可直接当通行证使用 ——
+     * 到期时间与轮换语义全部失效。
+     *
+     * <p>不带 {@code type} claim 的早期 token 一律视为非 access（需要重新登录一次），
+     * 宁可让老用户重登，也不接受来历不明的凭证类型。
+     */
+    public boolean isAccessToken(String token) {
+        try {
+            Claims claims = parseToken(token);
+            return "access".equals(claims.get("type", String.class));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public long getExpirationMs() { return expirationMs; }
     public long getRefreshExpirationMs() { return refreshExpirationMs; }
 }

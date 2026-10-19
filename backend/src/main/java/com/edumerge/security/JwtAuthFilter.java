@@ -38,7 +38,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String token = extractToken(request);
-        if (token != null && jwtUtils.validateToken(token)
+        // 必须是 access token：refresh token 签名/有效期都合法，只能靠 type 区分，
+        // 否则 7 天的 refresh token 可直接当通行证用（access 的 2 小时有效期形同虚设）
+        if (token != null && jwtUtils.isAccessToken(token)
                 && !tokenBlacklistService.isBlacklisted(token)) {
             Long userId = jwtUtils.getUserId(token);
             String username = jwtUtils.parseToken(token).get("username", String.class);

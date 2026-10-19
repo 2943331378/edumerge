@@ -61,6 +61,22 @@ class JwtUtilsTest {
     }
 
     @Test
+    void tokenTypeIsDistinguishable() {
+        // refresh token 与 access token 签名相同、都能通过验签，
+        // 只有 type claim 能区分 —— 鉴权过滤器必须依赖它，否则 7 天凭证可当 2 小时凭证用
+        JwtUtils utils = new JwtUtils(STRONG_SECRET, 3_600_000L, 604_800_000L, prodEnv());
+
+        String access = utils.generateToken(1L, "alice", "USER");
+        String refresh = utils.generateRefreshToken(1L, "alice", "USER");
+
+        assertTrue(utils.validateToken(refresh), "refresh token 验签本身是合法的");
+        assertTrue(utils.isAccessToken(access));
+        assertFalse(utils.isAccessToken(refresh), "refresh token 不得被当作 access token");
+        assertFalse(utils.isRefreshToken(access));
+        assertTrue(utils.isRefreshToken(refresh));
+    }
+
+    @Test
     void validateToken_rejectsTamperedToken() {
         JwtUtils utils = new JwtUtils(STRONG_SECRET, 3_600_000L, 604_800_000L, prodEnv());
         String token = utils.generateToken(1L, "bob", "USER");
