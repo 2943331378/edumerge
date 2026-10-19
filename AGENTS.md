@@ -37,11 +37,12 @@ powershell -Command "Stop-Process -Name java -Force"
 npm run dev
 npm run build
 npm test
+npm run test:e2e
 npm run lint
 npx tsc --noEmit
 ```
 
-`npm run dev` 启动开发服务器，`npm run build` 执行生产构建，`npm test` 运行 Vitest，`npx tsc --noEmit` 执行全量类型检查。
+`npm run dev` 启动开发服务器，`npm run build` 执行生产构建，`npm test` 运行 Vitest，`npm run test:e2e` 运行 Playwright 主链路（API mock，不需要后端），`npx tsc --noEmit` 执行全量类型检查。首次运行 E2E 需先执行 `npx playwright install chromium`。
 
 ## 本地测试账号
 
@@ -58,7 +59,7 @@ password: test123
 
 生产部署已接入 GitHub Actions，推送 `main` 后会自动构建并部署，不要重复执行手动发布流程。
 
-- `.github/workflows/ci.yml`：PR 和 `main` 检查。后端仍为 Maven 打包（`-DskipTests`，测试需要独立 DB/Redis 测试环境）；前端执行 `npx tsc --noEmit`、`npm run lint`（`--max-warnings=0`）、`npm test`、`next build`，构建后跑 `npm run check:bundle`（首页 gzip 预算 400KB）。合并前后端仍建议在本地补跑 `mvn test`。
+- `.github/workflows/ci.yml`：PR 和 `main` 检查。后端仍为 Maven 打包（`-DskipTests`，测试需要独立 DB/Redis 测试环境）；前端执行 `npx tsc --noEmit`、`npm run lint`（`--max-warnings=0`）、`npm test`、`next build`，构建后跑 `npm run check:bundle`（首页 gzip 预算 400KB）与 `npm run test:e2e`（Playwright，API 全部 mock）。合并前后端仍建议在本地补跑 `mvn test`。
 - `.github/workflows/deploy.yml`：`main` push 或手动 `workflow_dispatch` 触发，用 Docker Buildx 构建前后端镜像，推送到阿里云 ACR，再 SSH 到服务器执行 `docker compose pull` 和 `docker compose up -d`。
 - 前端构建固定传 `NEXT_PUBLIC_API_BASE=/api`；镜像 tag 使用 `latest` 与 `github.sha`。
 - 服务器通过 `docker compose` 管理 `edumerge-backend`、`edumerge-frontend`。SSH 主机、用户名、部署路径、私钥和 ACR 密码来自 GitHub Actions Vars/Secrets，禁止硬编码到仓库。
@@ -165,7 +166,8 @@ password: test123
 - 后端测试使用 JUnit 5 与 Mockito。测试方法名应描述行为，例如 `generateStreaming_persistsAndNotifiesPerBatch`。
 - 前端测试使用 Vitest、Testing Library 与 jsdom，文件命名为 `*.test.ts` 或 `*.test.tsx`。
 - 单元测试不应依赖真实 AI 模型或基础设施，AI 服务、数据库和网络调用应使用 mock。
-- 合并前需要同时运行 `mvn test` 与 `npm test`。
+- E2E 使用 Playwright + `e2e/mock-api.ts` 固定 API 响应，覆盖登录 → 上传 → 笔记 → 闪卡 → 测验；新增主链路步骤时优先扩展该 mock，而不是依赖真实后端/AI。
+- 合并前需要同时运行 `mvn test`、`npm test` 与 `npm run test:e2e`。
 
 ## 设计系统与文档
 
