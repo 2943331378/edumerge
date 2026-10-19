@@ -58,7 +58,7 @@ password: test123
 
 生产部署已接入 GitHub Actions，推送 `main` 后会自动构建并部署，不要重复执行手动发布流程。
 
-- `.github/workflows/ci.yml`：PR 和 `main` 检查。后端仍为 Maven 打包（`-DskipTests`，测试需要独立 DB/Redis 测试环境）；前端执行 `npx tsc --noEmit`、`npm run lint`（`--max-warnings=0`）、`npm test`、`next build`。合并前后端仍建议在本地补跑 `mvn test`。
+- `.github/workflows/ci.yml`：PR 和 `main` 检查。后端仍为 Maven 打包（`-DskipTests`，测试需要独立 DB/Redis 测试环境）；前端执行 `npx tsc --noEmit`、`npm run lint`（`--max-warnings=0`）、`npm test`、`next build`，构建后跑 `npm run check:bundle`（首页 gzip 预算 400KB）。合并前后端仍建议在本地补跑 `mvn test`。
 - `.github/workflows/deploy.yml`：`main` push 或手动 `workflow_dispatch` 触发，用 Docker Buildx 构建前后端镜像，推送到阿里云 ACR，再 SSH 到服务器执行 `docker compose pull` 和 `docker compose up -d`。
 - 前端构建固定传 `NEXT_PUBLIC_API_BASE=/api`；镜像 tag 使用 `latest` 与 `github.sha`。
 - 服务器通过 `docker compose` 管理 `edumerge-backend`、`edumerge-frontend`。SSH 主机、用户名、部署路径、私钥和 ACR 密码来自 GitHub Actions Vars/Secrets，禁止硬编码到仓库。
@@ -144,6 +144,7 @@ password: test123
 - **文档处理必须幂等**：消息会因重投/重试被处理多次，`EmbeddingPipelineService` 写入前先清理同文档的旧切片与旧向量。新增写入路径同样要保证幂等。
 - **5xx 不得回显异常消息**：统一用 `ErrorMessages.internal()`（通用描述 + traceId），禁止 `Result.error(e.getMessage())`。4xx 业务异常消息可以给用户看。
 - **异步线程不得依赖 `SecurityContextHolder` 隐式继承**：已移除 `MODE_INHERITABLETHREADLOCAL`。跨线程身份要么用 `DelegatingSecurityContextExecutorService` 包线程池（`documentTaskExecutor`/`asyncExecutor`/`PARALLEL_EXECUTOR`/`SCENE_EXECUTOR` 已包），要么显式 `setContext` + `clear`，要么用 `ModelContextHolder.wrap` 携带 userId。
+- **新增 AI 端点必须登记到 `RateLimitFilter.AI_ENDPOINTS`**：否则该端点绕过用户级日配额（`app.ai.quota.daily-calls`，默认 300/天），等于给账单留后门。登记用正则（路径含 `{docId}` 这类变量，前缀匹配会漏或误伤）；`RateLimitFilterTest.aiEndpointMatching_coversRealRoutes` 会校验真实路由。
 - **SSE 只允许用 `web/sse/SseStream`**：它负责串行化 send（`SseEmitter` 非线程安全）、`[DONE]`→flush→200ms→complete、取消传播、心跳。禁止在 Controller 里再写 `emit` / `sendDoneAndComplete` / 手排 `[DONE]` 顺序。事件名与载荷结构由业务侧构造（前端依赖它，不要改字段）。
 - **Spring Security 过滤器顺序**：`MdcTraceFilter` 必须排在安全链（order=-100）之后，否则读不到认证信息。
 - **事务边界**：Milvus 写入/删除、磁盘文件读写、MQ 发送都不得包在数据库事务里。删除路径用 `runAfterCommit`，上传路径用 `TransactionTemplate` 只圈住写库。（历史上 delete 在事务内删向量与文件，回滚即产生“删了但还在、点开空的”僵尸文档。）
