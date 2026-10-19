@@ -56,13 +56,14 @@ password: test123
 
 ## 服务器部署与 CI/CD
 
-生产部署已接入 GitHub Actions，推送 `main` 后会自动构建并部署，不要重复执行手动发布流程。
+生产部署已接入 GitHub Actions：推送 `main` 后先跑 CI，**CI 成功才触发构建部署**；不要重复执行手动发布流程。`workflow_dispatch` 仅作为应急通道。
 
-- `.github/workflows/ci.yml`：PR 和 `main` 检查。后端仍为 Maven 打包（`-DskipTests`，测试需要独立 DB/Redis 测试环境）；前端执行 `npx tsc --noEmit`、`npm run lint`（`--max-warnings=0`）、`npm test`、`next build`，构建后跑 `npm run check:bundle`（首页 gzip 预算 400KB）。合并前后端仍建议在本地补跑 `mvn test`。
-- `.github/workflows/deploy.yml`：`main` push 或手动 `workflow_dispatch` 触发，用 Docker Buildx 构建前后端镜像，推送到阿里云 ACR，再 SSH 到服务器执行 `docker compose pull` 和 `docker compose up -d`。
+- `.github/workflows/ci.yml`：PR 和 `main` 检查。后端 `mvn clean verify`（默认只跑单元测试，`@Tag("integration")` 需 `mvn test -Pintegration` + 真实 MySQL/Milvus/Redis）；前端 `npx tsc --noEmit`、`npm run lint`、`npm test`、`next build`；另跑 ops 脚本/Compose/Nginx 语法检查。
+- `.github/workflows/deploy.yml`：`main` 的 CI 成功（`workflow_run`）或手动 `workflow_dispatch` 触发；checkout 触发 CI 的 `head_sha`，用 Docker Buildx 构建前后端镜像并推送到阿里云 ACR；随后把该 commit 的迁移 SQL 与部署脚本 scp 到服务器，执行 `scripts/deploy_prod.sh`。脚本内置 DB 备份、迁移门禁、`:previous` 镜像保留、健康检查与失败自动回滚；任一步失败不会继续发布。
 - 前端构建固定传 `NEXT_PUBLIC_API_BASE=/api`；镜像 tag 使用 `latest` 与 `github.sha`。
 - 服务器通过 `docker compose` 管理 `edumerge-backend`、`edumerge-frontend`。SSH 主机、用户名、部署路径、私钥和 ACR 密码来自 GitHub Actions Vars/Secrets，禁止硬编码到仓库。
-- 部署流程不执行数据库迁移；新增 migration 后必须手动在服务器数据库同步 SQL。
+- 部署流程不执行数据库迁移；新增 migration 后必须手动在服务器数据库同步 SQL。部署前会运行 `scripts/check_migration_status.sh`，缺迁移直接中止。
+- 应急与容量巡检见 `docs/OPS-RUNBOOK.md`；上线前跑 `DEPLOY_PATH=/opt/edumerge bash scripts/check_capacity.sh`。
 
 部署后按以下顺序排查：
 
@@ -71,6 +72,9 @@ password: test123
 3. API 地址：构建时显式传 `/api`，避免 `.env.local` 把 localhost 打进客户端 JS。
 4. 容器访问宿主机后端：容器内使用 `host.docker.internal:8085`，不能用 `localhost`。
 5. 敏感配置：`JWT_SECRET`、数据库密码、AI Key 等通过服务器环境变量或 `/opt/edumerge/.env` 注入。
+6. 健康检查走 `http://127.0.0.1:8085/api/actuator/health`（`server.servlet.context-path=/api`），不是 `/actuator/health`。
+7. `JWT_SECRET` 必须让 `.env`、shell 环境（如 `/root/.bashrc`）与 CI secret 三者一致；否则下次 `docker compose up` 会换密钥导致全员登出。`deploy_prod.sh` 已内置不一致拒绝，确认轮换才设 `ALLOW_JWT_ROTATION=1`。
+8. `/api/actuator/prometheus` 只允许本机抓取；Nginx 对公网精确返回 404（`location = /api/actuator/prometheus`），不要整段放行 Actuator。
 
 服务器资源限制：生产 ECS 内存约 2GB，不要在服务器 Docker 内执行 `npm ci` 或 `npm install`，否则容易 OOM。默认发布走 CI/CD 镜像；旧的手动前端流程（本地构建 standalone → tar → SCP → 服务器轻量 Docker 镜像）仅作为应急参考。
 

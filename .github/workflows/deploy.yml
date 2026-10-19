@@ -1,7 +1,11 @@
 name: Deploy
 
+# 只有 CI 成功后才部署；避免“测试还没跑完，镜像已经上线”。
+# 手动 workflow_dispatch 保留为应急通道（脚本仍会备份/迁移检查/健康检查）。
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -19,6 +23,13 @@ env:
   REGISTRY: crpi-9i6kdfwy4xjfjwa4.cn-beijing.personal.cr.aliyuncs.com
   BACKEND_IMAGE: crpi-9i6kdfwy4xjfjwa4.cn-beijing.personal.cr.aliyuncs.com/edumerge/edumerge-backend
   FRONTEND_IMAGE: crpi-9i6kdfwy4xjfjwa4.cn-beijing.personal.cr.aliyuncs.com/edumerge/edumerge-frontend
+  # workflow_run 的 github.sha 是默认分支最新提交，不一定是触发 CI 的那次提交；用 head_sha。
+  DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+# 同一时间只允许一个生产部署；不做 cancel-in-progress，避免把正在跑的健康检查/回滚打断
+concurrency:
+  group: edumerge-production
+  cancel-in-progress: false
 
 jobs:
   build-and-push:
@@ -27,8 +38,16 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # CI 失败/取消时不构建、不部署
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run'
+        && github.event.workflow_run.event == 'push'
+        && github.event.workflow_run.conclusion == 'success')
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -41,7 +60,10 @@ jobs:
           password: ${{ secrets.ACR_PASSWORD }}
 
       - name: Build & Push Backend
-        if: ${{ github.event.inputs.service == 'all' || github.event.inputs.service == 'backend' || github.event_name == 'push' }}
+        if: |
+          github.event_name == 'workflow_run' ||
+          github.event.inputs.service == 'all' ||
+          github.event.inputs.service == 'backend'
         uses: docker/build-push-action@v6
         with:
           context: ./backend
@@ -50,12 +72,15 @@ jobs:
           provenance: false # ACR 个人版不识别 OCI 1.1 attestation(empty JSON)，必须禁用
           tags: |
             ${{ env.BACKEND_IMAGE }}:latest
-            ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
+            ${{ env.BACKEND_IMAGE }}:${{ env.DEPLOY_SHA }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Build & Push Frontend
-        if: ${{ github.event.inputs.service == 'all' || github.event.inputs.service == 'frontend' || github.event_name == 'push' }}
+        if: |
+          github.event_name == 'workflow_run' ||
+          github.event.inputs.service == 'all' ||
+          github.event.inputs.service == 'frontend'
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
@@ -66,7 +91,7 @@ jobs:
           provenance: false # ACR 个人版不识别 OCI 1.1 attestation(empty JSON)，必须禁用
           tags: |
             ${{ env.FRONTEND_IMAGE }}:latest
-            ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+            ${{ env.FRONTEND_IMAGE }}:${{ env.DEPLOY_SHA }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -74,43 +99,50 @@ jobs:
     name: Deploy to Server
     needs: build-and-push
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
+      contents: read
       packages: read
     if: vars.SSH_HOST != ''
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+
+      # 迁移脚本与 SQL 必须和被构建的 commit 一致；不要依赖服务器上的旧副本
+      - name: Copy deploy assets (scripts + migrations)
+        uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ vars.SSH_HOST }}
           username: ${{ vars.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
-          command_timeout: 30m
+          source: "scripts/deploy_prod.sh,scripts/check_migration_status.sh,backend/src/main/resources/db"
+          target: "/tmp/edumerge-deploy"
+          overwrite: true
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        env:
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          REGISTRY: ${{ env.REGISTRY }}
+          BACKEND_IMAGE: ${{ env.BACKEND_IMAGE }}
+          FRONTEND_IMAGE: ${{ env.FRONTEND_IMAGE }}
+          ACR_USERNAME: aliyun3964827101
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+        with:
+          host: ${{ vars.SSH_HOST }}
+          username: ${{ vars.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: 22
+          command_timeout: 45m
+          script_stop: true
+          envs: DEPLOY_PATH,REGISTRY,BACKEND_IMAGE,FRONTEND_IMAGE,ACR_USERNAME,ACR_PASSWORD
           script: |
-            set -e
-            cd ${{ vars.DEPLOY_PATH }}
-
-            echo "=== 登录阿里云 ACR ==="
-            echo "${{ secrets.ACR_PASSWORD }}" | docker login ${{ env.REGISTRY }} \
-              --username aliyun3964827101 \
-              --password-stdin
-
-            echo "=== 停止旧服务 ==="
-            systemctl stop edumerge-backend 2>/dev/null || true
-            docker stop edumerge-frontend 2>/dev/null || true
-            docker rm edumerge-frontend 2>/dev/null || true
-
-            echo "=== 拉取最新镜像 ==="
-            docker compose pull backend frontend 2>/dev/null || true
-
-            echo "=== 启动新服务 ==="
-            docker compose up -d --remove-orphans backend frontend
-
-            echo "=== 清理旧镜像 ==="
-            docker image prune -f
-
-            echo "=== 部署完成 ==="
-            docker compose ps
-            echo ""
-            echo "后端日志 (最近 10 行):"
-            docker logs edumerge-backend --tail 10 2>/dev/null || true
+            set -Eeuo pipefail
+            SCRIPT="$(find /tmp/edumerge-deploy -type f -name deploy_prod.sh 2>/dev/null | head -1 || true)"
+            if [ -z "$SCRIPT" ]; then
+              echo "ERROR: deploy_prod.sh not found under /tmp/edumerge-deploy" >&2
+              exit 1
+            fi
+            bash "$SCRIPT"

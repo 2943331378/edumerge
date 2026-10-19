@@ -11,6 +11,7 @@ jobs:
   backend:
     name: Backend (Maven)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -28,13 +29,17 @@ jobs:
           restore-keys: |
             maven-${{ runner.os }}-
 
-      - name: Build (skip tests)
+      # 默认只跑单元测试（pom 已排除 @Tag("integration")）；集成测试用 mvn test -Pintegration 单独跑。
+      - name: Test & Package
         working-directory: backend
-        run: mvn clean package -DskipTests -B
+        env:
+          MAVEN_OPTS: -Xmx2G -Dfile.encoding=UTF-8
+        run: mvn clean verify -B
 
   frontend:
     name: Frontend (Next.js)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -49,9 +54,53 @@ jobs:
         working-directory: frontend
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      - name: Type check
+        working-directory: frontend
+        run: npx tsc --noEmit
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Unit tests
+        working-directory: frontend
+        run: npm test
+
       - name: Build
         working-directory: frontend
         run: npm run build
         env:
           NEXT_PUBLIC_API_BASE: /api
           NODE_OPTIONS: --max-old-space-size=1536
+
+  ops:
+    name: Ops assets (scripts / compose / nginx)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: bash -n scripts/*.sh
+
+      - name: Compose config
+        env:
+          MYSQL_PASSWORD: x
+          RABBITMQ_PASSWORD: x
+          JWT_SECRET: 0123456789012345678901234567890123456789
+          DEEPSEEK_API_KEY: x
+          AI_API_KEY: x
+          GLM_API_KEY: x
+        run: docker compose -f docker-compose.prod.yml config -q
+
+      - name: Nginx config syntax (baota)
+        run: |
+          mkdir -p /tmp/edumerge-nginx
+          sed 's#/www/wwwlogs/work-tong.cn.log#/var/log/nginx/access.log#; s#/www/wwwlogs/work-tong.cn.error.log#/var/log/nginx/error.log#' nginx-baota.conf > /tmp/edumerge-nginx/baota.conf
+          cat > /tmp/edumerge-nginx/nginx.conf <<'EOF'
+          events {}
+          http {
+              include /etc/nginx/conf.d/baota.conf;
+          }
+          EOF
+          docker run --rm             -v /tmp/edumerge-nginx/nginx.conf:/etc/nginx/nginx.conf:ro             -v /tmp/edumerge-nginx/baota.conf:/etc/nginx/conf.d/baota.conf:ro             nginx:alpine nginx -t
