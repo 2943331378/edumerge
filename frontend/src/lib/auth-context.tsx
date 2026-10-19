@@ -89,9 +89,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(u);
   }, [queryClient]);
 
-  const logout = useCallback(() => {
-    // 服务端拉黑 access/refresh 并清 HttpOnly Cookie（best-effort）
-    void logoutApi();
+  const logout = useCallback(async () => {
+    // 先让服务端拉黑 token 并清 HttpOnly Cookie，再清本地状态，避免 /login → / 的竞态回弹
+    await logoutApi();
     queryClient.clear();
     clearLegacyTokens();
     localStorage.removeItem(USER_KEY);

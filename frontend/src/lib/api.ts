@@ -70,6 +70,9 @@ export async function logoutApi(): Promise<void> {
       headers: getAuthHeaders(),
       credentials: "same-origin",
       body: "{}",
+      signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+        ? AbortSignal.timeout(3000)
+        : undefined,
     });
   } catch {
     // 本地清理兜底，网络失败不阻断登出
