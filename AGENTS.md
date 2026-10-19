@@ -58,7 +58,7 @@ password: test123
 
 生产部署已接入 GitHub Actions，推送 `main` 后会自动构建并部署，不要重复执行手动发布流程。
 
-- `.github/workflows/ci.yml`：PR 和 `main` 构建检查。当前只做后端 Maven 打包与前端 Next.js 生产构建；合并前仍需在本地执行 `mvn test`、`npm test`、`npx tsc --noEmit`、`npm run lint`。
+- `.github/workflows/ci.yml`：PR 和 `main` 检查。后端仍为 Maven 打包（`-DskipTests`，测试需要独立 DB/Redis 测试环境）；前端执行 `npx tsc --noEmit`、`npm run lint`（`--max-warnings=0`）、`npm test`、`next build`。合并前后端仍建议在本地补跑 `mvn test`。
 - `.github/workflows/deploy.yml`：`main` push 或手动 `workflow_dispatch` 触发，用 Docker Buildx 构建前后端镜像，推送到阿里云 ACR，再 SSH 到服务器执行 `docker compose pull` 和 `docker compose up -d`。
 - 前端构建固定传 `NEXT_PUBLIC_API_BASE=/api`；镜像 tag 使用 `latest` 与 `github.sha`。
 - 服务器通过 `docker compose` 管理 `edumerge-backend`、`edumerge-frontend`。SSH 主机、用户名、部署路径、私钥和 ACR 密码来自 GitHub Actions Vars/Secrets，禁止硬编码到仓库。
@@ -133,10 +133,24 @@ password: test123
 - `mybatis-spring` 必须兼容 Spring 6.1，当前 pom 固定为 3.0.5，不要降级。
 - 注意区分 `dev.langchain4j.data.document.Document` 与项目自身的 `com.edumerge.entity.Document`。
 - Maven 编译大量源码时可能 OOM；失败时设置 `MAVEN_OPTS=-Xmx2G`。
-- Next.js 16 的 API 与 14/15 有差异，遇到行为异常先查阅 `node_modules/next/dist/docs/`。
+- Next.js 16 的 API 与 14/15 有差异，遇到行为异常先查阅 `node_modules/next/dist/docs/`。`middleware.ts` 已废弃，路由拦截统一用 `src/proxy.ts` + `proxy` 导出，不要再新增 `middleware.ts`。
 - Mermaid 渲染必须使用 `securityLevel: "strict"`，渲染完成后清理临时 DOM 节点。
 - Vitest 4 默认以 `NODE_ENV=production` 跑测试，会让 React 加载无 `act` 的生产构建导致 RTL 全挂；已在 `vitest.config.ts` 用 `test.env.NODE_ENV=test` 修正，勿移除。
-- `JWT_SECRET` 生产必须强随机注入（compose 已用 `:?` 强制，缺失拒绝启动）；`application-dev.yml` 的固定本地密钥仅供开发，不要带进生产。
+- `JWT_SECRET` 生产必须强随机注入（compose 已用 `:?` 强制，缺失拒绝启动）；`application-dev.yml` 的固定本地密钥仅供开发，不要带进生产。密钥不足 32 字节会直接拒启（HS256 要求），`JwtUtils` 在 prod 下 secret 为空同样拒启，**不要**改回"空则随机生成"。
+
+## 后端不变量（改动前先读，违反的修复会被回滚）
+
+- **MQ 消费者必须同步 ack**：`spring.rabbitmq.listener.simple.acknowledge-mode: manual`，`DocumentListener` 阻塞到处理链路 `.join()` 后才 `basicAck`。禁止把活丢给线程池就 return（fire-and-forget + auto ack = 重启即丢任务）。失败任务落库 `FAILED` + 投递死信队列 `edumerge.embedding.dlq`；进程崩溃由 `DocumentProcessingRecoveryJob` 定期扫中间态兜底。
+- **文档处理必须幂等**：消息会因重投/重试被处理多次，`EmbeddingPipelineService` 写入前先清理同文档的旧切片与旧向量。新增写入路径同样要保证幂等。
+- **5xx 不得回显异常消息**：统一用 `ErrorMessages.internal()`（通用描述 + traceId），禁止 `Result.error(e.getMessage())`。4xx 业务异常消息可以给用户看。
+- **异步线程不得依赖 `SecurityContextHolder` 隐式继承**：已移除 `MODE_INHERITABLETHREADLOCAL`。跨线程身份要么用 `DelegatingSecurityContextExecutorService` 包线程池（`documentTaskExecutor`/`asyncExecutor`/`PARALLEL_EXECUTOR`/`SCENE_EXECUTOR` 已包），要么显式 `setContext` + `clear`，要么用 `ModelContextHolder.wrap` 携带 userId。
+- **SSE 只允许用 `web/sse/SseStream`**：它负责串行化 send（`SseEmitter` 非线程安全）、`[DONE]`→flush→200ms→complete、取消传播、心跳。禁止在 Controller 里再写 `emit` / `sendDoneAndComplete` / 手排 `[DONE]` 顺序。事件名与载荷结构由业务侧构造（前端依赖它，不要改字段）。
+- **Spring Security 过滤器顺序**：`MdcTraceFilter` 必须排在安全链（order=-100）之后，否则读不到认证信息。
+- **事务边界**：Milvus 写入/删除、磁盘文件读写、MQ 发送都不得包在数据库事务里。删除路径用 `runAfterCommit`，上传路径用 `TransactionTemplate` 只圈住写库。（历史上 delete 在事务内删向量与文件，回滚即产生“删了但还在、点开空的”僵尸文档。）
+- **检索降级必须可识别**：MySQL 词法兜底走 `RetrievalMeta.markLexicalFallback(...)`，其 `score` 是排序占位值，<b>不得</b>用作相关度展示/阈值判断。新增兜底路径同样要标记。
+- **AI 调用统一走基类**：`chatContent`（文本/Markdown/HTML）与 `chatJson`（要求 JSON 输出）自带熔断 + 指数退避重试（仅 429/5xx/超时/空响应）；禁止在生成器里直接 `model.chat(...)` 绕过重试。输出 JSON 的生成器用 `chatJson`，不要新增“靠 `extractJsonObject` 从自然语言里抠 JSON”的路径。
+  - 已知例外（不继承 `AiGeneratorBase`）及为什么保留：`AiRagService` 的流式对话与查询改写/相关性过滤（延迟敏感、已有降级分支）、`SubjectClassifier`（失败即回退 DEFAULT 分类）。若给它们加重试，先抽共享的重试工具，不要各写一份。
+  - 供应商不认 `response_format` 时 `chatJson` 会自动回退普通调用；如需全局关闭：`app.ai.json-mode.enabled=false`。
 
 ## 测试规范
 
