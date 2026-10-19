@@ -22,9 +22,17 @@ import org.springframework.web.servlet.NoHandlerFoundException;
 import java.io.IOException;
 import java.util.stream.Collectors;
 
+import static com.edumerge.common.util.ErrorMessages.internal;
+import static com.edumerge.common.util.ErrorMessages.traceRef;
+
 /**
  * 全局异常处理器
  * 统一处理所有 REST 接口抛出的异常，确保返回格式一致
+ *
+ * <p><b>对外消息边界</b>：4xx 业务异常的消息是给用户看的（如「文档不存在」「文件大小超限」），
+ * 原样返回；5xx 只返回「通用描述 + 错误编号」，<b>绝不回显 {@code e.getMessage()}</b> ——
+ * 它可能携带 SQL 片段、服务器绝对路径、内网地址端口、第三方 API 原始报文。
+ * 排查靠错误编号（traceId，与日志/MDC、响应头 X-Request-Id 一致）去捞日志。
  */
 @Slf4j
 @RestControllerAdvice
@@ -117,8 +125,8 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Result<?>> handleMethodArgumentTypeMismatchException(MethodArgumentTypeMismatchException e) {
-        String errorMessage = String.format("参数类型错误: %s 应为 %s", 
-                e.getName(), e.getRequiredType().getSimpleName());
+        String requiredType = e.getRequiredType() != null ? e.getRequiredType().getSimpleName() : "未知类型";
+        String errorMessage = String.format("参数类型错误: %s 应为 %s", e.getName(), requiredType);
         log.warn(errorMessage);
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
@@ -179,14 +187,14 @@ public class GlobalExceptionHandler {
 
     /**
      * 处理 NullPointerException
-     * 空指针异常（不应该在生产环境出现）
+     * 空指针异常（不应该在生产环境出现）—— 不向前端透出堆栈/表达式细节
      */
     @ExceptionHandler(NullPointerException.class)
     public ResponseEntity<Result<?>> handleNullPointerException(NullPointerException e) {
-        log.error("空指针异常", e);
+        log.error("空指针异常 [trace={}]", traceRef(), e);
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(Result.error("系统异常: 空指针"));
+                .body(Result.error(internal()));
     }
 
     /**
@@ -203,26 +211,28 @@ public class GlobalExceptionHandler {
 
     /**
      * 处理 IO 异常 (IOException)
-     * 文件上传、下载等操作失败时触发
+     * 文件上传、下载等操作失败时触发 —— 异常消息含磁盘路径，不得回显
      */
     @ExceptionHandler(IOException.class)
     public ResponseEntity<Result<?>> handleIOException(IOException e) {
-        log.error("IO 异常: {}", e.getMessage(), e);
+        log.error("IO 异常 [trace={}]: {}", traceRef(), e.getMessage(), e);
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(Result.fail("文件处理失败，请重试"));
+                .body(Result.error(internal()));
     }
 
     /**
      * 处理其他所有异常 (Throwable)
      * 作为兜底方案，捕获所有未被特殊处理的异常
+     *
+     * <p>只回错误编号不回消息：即使异常来自第三方库，也绝不能把内部细节变成
+     * 前端可见的 JSON（与 {@code server.error.include-message: never} 保持一致）。
      */
     @ExceptionHandler(Throwable.class)
     public ResponseEntity<Result<?>> handleThrowable(Throwable e) {
-        log.error("未知异常", e);
-        String message = e.getMessage() != null ? e.getMessage() : "系统异常，请稍后重试";
+        log.error("未知异常 [trace={}]", traceRef(), e);
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(Result.error(message));
+                .body(Result.error(internal()));
     }
 }
