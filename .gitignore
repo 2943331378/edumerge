@@ -102,3 +102,7 @@ scripts/eval_report.md
 .claude/
 .gstack/
 .workbuddy/
+
+# Playwright 产物（每次 npm run e2e 生成，不入库）
+frontend/playwright-report/
+frontend/test-results/
