@@ -20,6 +20,7 @@ import { TodayActionCard } from "@/components/TodayActionCard";
 import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { OnboardingTour, isOnboardingDone } from "@/components/OnboardingTour";
 import { StepHint, isStepHintDismissed, dismissStepHint } from "@/components/StepHint";
+import { WorkspaceStepContent } from "@/components/workspace/WorkspaceStepContent";
 import { useAuth } from "@/lib/auth-context";
 import { cleanStaleEntries } from "@/lib/progressStorage";
 import { useGlobalKeyboard } from "@/hooks/useGlobalKeyboard";
@@ -45,12 +46,7 @@ function LazyViewFallback() {
   );
 }
 
-// 重型步骤视图/聊天/看板按需加载，避免首屏把 Mermaid、KaTeX、Markdown、模考全部打进主包
-const StudyNoteView = dynamic(() => import("@/components/StudyNoteView").then((m) => m.StudyNoteView), { ssr: false, loading: LazyViewFallback });
-const MindMapView = dynamic(() => import("@/components/MindMapView").then((m) => m.MindMapView), { ssr: false, loading: LazyViewFallback });
-const FlashcardView = dynamic(() => import("@/components/FlashcardView").then((m) => m.FlashcardView), { ssr: false, loading: LazyViewFallback });
-const QuizView = dynamic(() => import("@/components/QuizView").then((m) => m.QuizView), { ssr: false, loading: LazyViewFallback });
-const FlowNoteView = dynamic(() => import("@/components/FlowNoteView").then((m) => m.FlowNoteView), { ssr: false, loading: LazyViewFallback });
+// 重型视图/弹窗按需加载，避免首屏把 Mermaid、KaTeX、Markdown、模考全部打进主包
 const KnowledgeGraphPage = dynamic(() => import("@/components/KnowledgeGraphPage").then((m) => m.KnowledgeGraphPage), { ssr: false, loading: LazyViewFallback });
 const TutorWorkspace = dynamic(() => import("@/components/chat/TutorWorkspace").then((m) => m.TutorWorkspace), { ssr: false, loading: () => null });
 const StatsDashboard = dynamic(() => import("@/components/StatsDashboard").then((m) => m.StatsDashboard), { ssr: false, loading: LazyViewFallback });
@@ -766,8 +762,6 @@ export default function HomePage() {
   const renderStep = () => {
     const docId = activeSession?.docId ?? null;
     const docStatus = activeSession?.docStatus ?? null;
-    const docUuid = activeSession?.docUuid ?? null;
-    const sessionId = activeSession?.id ?? null;
 
     switch (currentStep) {
       case 1:
@@ -1014,104 +1008,19 @@ export default function HomePage() {
           </div>
         );
 
-      case 2:
-        return (
-          <StudyNoteView
-            docId={docId}
-            docStatus={docStatus}
-            embedded
-            onContextChange={setChatContext}
-            sectionContext={activeCache?.sectionContext}
-            startChunk={activeCache?.startChunk}
-            endChunk={activeCache?.endChunk}
-            studyMode={activeDocMode.studyMode}
-            examTrack={activeDocMode.examTrack ?? undefined}
-            generateTrigger={activeCache?.outlineGenerateTrigger}
-            onTriggerConsumed={consumeOutlineTrigger}
-            generating={activeCache?.noteGenerating}
-            onGeneratingChange={(v) => updateSessionCacheFor(sessionId, { noteGenerating: v })}
-            onGenerated={() => {
-              import("@/lib/api").then(({ getStudyNote }) => {
-                if (docId) getStudyNote(docId).then((n) => updateSessionCacheFor(sessionId, { note: n }));
-              });
-              updateSessionCacheFor(sessionId, (prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 2]) }));
-            }}
-          />
-        );
-
-      case 3:
-        return (
-          <MindMapView
-            docId={docId}
-            docStatus={docStatus}
-            embedded
-            onContextChange={setChatContext}
-            sectionContext={activeCache?.sectionContext}
-            startChunk={activeCache?.startChunk}
-            endChunk={activeCache?.endChunk}
-            studyMode={activeDocMode.studyMode}
-            examTrack={activeDocMode.examTrack ?? undefined}
-            generateTrigger={activeCache?.outlineGenerateTrigger}
-            onTriggerConsumed={consumeOutlineTrigger}
-            generating={activeCache?.mindMapGenerating}
-            onGeneratingChange={(v) => updateSessionCacheFor(sessionId, { mindMapGenerating: v })}
-            onGenerated={() => updateSessionCacheFor(sessionId, (prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 3]) }))}
-          />
-        );
-
-      case 4:
-        return (
-          <FlashcardView
-            docId={docId}
-            docUuid={docUuid}
-            sessionId={sessionId}
-            embedded
-            onContextChange={setChatContext}
-            sectionContext={activeCache?.sectionContext}
-            startChunk={activeCache?.startChunk}
-            endChunk={activeCache?.endChunk}
-            generateTrigger={activeCache?.outlineGenerateTrigger}
-            onTriggerConsumed={consumeOutlineTrigger}
-            generating={activeCache?.flashcardGenerating}
-            onGeneratingChange={(v) => updateSessionCacheFor(sessionId, { flashcardGenerating: v })}
-            onGenerated={() => updateSessionCacheFor(sessionId, (prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 4]) }))}
-          />
-        );
-
-      case 5:
-        return (
-          <QuizView
-            docId={docId}
-            docUuid={docUuid}
-            sessionId={sessionId}
-            embedded
-            onContextChange={setChatContext}
-            sectionContext={activeCache?.sectionContext}
-            startChunk={activeCache?.startChunk}
-            endChunk={activeCache?.endChunk}
-            generateTrigger={activeCache?.outlineGenerateTrigger}
-            onTriggerConsumed={consumeOutlineTrigger}
-            generating={activeCache?.quizGenerating}
-            onGeneratingChange={(v) => updateSessionCacheFor(sessionId, { quizGenerating: v })}
-            onGenerated={() => updateSessionCacheFor(sessionId, (prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 5]) }))}
-          />
-        );
-
-      case 6:
-        return (
-          <FlowNoteView
-            docId={docId}
-            docStatus={docStatus}
-            sessionId={sessionId}
-            docUuid={docUuid}
-            embedded
-            onContextChange={setChatContext}
-            onGenerated={() => updateSessionCacheFor(sessionId, (prev) => ({ completedSteps: new Set([...(prev.completedSteps ?? EMPTY_STEPS), 6]) }))}
-          />
-        );
-
       default:
-        return null;
+        return (
+          <WorkspaceStepContent
+            currentStep={currentStep}
+            session={activeSession}
+            cache={activeCache}
+            studyMode={activeDocMode.studyMode}
+            examTrack={activeDocMode.examTrack}
+            onContextChange={setChatContext}
+            onTriggerConsumed={consumeOutlineTrigger}
+            updateSessionCacheFor={updateSessionCacheFor}
+          />
+        );
     }
   };
 

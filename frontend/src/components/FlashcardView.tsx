@@ -11,6 +11,7 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ExportBottomSheet } from "@/components/ui/export-bottom-sheet";
@@ -25,6 +26,7 @@ import { saveProgress, loadProgress, clearProgress, flashcardProgressKey } from 
 import { printFlashcards } from "@/lib/printExport";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { track } from "@/lib/analytics";
+import { queryKeys } from "@/lib/queryKeys";
 
 interface Props {
   docId: number | null;
@@ -93,9 +95,22 @@ function splitAnswer(answer: string): { core: string; detail: string; isShort: b
 
 export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, docNameMap, onGenerated, onContextChange, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const queryClient = useQueryClient();
   const [view, setView] = useState<"decks" | "preview" | "cards">("decks");
-  const [decks, setDecks] = useState<DeckRecord[]>([]);
-  const [decksError, setDecksError] = useState(false);
+  const decksKey = queryKeys.decks("FLASHCARD", docId, subjectId);
+  const {
+    data: decks = [],
+    isLoading: decksLoading,
+    isError: decksError,
+    refetch,
+  } = useQuery({
+    queryKey: decksKey,
+    queryFn: () => listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined, !!subjectId),
+    enabled: !!(docId || subjectId),
+  });
+  const reloadDecks = useCallback(() => {
+    void refetch();
+  }, [refetch]);
   const [cards, setCards] = useState<FlashcardItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -355,25 +370,9 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
     }
   }, [view, currentDeck, currentIdx, flipped, displayCards.length]);
 
-  const reloadDecks = useCallback(async () => {
-    if (!docId && !subjectId) return;
-    const seq = ++deckReqSeqRef.current;
-    setDecksError(false);
-    try {
-      const list = await listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined, !!subjectId);
-      if (seq !== deckReqSeqRef.current) return; // 竞态保护
-      setDecks(list);
-    } catch {
-      if (seq !== deckReqSeqRef.current) return;
-      // 加载失败是 error 态，不是空态 — 保留已有列表并标记错误，由 UI 提供重试出口
-      setDecksError(true);
-    }
-  }, [docId, subjectId]);
-
   // docId 变化时自动重载 deck 列表并回到列表视图；
   // 同时重置全部学习状态，防止切换文档后残留上一个文档的数据
   useEffect(() => {
-    reloadDecks();
     setView("decks");
     setCards([]);
     setCurrentDeck(null);
@@ -386,7 +385,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
     setEditingCardId(null);
     setShowResultCard(false);
     lastGenerateAtRef.current = 0; // 切换文档重置生成冷却
-  }, [docId, subjectId, reloadDecks]);
+  }, [docId, subjectId]);
 
   const enterDeck = async (deck: DeckRecord) => {
     const seq = ++deckReqSeqRef.current;
@@ -464,7 +463,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
       if (!mountedRef.current) return; // 视图层更新只对挂载中的实例生效
       const fresh = await listDecks(docId ?? undefined, "FLASHCARD", subjectId ?? undefined, !!subjectId);
       if (!mountedRef.current || abortRef.current !== controller) return;
-      setDecks(fresh);
+      queryClient.setQueryData<DeckRecord[]>(decksKey, fresh);
       let totalCards = 0;
       if (fresh.length > 0) {
         setCurrentDeck(fresh[0]);
@@ -521,7 +520,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
     if (!await confirm({ title: "删除卡片组", description: "确定删除该卡片组？组内所有卡片将被删除且无法恢复。", confirmLabel: "删除", destructive: true })) return;
     try {
       await deleteDeck(deckId);
-      setDecks((prev) => prev.filter((d) => d.id !== deckId));
+      queryClient.setQueryData<DeckRecord[]>(decksKey, (prev) => prev?.filter((d) => d.id !== deckId));
       toast.success("卡片组已删除");
     } catch { toast.error("删除失败"); }
   };
@@ -617,7 +616,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
                 description="网络或服务暂时不可用，已有数据不会丢失。"
                 onRetry={reloadDecks}
               />
-            ) : loading || isGenerating || generating ? (
+            ) : loading || decksLoading || isGenerating || generating ? (
               /* 生成中只呈现进度卡：不再与空状态说明文案同时出现（同一件事说两遍） */
               <div className="flex flex-col items-center justify-center h-full gap-6 text-muted-foreground">
                 <GenerationProgress
@@ -763,7 +762,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
               if (currentDeck && await confirm({ title: "放弃卡片", description: "确定放弃这组卡片？已生成的内容将被删除。", confirmLabel: "放弃", destructive: true })) {
                 try {
                   await deleteDeck(currentDeck.id);
-                  setDecks((prev) => prev.filter((d) => d.id !== currentDeck.id));
+                  queryClient.setQueryData<DeckRecord[]>(decksKey, (prev) => prev?.filter((d) => d.id !== currentDeck.id));
                   toast.success("已放弃该组卡片");
                   setView("decks");
                 } catch { toast.error("删除失败"); }

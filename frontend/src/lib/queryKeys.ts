@@ -6,4 +6,6 @@ export const queryKeys = {
   learnerDashboard: ["learner-dashboard"] as const,
   decks: (type: string, docId?: number | null, subjectId?: number | null) =>
     ["decks", type, docId ?? null, subjectId ?? null] as const,
+  quizOverview: (docId?: number | null, subjectId?: number | null) =>
+    ["decks", "QUIZ", "overview", docId ?? null, subjectId ?? null] as const,
 };

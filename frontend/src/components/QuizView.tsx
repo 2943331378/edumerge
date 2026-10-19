@@ -11,6 +11,7 @@
  */
 
 import { useState, useEffect, useRef, useCallback, memo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Sparkles, HelpCircle, RotateCw, ArrowLeft, ChevronRight, Check, X, Trash2, Sparkle, Target, Pencil, Download, Clock, PenLine, Timer, Activity, Loader2 } from "lucide-react";
@@ -30,6 +31,7 @@ import { isAnswerMatch, isMultiCorrect, isAnsweredCorrect, isBlankAnswer } from 
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { getStoredToken } from "@/lib/tokenStorage";
 import { track } from "@/lib/analytics";
+import { queryKeys } from "@/lib/queryKeys";
 
 interface Props {
   docId: number | null;
@@ -105,11 +107,46 @@ const TimerText = memo(function TimerText({ startTime }: { startTime: Date | nul
   return <>{formatElapsed(startTime ? sec : 0)}</>;
 });
 
+type QuizOverview = {
+  decks: DeckRecord[];
+  attempts: QuizAttemptRecord[];
+  weakness: WeaknessItem[];
+};
+
+const EMPTY_DECKS: DeckRecord[] = [];
+const EMPTY_ATTEMPTS: QuizAttemptRecord[] = [];
+const EMPTY_WEAKNESS: WeaknessItem[] = [];
+
 export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameMap, onGenerated, onContextChange, embedded, sectionContext, startChunk, endChunk, generateTrigger, onTriggerConsumed, generating = false, onGeneratingChange }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const queryClient = useQueryClient();
   const [view, setView] = useState<"decks" | "quiz">("decks");
-  const [decks, setDecks] = useState<DeckRecord[]>([]);
-  const [decksError, setDecksError] = useState(false);
+  const quizKey = queryKeys.quizOverview(docId, subjectId);
+  const {
+    data: overview,
+    isLoading: decksLoading,
+    isError: decksError,
+    refetch,
+  } = useQuery<QuizOverview>({
+    queryKey: quizKey,
+    queryFn: async () => {
+      const [deckList, attemptList, weaknessData] = await Promise.all([
+        listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined, !!subjectId),
+        listQuizAttempts(docId ?? 0, 50, subjectId ?? undefined),
+        subjectId
+          ? listWeaknessBySubject(subjectId).catch(() => [])
+          : listWeakness(docId!).catch(() => []),
+      ]);
+      return { decks: deckList, attempts: attemptList, weakness: weaknessData };
+    },
+    enabled: !!(docId || subjectId),
+  });
+  const decks = overview?.decks ?? EMPTY_DECKS;
+  const attempts = overview?.attempts ?? EMPTY_ATTEMPTS;
+  const weakness = overview?.weakness ?? EMPTY_WEAKNESS;
+  const reloadDecks = useCallback(() => {
+    void refetch();
+  }, [refetch]);
   const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -121,7 +158,6 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
   const [submitted, setSubmitted] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(true);
   const [score, setScore] = useState(0);
-  const [attempts, setAttempts] = useState<QuizAttemptRecord[]>([]);
   const [answers, setAnswers] = useState<{ quizId: number; selectedAnswer: string; correct: boolean }[]>([]);
 
   // Wrong-answer review mode
@@ -139,7 +175,6 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
   const [showErrorBook, setShowErrorBook] = useState(false);
   const [showEssay, setShowEssay] = useState(false);
   const [showExam, setShowExam] = useState(false);
-  const [weakness, setWeakness] = useState<WeaknessItem[]>([]);
 
   // 自适应难度 (IRT 简化版): θ 估计 + 难度就近选题, 答对升难度/答错降难度
   const [adaptive, setAdaptive] = useState(false);
@@ -288,33 +323,9 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, currentDeck, currentIdx, answers, selected, adaptive, adaptiveOrder, theta]);
 
-  const reloadDecks = useCallback(async () => {
-    if (!docId && !subjectId) return;
-    const seq = ++deckReqSeqRef.current;
-    setDecksError(false);
-    try {
-      const [deckList, attemptList, weaknessData] = await Promise.all([
-        listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined, !!subjectId),
-        listQuizAttempts(docId ?? 0, 50, subjectId ?? undefined),
-        subjectId
-          ? listWeaknessBySubject(subjectId).catch(() => [])
-          : listWeakness(docId!).catch(() => []),
-      ]);
-      if (seq !== deckReqSeqRef.current) return; // 已有更新的请求
-      setDecks(deckList);
-      setAttempts(attemptList);
-      setWeakness(weaknessData);
-    } catch {
-      if (seq !== deckReqSeqRef.current) return;
-      // 加载失败是 error 态，不是空态 — 保留已有列表并标记错误，由 UI 提供重试出口
-      setDecksError(true);
-    }
-  }, [docId, subjectId]);
-
   // docId 变化时自动重载 deck 列表并回到列表视图；
   // 同时重置全部答题状态，防止切换文档后残留上一个文档的数据（导出串扰/得分残留）
   useEffect(() => {
-    reloadDecks();
     setView("decks");
     setQuizzes([]);
     setAnswers([]);
@@ -337,7 +348,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
     setElapsedSeconds(0);
     lastGenerateAtRef.current = 0; // 切换文档重置生成冷却
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-  }, [docId, subjectId, reloadDecks]);
+  }, [docId, subjectId]);
 
   /** 生成后自动加载列表并进入最新 Deck */
 
@@ -528,7 +539,9 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
       if (!mountedRef.current) return; // 视图层更新只对挂载中的实例生效
       const fresh = await listDecks(docId ?? undefined, "QUIZ", subjectId ?? undefined, !!subjectId);
       if (!mountedRef.current || abortRef.current !== controller) return;
-      setDecks(fresh);
+      queryClient.setQueryData<QuizOverview>(quizKey, (prev) =>
+        prev ? { ...prev, decks: fresh } : { decks: fresh, attempts: EMPTY_ATTEMPTS, weakness: EMPTY_WEAKNESS },
+      );
       let totalQuestions = 0;
       if (fresh.length > 0) {
         setCurrentDeck(fresh[0]);
@@ -585,7 +598,9 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
     if (!await confirm({ title: "删除测验组", description: "确定删除该测验组？组内所有题目将被删除且无法恢复。", confirmLabel: "删除", destructive: true })) return;
     try {
       await deleteDeck(deckId);
-      setDecks((prev) => prev.filter((d) => d.id !== deckId));
+      queryClient.setQueryData<QuizOverview>(quizKey, (prev) =>
+        prev ? { ...prev, decks: prev.decks.filter((d) => d.id !== deckId) } : prev,
+      );
       toast.success("测试题组已删除");
     } catch { toast.error("删除失败"); }
   };
@@ -776,7 +791,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
                 description="网络或服务暂时不可用，已有数据不会丢失。"
                 onRetry={reloadDecks}
               />
-            ) : loading || isGenerating || generating ? (
+            ) : loading || decksLoading || isGenerating || generating ? (
               /* 生成中只呈现进度卡：不再与空状态说明文案同时出现（同一件事说两遍） */
               <div className="flex flex-col items-center justify-center h-full gap-6 text-muted-foreground">
                 <GenerationProgress
