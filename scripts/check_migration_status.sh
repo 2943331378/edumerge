@@ -124,8 +124,18 @@ for f in "$MIGRATION_DIR"/migration_*.sql; do
                 gsub(/KEY[ ]+/, "", s); gsub(/INDEX[ ]+/, "", s); gsub(/`/, "", s)
                 if (cur != "") print file "\tINDEX\t" cur "." s
             }
-            # 注: 故意不处理 DROP COLUMN —— 它的预期结果是「列不存在」，
-            # 与这里「对象应存在」的正向判断相反，需要单独语义，当前项目未用到。
+            # 外键：025 这类“补约束”迁移
+            if (match(line, /ADD[ ]+CONSTRAINT[ ]+`?[A-Za-z_][A-Za-z0-9_]*`?/)) {
+                s = substr(line, RSTART, RLENGTH)
+                gsub(/ADD[ ]+CONSTRAINT[ ]+/, "", s); gsub(/`/, "", s)
+                if (cur != "") print file "\tFK\t" cur "." s
+            }
+            # DROP COLUMN：预期结果是“列不存在”，与正向检查相反，单独用 DROP 类型
+            if (match(line, /DROP[ ]+COLUMN[ ]+`?[A-Za-z_][A-Za-z0-9_]*`?/)) {
+                s = substr(line, RSTART, RLENGTH)
+                gsub(/DROP[ ]+COLUMN[ ]+/, "", s); gsub(/`/, "", s)
+                if (cur != "") print file "\tDROP\t" cur "." s
+            }
         }
     ' "$f" >> "$CHECKS" 2>/dev/null
 done
@@ -143,6 +153,8 @@ fi
      WHERE TABLE_SCHEMA='${MYSQL_DATABASE}';
     SELECT CONCAT('INDEX|', TABLE_NAME, '.', INDEX_NAME) FROM information_schema.STATISTICS
      WHERE TABLE_SCHEMA='${MYSQL_DATABASE}' GROUP BY TABLE_NAME, INDEX_NAME;
+    SELECT CONCAT('FK|', TABLE_NAME, '.', CONSTRAINT_NAME) FROM information_schema.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA='${MYSQL_DATABASE}' AND CONSTRAINT_TYPE='FOREIGN KEY';
 " 2>/dev/null | sort -u > "$EXISTING"
 
 # ---------- 3. 逐项比对 ----------
@@ -150,12 +162,22 @@ TOTAL=0; MISSING=0
 while IFS=$'\t' read -r file type obj; do
     [ -n "${obj:-}" ] || continue
     TOTAL=$((TOTAL + 1))
-    key="${type}|${obj}"
-    if grep -qxF "$key" "$EXISTING"; then
-        printf '%s\t%s\t%s\t%s\n' "$file" "$type" "$obj" "OK" >> "$RESULT"
+    if [ "$type" = "DROP" ]; then
+        # DROP COLUMN 的预期是列不存在；仍存在 = 未应用
+        if grep -qxF "COLUMN|$obj" "$EXISTING"; then
+            printf '%s\t%s\t%s\t%s\n' "$file" "$type" "$obj" "MISSING" >> "$RESULT"
+            MISSING=$((MISSING + 1))
+        else
+            printf '%s\t%s\t%s\t%s\n' "$file" "$type" "$obj" "OK" >> "$RESULT"
+        fi
     else
-        printf '%s\t%s\t%s\t%s\n' "$file" "$type" "$obj" "MISSING" >> "$RESULT"
-        MISSING=$((MISSING + 1))
+        key="${type}|${obj}"
+        if grep -qxF "$key" "$EXISTING"; then
+            printf '%s\t%s\t%s\t%s\n' "$file" "$type" "$obj" "OK" >> "$RESULT"
+        else
+            printf '%s\t%s\t%s\t%s\n' "$file" "$type" "$obj" "MISSING" >> "$RESULT"
+            MISSING=$((MISSING + 1))
+        fi
     fi
 done < "$CHECKS"
 
@@ -165,23 +187,23 @@ echo " EduMerge 迁移状态核对"
 echo " 数据库:   ${MYSQL_USER}@${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DATABASE}"
 echo " 迁移目录: ${MIGRATION_DIR}"
 echo "============================================================"
-printf '%-38s %6s %6s %6s  %s\n' "迁移文件" "检查项" "已应用" "缺失" "状态"
+printf '%-38s %6s %6s %6s  %s\n' "迁移文件" "检查项" "已应用" "待应用" "状态"
 printf '%-38s %6s %6s %6s  %s\n' "--------------------------------------" "------" "------" "------" "------"
 
 awk -F'\t' '
     { t[$1]++; if ($4 == "MISSING") m[$1]++ }
     END { for (f in t) printf "%s\t%d\t%d\n", f, t[f], m[f] + 0 }
 ' "$RESULT" | sort | awk -F'\t' '{
-    status = ($3 == 0) ? "OK" : "缺 " $3 " 项"
+    status = ($3 == 0) ? "OK" : "待应用 " $3 " 项"
     printf "%-38s %6d %6d %6d  %s\n", $1, $2, $2 - $3, $3, status
 }'
 
 echo "------------------------------------------------------------"
 if [ "$MISSING" -eq 0 ]; then
-    echo "结果: 全部 $TOTAL 个检查项均已落库，迁移状态一致。"
+    echo "结果: 全部 $TOTAL 个检查项均符合预期，迁移状态一致。"
 else
-    echo "结果: 共 $TOTAL 个检查项，其中 $MISSING 个缺失，需要同步迁移。"
-    echo "以下为缺失明细："
+    echo "结果: 共 $TOTAL 个检查项，其中 $MISSING 个未应用/不符合预期，需要同步迁移。"
+    echo "以下为待应用明细："
     awk -F'\t' '$4 == "MISSING" { printf "  [%s] %-6s %s\n", $1, $2, $3 }' "$RESULT"
 fi
 
