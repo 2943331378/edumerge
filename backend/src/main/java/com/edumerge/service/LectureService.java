@@ -65,7 +65,10 @@ public class LectureService {
     private final UserMapper userMapper;
     private final ConcurrentHashMap<Long, String> fallbackLocks = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, String> activeLockTokens = new ConcurrentHashMap<>();
-    private static final ExecutorService SCENE_EXECUTOR = Executors.newFixedThreadPool(3);
+    /** 讲解场景并行生成池。包 SecurityContext 代理：子线程内模型路由需要当前用户身份 */
+    private static final ExecutorService SCENE_EXECUTOR =
+            new org.springframework.security.concurrent.DelegatingSecurityContextExecutorService(
+                    Executors.newFixedThreadPool(3));
 
     static {
         Runtime.getRuntime().addShutdownHook(new Thread(SCENE_EXECUTOR::shutdownNow));

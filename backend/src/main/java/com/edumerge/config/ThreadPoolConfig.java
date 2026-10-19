@@ -14,6 +14,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 自定义线程池配置 — 用于文档处理流水线和通用异步任务
+ *
+ * <p><b>身份传播约定</b>：所有跨线程的 SecurityContext 一律靠
+ * {@link DelegatingSecurityContextExecutorService} 显式传递（提交时捕获、执行完恢复），
+ * <b>不再</b>依赖 {@code SecurityContextHolder.MODE_INHERITABLETHREADLOCAL}：
+ * 那个全局开关靠「线程创建时继承」，而池线程是复用的 —— 结果是身份可能来自
+ * 任意一个早已结束的请求，既不可预期也无法排查。
  */
 @Configuration
 public class ThreadPoolConfig {
@@ -30,16 +36,19 @@ public class ThreadPoolConfig {
     /**
      * 文档处理专用线程池 — 用于并发向量化和异步大纲生成
      * 核心线程数=4, 最大线程数=8, 队列容量=32
+     *
+     * <p>包一层 SecurityContext 代理：任务里若用到当前用户（如模型路由、缓存 key），
+     * 拿到的是提交方（请求线程）的身份，而不是线程池里残留的某个旧身份。
      */
     @Bean("documentTaskExecutor")
     public ExecutorService documentTaskExecutor() {
-        return new ThreadPoolExecutor(
+        return new DelegatingSecurityContextExecutorService(new ThreadPoolExecutor(
                 4, 8,
                 60L, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(32),
                 new NamedThreadFactory("doc-task"),
                 new ThreadPoolExecutor.CallerRunsPolicy()
-        );
+        ));
     }
 
     /**
