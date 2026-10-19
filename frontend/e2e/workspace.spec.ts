@@ -61,6 +61,12 @@ test.describe("学习工作区主链路（API mock）", () => {
     expect(state.uploaded).toBe(true);
     await expect(page.getByText("向量空间")).toBeVisible();
     await expect(page.getByText("线性代数.md").first()).toBeVisible();
+
+    // Overlay 原语：? 打开快捷键帮助，Esc 关闭
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog", { name: "键盘快捷键" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "键盘快捷键" })).toBeHidden();
   });
 
   test("生成笔记 → 闪卡 → 完成测验", async ({ page }) => {
