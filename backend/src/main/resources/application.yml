@@ -269,6 +269,10 @@ app:
       # 生成类调用要求服务端 json_object 输出（失败自动回退普通调用）；
       # 若自建/第三方模型不兼容 response_format，可置 false 全局关闭
       enabled: ${AI_JSON_MODE:true}
+    quota:
+      # 单个用户每自然日可发起的 AI 调用总次数（按请求计，含流式；0 或负数=关闭）。
+      # 与 IP 限流互补：IP 限流拦"打得快"，这个拦"一天打几千次"的账单风险。
+      daily-calls: ${AI_DAILY_QUOTA:300}
 
     vision:
       base-url: https://dashscope.aliyuncs.com/compatible-mode/v1

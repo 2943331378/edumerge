@@ -85,6 +85,47 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** 全局默认限流 */
     private static final RateLimit GLOBAL_LIMIT = new RateLimit(120, 60_000);
 
+    /**
+     * 会消耗模型 token 的端点（用户级日配额的作用范围）。
+     *
+     * <p>为什么需要第二层：IP 限流只能拦住"打得快"，拦不住"打得久"——
+     * 单个用户一天内每分钟打 9 次、每次生成几千 token，是合法请求，但账单会失控。
+     * 这里按「用户 + 自然日」计总次数。
+     *
+     * <p><b>用正则而不是前缀</b>：路径里有 {@code {docId}} 这类变量，前缀匹配要么漏
+     * （/documents/{id}/outline/regenerate），要么误伤（/documents/upload 不是 AI）。
+     * 改动端点时请同步这里；{@code RateLimitFilterTest} 会校验真实路径能被命中。
+     */
+    private static final List<java.util.regex.Pattern> AI_ENDPOINTS = List.of(
+            // ===== 对话类（SSE 与同步同路径）=====
+            java.util.regex.Pattern.compile("^POST /chat$"),
+            java.util.regex.Pattern.compile("^POST /chat/v2$"),
+            java.util.regex.Pattern.compile("^POST /rag/chat$"),
+            // ===== 内容生成 =====
+            java.util.regex.Pattern.compile("^POST /quizzes/generate$"),
+            java.util.regex.Pattern.compile("^POST /flashcards/generate$"),
+            java.util.regex.Pattern.compile("^POST /notes(/generate)?$"),
+            java.util.regex.Pattern.compile("^POST /mindmap(/generate)?$"),
+            java.util.regex.Pattern.compile("^POST /slides$"),
+            java.util.regex.Pattern.compile("^POST /lectures(/.*)?$"),
+            java.util.regex.Pattern.compile("^POST /essays/.+$"),
+            java.util.regex.Pattern.compile("^POST /flownote/extract$"),
+            java.util.regex.Pattern.compile("^POST /knowledge-graph/generate$"),
+            java.util.regex.Pattern.compile("^POST /study-plan/generate$"),
+            // ===== 组卷 / 章节生成 =====
+            java.util.regex.Pattern.compile("^POST /exam/sessions$"),
+            java.util.regex.Pattern.compile("^POST /exam/documents/.+$"),
+            // ===== AI 资料生成与大纲重生成 =====
+            java.util.regex.Pattern.compile("^POST /documents/ai-generate(/.*)?$"),
+            java.util.regex.Pattern.compile("^POST /documents/[^/]+/outline/regenerate$"),
+            // ===== 学习诊断 Agent（内部会发起模型调用）=====
+            java.util.regex.Pattern.compile("^POST /agent$")
+    );
+
+    /** 用户级 AI 日配额（0 或负数 = 关闭） */
+    @org.springframework.beans.factory.annotation.Value("${app.ai.quota.daily-calls:300}")
+    private int aiDailyQuota;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
@@ -103,11 +144,59 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (!tryAcquire(counterKey, limit)) {
             log.warn("[限流] IP={} 触发限流: {} ({}次/{}秒)", clientIp, endpoint,
                     limit.maxRequests, limit.windowMs / 1000);
-            sendTooManyRequests(response);
+            sendTooManyRequests(response, "请求过于频繁，请稍后再试");
             return;
         }
 
+        // 第二层：AI 端点的用户级自然日配额（防"合法但烧钱"的调用量）
+        if (isAiEndpoint(endpoint)) {
+            Long userId = currentUserId();
+            if (userId != null && !tryAcquireDailyAiQuota(userId)) {
+                log.warn("[AI配额] userId={} 今日 AI 调用已达上限 {}: {}", userId, aiDailyQuota, endpoint);
+                sendTooManyRequests(response, "今日 AI 生成次数已达上限，请明天再试");
+                return;
+            }
+        }
+
         filterChain.doFilter(request, response);
+    }
+
+    /** 该端点是否消耗模型 token（决定是否计入用户级日配额） */
+    static boolean isAiEndpoint(String endpoint) {
+        for (java.util.regex.Pattern pattern : AI_ENDPOINTS) {
+            if (pattern.matcher(endpoint).matches()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 当前登录用户；未认证（或匿名端点）返回 null，不参与用户级配额 */
+    private Long currentUserId() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof com.edumerge.security.AuthUser u) {
+            return u.getUserId();
+        }
+        return null;
+    }
+
+    /**
+     * 用户级「自然日」配额：key 带日期，窗口到次日零点。
+     * 与 IP 限流共用同一套 Redis Lua + 熔断降级逻辑。
+     */
+    private boolean tryAcquireDailyAiQuota(Long userId) {
+        if (aiDailyQuota <= 0) {
+            return true; // 通过配置关闭
+        }
+        long now = System.currentTimeMillis();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        long millisUntilMidnight = java.time.Duration.between(
+                java.time.LocalDateTime.now(),
+                today.plusDays(1).atStartOfDay()).toMillis();
+        long windowMs = Math.max(millisUntilMidnight, 60_000L);
+        return tryAcquire("ai:daily:" + userId + ":" + today,
+                new RateLimit(aiDailyQuota, windowMs));
     }
 
     /**
@@ -176,13 +265,13 @@ public class RateLimitFilter extends OncePerRequestFilter {
         return request.getRemoteAddr();
     }
 
-    private void sendTooManyRequests(HttpServletResponse response) throws IOException {
+    private void sendTooManyRequests(HttpServletResponse response, String message) throws IOException {
         response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         objectMapper.writeValue(response.getWriter(), Map.of(
                 "code", 429,
-                "message", "请求过于频繁，请稍后再试"
+                "message", message
         ));
     }
 
@@ -212,5 +301,5 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
     }
 
-    record RateLimit(int maxRequests, int windowMs) {}
+    record RateLimit(int maxRequests, long windowMs) {}
 }
