@@ -1,8 +1,11 @@
 package com.edumerge.mapper;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.edumerge.entity.ConceptMastery;
 import com.edumerge.entity.AgentRunState;
+import com.edumerge.entity.ConceptMastery;
+import com.edumerge.entity.KnowledgeConcept;
+import com.edumerge.entity.User;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,10 +31,60 @@ class ConceptMasteryMapperTest {
     @Autowired
     private AgentRunStateMapper agentRunStateMapper;
 
+    @Autowired
+    private UserMapper userMapper;
+
+    @Autowired
+    private KnowledgeConceptMapper knowledgeConceptMapper;
+
+    /**
+     * 真实外键：concept_mastery / agent_run_state 都有 user_id → users(id) 的 FK，
+     * 不能再用"不存在的 9999"。这里先插一个临时用户，用完删掉。
+     */
+    private Long userId;
+    /** concept_mastery.concept_id → knowledge_concepts(id)，同样需要真实行 */
+    private Long conceptId;
+
+    @BeforeEach
+    void createFixtureUser() {
+        User user = User.builder()
+                .username("it_user_" + System.nanoTime())
+                .email("it_" + System.nanoTime() + "@example.test")
+                .password("x")
+                .role("USER")
+                .status(1)
+                .deleted(0)
+                .build();
+        userMapper.insert(user);
+        userId = user.getId();
+        assertNotNull(userId, "测试用户创建失败，无法验证外键关联");
+
+        KnowledgeConcept concept = KnowledgeConcept.builder()
+                .userId(userId)
+                .name("it_concept_" + System.nanoTime())
+                .importanceScore(0.5)
+                .documentCount(1)
+                .deleted(0)
+                .build();
+        knowledgeConceptMapper.insert(concept);
+        conceptId = concept.getId();
+        assertNotNull(conceptId, "测试概念创建失败，无法验证外键关联");
+    }
+
+    @AfterEach
+    void removeFixtureUser() {
+        if (conceptId != null) {
+            knowledgeConceptMapper.deleteById(conceptId);
+        }
+        if (userId != null) {
+            userMapper.deleteById(userId);
+        }
+    }
+
     @Test
     void conceptMastery_insertAndQuery() {
         ConceptMastery cm = ConceptMastery.builder()
-                .userId(9999L).conceptId(1L)
+                .userId(userId).conceptId(conceptId)
                 .totalAttempts(5).correctCount(3).masteryScore(0.6)
                 .lastAttemptAt(LocalDateTime.now())
                 .build();
@@ -51,7 +104,7 @@ class ConceptMasteryMapperTest {
     @Test
     void agentRunState_insertAndUpdate() {
         AgentRunState rs = AgentRunState.builder()
-                .userId(9999L).runId("test-run-id")
+                .userId(userId).runId("test-run-id-" + System.nanoTime())
                 .currentStep("DIAGNOSE").status("PROCESSING")
                 .build();
 
