@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 
 type OutlineGenerateType = "note" | "mindmap" | "flashcard" | "quiz" | "lecture";
-type OutlineGenerateHandler = (
+export type OutlineGenerateHandler = (
   type: OutlineGenerateType,
   sectionContext: string,
   startChunk?: number,
