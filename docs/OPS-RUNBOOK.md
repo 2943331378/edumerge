@@ -1,0 +1,304 @@
+# EduMerge 生产运维手册（Week 1 版）
+
+> 适用：`work-tong.cn` 单机生产环境（ECS 约 2GB，MySQL/Redis/RabbitMQ/Milvus/Nginx 由宝塔管理，backend/frontend 由 Docker Compose 管理）。
+> 目标：把“能跑的演示”收口成“可发布、可回滚、可排障”的生产环境。
+
+---
+
+## 1. 拓扑与端口
+
+| 组件 | 位置 | 端口 | 说明 |
+|---|---|---|---|
+| Nginx（宝塔） | 宿主机 | 80/443 | `/api/*` → 8085，`/` → 3000 |
+| backend | Docker，`network_mode: host` | 8085 | Spring Boot 3 / Java 17 |
+| frontend | Docker，bridge | 3000 | Next.js standalone |
+| MySQL | 宿主机 / 宝塔 | 3306 | 库名 `edumerge` |
+| Redis | 宿主机 / 宝塔 | 26739 | 配额、锁、缓存 |
+| RabbitMQ | 宿主机 / 宝塔 | 5672 | 文档异步处理 |
+| Milvus | 宿主机 / 宝塔 | 19530 | 向量检索 |
+
+关键文件：
+
+- `nginx-baota.conf`：宝塔站点配置（线上实际使用）
+- `nginx.conf`：Docker 全栈/本地 Nginx 配置
+- `docker-compose.prod.yml`：生产 backend + frontend
+- `scripts/deploy_prod.sh`：部署脚本（CI 调用，也可手工）
+- `scripts/check_migration_status.sh`：迁移核对
+- `scripts/check_capacity.sh`：容量巡检
+
+---
+
+## 2. 发布流程
+
+### 2.1 正常发布
+
+推 `main` → GitHub Actions：
+
+1. `ci.yml`：后端 `mvn clean verify`（默认只跑单元测试）、前端 `tsc` / `lint` / `vitest` / `build` / bundle 预算 / Playwright E2E、运维脚本/Compose/Nginx 语法检查。
+2. **CI 成功后才触发** `deploy.yml`（`workflow_run`）；CI 失败/取消不会构建、不会上线。手动 `workflow_dispatch` 是应急通道。
+3. `deploy.yml`：checkout 触发 CI 的 `head_sha`，构建并推送 `latest` + `head_sha` 镜像。
+3. 部署 job：
+   - `scp` 当前 commit 的 `scripts/deploy_prod.sh`、`check_migration_status.sh`、`backend/src/main/resources/db` 到 `/tmp/edumerge-deploy`；
+   - SSH 执行 `scripts/deploy_prod.sh`；
+   - 脚本依次做：DB 备份 → 迁移门禁 → 保留 `:previous` 镜像 → `docker compose pull` → 启动 → 健康检查；
+   - 任一步失败：拉取前失败直接中止；启动后失败自动回滚 `:previous`。
+
+### 2.2 手工部署（应急）
+
+先把当前 commit 的脚本与 SQL 拷到服务器 `/tmp/edumerge-deploy`，然后：
+
+```bash
+DEPLOY_PATH=/opt/edumerge \
+REGISTRY=crpi-9i6kdfwy4xjfjwa4.cn-beijing.personal.cr.aliyuncs.com \
+BACKEND_IMAGE=crpi-9i6kdfwy4xjfjwa4.cn-beijing.personal.cr.aliyuncs.com/edumerge/edumerge-backend \
+FRONTEND_IMAGE=crpi-9i6kdfwy4xjfjwa4.cn-beijing.personal.cr.aliyuncs.com/edumerge/edumerge-frontend \
+ACR_USERNAME=aliyun3964827101 \
+ACR_PASSWORD='***' \
+bash /tmp/edumerge-deploy/scripts/deploy_prod.sh
+```
+
+应急逃生开关（仅在明确知道后果时使用）：
+
+```bash
+SKIP_DB_BACKUP=1
+SKIP_MIGRATION_CHECK=1
+```
+
+### 2.3 回滚
+
+自动回滚已内置：健康检查失败时脚本会把 `:previous` 重新打回 `:latest` 并启动。
+
+手工回滚：
+
+```bash
+cd /opt/edumerge
+docker tag <BACKEND_IMAGE>:previous <BACKEND_IMAGE>:latest
+docker tag <FRONTEND_IMAGE>:previous <FRONTEND_IMAGE>:latest
+docker compose -f docker-compose.prod.yml up -d --remove-orphans backend frontend
+curl -fsS http://127.0.0.1:8085/actuator/health
+curl -fsS -o /dev/null http://127.0.0.1:3000/login
+```
+
+> 如果服务器上的 Compose 文件叫 `docker-compose.yml`，把 `-f` 参数换成实际文件。
+
+---
+
+## 3. SSE 验证（最常见的线上“卡住/504”）
+
+### 3.1 配置覆盖范围
+
+两套 Nginx 配置都已改成统一正则：
+
+```nginx
+location ~ ^/api/(?:.*/)?(?:stream|plan|actions/confirm)$ {
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_cache off;
+    gzip off;
+    chunked_transfer_encoding on;
+    proxy_http_version 1.1;
+    proxy_set_header Connection '';
+    proxy_read_timeout 1900s;
+    proxy_send_timeout 1900s;
+}
+```
+
+覆盖：
+
+- `/api/chat/stream`
+- `/api/chat/v2/stream`
+- `/api/chat/v2/actions/confirm`
+- `/api/notes/stream`
+- `/api/mindmap/stream`
+- `/api/slides/stream`
+- `/api/lectures/{id}/stream`
+- `/api/agent/plan`
+
+新增 SSE 接口只要以 `/stream`、`/plan`、`/actions/confirm` 结尾，无需再改 Nginx。
+
+### 3.2 重载 Nginx
+
+```bash
+# 宝塔
+/www/server/nginx/sbin/nginx -t && /www/server/nginx/sbin/nginx -s reload
+# 或系统 nginx
+nginx -t && nginx -s reload
+```
+
+### 3.3 curl 验证
+
+从浏览器 DevTools 复制一个 access token：
+
+```bash
+TOKEN='...'
+# 对话流：应逐条出现 data:，而不是等 2 分钟后一次性返回/504
+curl -N -sS -X POST 'https://work-tong.cn/api/chat/v2/stream' \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"用三句话解释贝叶斯定理"}'
+
+# 讲解文稿（把 1 换成真实 lectureId）
+curl -N -sS -X POST 'https://work-tong.cn/api/lectures/1/stream' \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+判断标准：
+
+- 事件在生成过程中持续到达；
+- 没有 120s 整点断开；
+- 后端已设置 `X-Accel-Buffering: no`（Nginx 可能消费该头，不一定会透传给浏览器），最终以 Nginx 的 `proxy_buffering off` 为准；
+- 失败时先看 Nginx error log 与 `docker logs edumerge-backend --tail 200`。
+
+---
+
+## 4. 数据库备份与恢复
+
+### 4.1 自动备份
+
+`deploy_prod.sh` 每次发布前执行：
+
+- 路径：`/opt/edumerge/backups/edumerge-YYYYmmdd-HHMMSS.sql.gz`
+- 保留：默认 7 天（`BACKUP_KEEP_DAYS`）
+- 前置：备份目录至少 512MB 空闲；`mysqldump` 不存在则拒绝部署
+- 校验：`gzip -t` + 非空
+
+> 备份在应用同机磁盘上，只解决“误操作/迁移失败”，不解决磁盘损坏。**每天把备份复制到 OSS/另一台机器**，并定期做恢复演练。
+
+### 4.2 手工恢复
+
+```bash
+cd /opt/edumerge
+docker compose -f docker-compose.prod.yml stop backend
+gunzip -c backups/edumerge-YYYYmmdd-HHMMSS.sql.gz \
+  | MYSQL_PWD="$(sed -n 's/^MYSQL_PASSWORD=//p' .env | head -1)" \
+    mysql -h 127.0.0.1 -u edumerge edumerge
+docker compose -f docker-compose.prod.yml start backend
+```
+
+恢复后必须验证：登录、文档列表、闪卡/测验、讲解文稿、`/actuator/health`。
+
+---
+
+## 5. 迁移门禁
+
+部署不会自动执行 SQL。发布前脚本用 `check_migration_status.sh` 对比：
+
+- 新增表（`CREATE TABLE`）
+- 新增列（`ADD COLUMN`）
+- 新增索引（`ADD INDEX/KEY`）
+
+若缺失，部署中止。处理方式：
+
+```bash
+cd /opt/edumerge
+# 1) 看缺哪些
+ENV_FILE=/opt/edumerge/.env \
+MIGRATION_DIR=/tmp/edumerge-deploy/backend/src/main/resources/db \
+bash /tmp/edumerge-deploy/scripts/check_migration_status.sh -v
+
+# 2) 手工执行缺失的 migration_0xx.sql
+MYSQL_PWD="$(sed -n 's/^MYSQL_PASSWORD=//p' .env | head -1)" \
+mysql -h 127.0.0.1 -u edumerge edumerge < /path/to/migration_0xx.sql
+
+# 3) 再跑一次核对，全 OK 后重新发布
+```
+
+注意：`DROP COLUMN` 等“对象应不存在”的变更不在脚本正向检查范围内；这类迁移仍需人工确认。
+
+---
+
+## 6. 容量红线（2GB 单机）
+
+先跑：
+
+```bash
+DEPLOY_PATH=/opt/edumerge bash scripts/check_capacity.sh
+```
+
+红线：
+
+| 指标 | WARN | FAIL | 处理 |
+|---|---|---|---|
+| 可用内存 | < 500MB | < 300MB | 迁 Milvus / 扩容 / 加 swap |
+| Swap | 0（总内存 <4GB） | — | 加 2GB swap |
+| 磁盘使用率 | ≥ 75% | ≥ 85% | 清日志/镜像/上传；备份转 OSS |
+| 后端健康 | — | 非 UP | 看日志，必要时回滚 |
+
+建议动作：
+
+1. **Milvus 是最大变量**：2GB 机器上同时跑 Milvus + JVM 1GB + Next + MySQL/Redis/RabbitMQ 必然紧张。优先迁出或换托管向量库。
+2. **加 swap**（临时缓冲，不替代扩容）：
+
+   ```bash
+   fallocate -l 2G /swapfile && chmod 600 /swapfile
+   mkswap /swapfile && swapon /swapfile
+   echo '/swapfile none swap sw 0 0' >> /etc/fstab
+   ```
+
+3. **容器内存上限**（按实测调整，不要照抄）：
+
+   ```bash
+   docker update --memory 1536m --memory-swap 2048m edumerge-backend
+   docker update --memory 640m  --memory-swap 1024m edumerge-frontend
+   ```
+
+4. **全局 LLM 并发/限流**：代码层后续补（Week 2）；当前先用配额与 Nginx 限流兜底。
+
+---
+
+## 7. 故障排查
+
+### 502 / 504
+
+```bash
+docker compose -f docker-compose.prod.yml ps
+docker logs edumerge-backend --tail 200
+docker logs edumerge-frontend --tail 200
+curl -v http://127.0.0.1:8085/actuator/health
+curl -v -o /dev/null http://127.0.0.1:3000/login
+tail -200 /www/wwwlogs/work-tong.cn.error.log
+```
+
+- 502：后端没起来 / 端口不一致 / Nginx upstream 错。
+- 504：SSE 或同步 AI 接口超时；先核对第 3 节配置，再看后端线程池与 LLM 超时。
+
+### 生成卡住
+
+1. 确认请求路径命中 SSE location（`/stream`、`/plan`、`/actions/confirm`）。
+2. 确认 `proxy_buffering off`、`gzip off`、`proxy_read_timeout 1900s` 已生效。
+3. 确认后端有心跳（讲解文稿 15s 一次）；Nginx 的 read timeout 会随心跳重置。
+4. 看 `docker logs` 是否有 `client disconnected` / `SseEmitter` 异常。
+
+### OOM
+
+```bash
+free -m
+dmesg -T | grep -i -E 'oom|killed process' | tail -20
+docker events --since 30m --until 0m --filter event=oom
+docker stats --no-stream
+```
+
+优先保 MySQL：如果 OOM 杀到 MySQL，立即停 backend 生成类接口/回滚，恢复 DB 后再排查。
+
+### 磁盘满
+
+```bash
+df -h
+du -sh /opt/edumerge/backups /var/lib/docker /www/wwwlogs /data/uploads 2>/dev/null
+docker image prune -f        # 只清 dangling；不要手删 :previous
+```
+
+不要直接删 MySQL 数据目录或 Milvus 数据目录。
+
+---
+
+## 8. 已知限制（Week 1 后仍待办）
+
+- 单机无 HA；MySQL/Milvus 与后端同机。
+- 备份同盘；必须补 OSS/异地复制与恢复演练。
+- 迁移仍是手工执行；部署门禁只能“阻止缺表上线”，不能自动修。
+- 可观测性只有 Actuator + 本地日志；没有集中日志、错误追踪、告警。
+- `latest` 镜像 + `:previous` 回滚；后续可改为按 SHA 固定部署。
+- CI 默认只跑单元测试；集成测试需 `mvn test -Pintegration` 且有 MySQL/Milvus/Redis 的环境。
+- 讲解文稿配额是 Redis 自然日计数器；服务器时区需确认（容器默认 UTC 时，配额会在北京时间 08:00 重置）。
+- `SLIDES_ENABLED` 默认 false；演示文稿前端入口已移除，后端与表仍在，属于待清理的技术债。
