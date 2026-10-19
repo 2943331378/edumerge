@@ -323,7 +323,7 @@ public class AiMindMapGenerator extends AiGeneratorBase {
 
     private String callLLM(String context, String sectionContext, String subjectType, String studyMode, String examTrack) {
         List<ChatMessage> messages = buildMindMapMessages(context, sectionContext, subjectType, studyMode, examTrack);
-        ChatResponse response = chatContent(chatLanguageModel, messages);
+        ChatResponse response = chatJson(chatLanguageModel, messages);
         return response.aiMessage().text();
     }
 

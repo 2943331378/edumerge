@@ -64,7 +64,7 @@ public class AiStudyPlannerGenerator extends AiGeneratorBase {
         messages.add(user);
 
         try {
-            ChatResponse response = chatContent(chatLanguageModel, messages);
+            ChatResponse response = chatJson(chatLanguageModel, messages);
             String raw = response.aiMessage().text();
             log.info("学习计划 LLM 响应: 长度={}", raw.length());
 

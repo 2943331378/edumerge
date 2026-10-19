@@ -90,7 +90,7 @@ public class LectureGenerator extends AiGeneratorBase {
                     (sectionContext != null && !sectionContext.isBlank()
                             ? "\n用户指定范围：" + sectionContext : "")));
 
-            ChatResponse resp = chatContent(outlineModel, messages);
+            ChatResponse resp = chatJson(outlineModel, messages);
             String raw = resp.aiMessage().text();
             String json = extractJsonArray(raw);
             List<Map<String, Object>> list = objectMapper.readValue(json,
@@ -199,7 +199,7 @@ public class LectureGenerator extends AiGeneratorBase {
                     "\n核心问题：" + item.keyPoint()));
 
             long start = System.currentTimeMillis();
-            ChatResponse resp = chatContent(model, messages);
+            ChatResponse resp = chatJson(model, messages);
             long cost = System.currentTimeMillis() - start;
             String text = resp.aiMessage().text();
             log.info("讲解场景 LLM 调用: no={}, title={}, model={}, cost={}ms, outputLen={}",

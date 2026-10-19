@@ -263,7 +263,8 @@ public class AiKnowledgeGraphGenerator extends AiGeneratorBase {
         messages.add(system);
         messages.add(new UserMessage(userText));
 
-        ChatResponse response = AI_CIRCUIT_BREAKER.execute(() -> chatLanguageModel.chat(messages));
+        // 走基类：熔断 + 指数退避重试 + JSON 模式
+        ChatResponse response = chatJson(chatLanguageModel, messages);
         return response.aiMessage().text();
     }
 

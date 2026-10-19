@@ -156,7 +156,7 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
         List<dev.langchain4j.data.message.ChatMessage> messages = new ArrayList<>();
         messages.add(system);
         messages.add(new UserMessage(userSb.toString()));
-        ChatResponse response = chatContent(chatLanguageModel, messages);
+        ChatResponse response = chatJson(chatLanguageModel, messages);
         return response.aiMessage().text();
     }
 
@@ -287,7 +287,7 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
                 messages.add(new dev.langchain4j.data.message.UserMessage(userMsg.toString()));
 
                 dev.langchain4j.model.chat.response.ChatResponse response =
-                        chatContent(chatLanguageModel, messages);
+                        chatJson(chatLanguageModel, messages);
                 String raw = response.aiMessage().text();
                 List<Flashcard> batch = parseExamCards(raw, docId, userId, deckId, sectionId);
                 allCards.addAll(batch);

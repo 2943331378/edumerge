@@ -89,7 +89,7 @@ public class AiSlideGenerator extends AiGeneratorBase {
             List<dev.langchain4j.data.message.ChatMessage> messages = new ArrayList<>();
             messages.add(new SystemMessage(system));
             messages.add(new UserMessage("# 文档上下文\n" + context));
-            ChatResponse resp = chatContent(outlineModel, messages);
+            ChatResponse resp = chatJson(outlineModel, messages);
             String raw = resp.aiMessage().text();
 
             String json = extractJsonArray(raw);
