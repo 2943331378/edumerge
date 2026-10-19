@@ -231,7 +231,7 @@ export default function HomePage() {
     handleSelectSession, handleDeleteDocument, handleRetryDocument, handleRenameDocument,
     sessionsLoading,
     sessionsError,
-  } = useSessionState(() => setCurrentStep(1));
+  } = useSessionState(() => setCurrentStep(1), !auth.loading && !!auth.token);
 
   const { collapsed, toggleCollapsed } = useShell();
   const [chatOpen, setChatOpen] = useState(false);
@@ -612,12 +612,6 @@ export default function HomePage() {
   }, [updateSessionCache]);
 
   useEffect(() => {
-    const t = setTimeout(loadSessions, 0);
-    return () => clearTimeout(t);
-  }, [loadSessions]);
-
-  // Auth guard: redirect to landing page if not authenticated
-  useEffect(() => {
     if (!auth.loading && !auth.token) {
       window.location.href = "/landing";
     }
@@ -669,41 +663,6 @@ export default function HomePage() {
     }
     if (stepParam >= 1 && stepParam <= STEPS.length) setCurrentStep(stepParam);
   }, [sessions, setActiveSession, setCurrentStep]);
-
-  // 文档向量化异步处理中，自适应轮询（处理中 2s，空闲停止）
-  // 15 分钟上限：避免后端卡死时无限“假加载”，到上限后给出明确出口
-  const pollStartedAtRef = useRef<number | null>(null);
-  const pollTimeoutNotifiedRef = useRef(false);
-  useEffect(() => {
-    const hasPending = sessions.some(
-      (s) => s.docStatus && s.docStatus !== "COMPLETED" && s.docStatus !== "FAILED",
-    );
-    if (!hasPending) {
-      pollStartedAtRef.current = null;
-      pollTimeoutNotifiedRef.current = false;
-      return;
-    }
-    if (pollStartedAtRef.current === null) pollStartedAtRef.current = Date.now();
-    const startedAt = pollStartedAtRef.current;
-    const notifyTimeout = () => {
-      if (pollTimeoutNotifiedRef.current) return;
-      pollTimeoutNotifiedRef.current = true;
-      toast.info("处理时间较长，请稍后刷新页面查看结果");
-    };
-    if (Date.now() - startedAt > 15 * 60_000) {
-      notifyTimeout();
-      return;
-    }
-    const timer = setInterval(() => {
-      if (Date.now() - startedAt > 15 * 60_000) {
-        clearInterval(timer);
-        notifyTimeout();
-        return;
-      }
-      loadSessions();
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [sessions, loadSessions]);
 
   // A2.3: 文档处理完成 → toast 提示
   const prevSessionsRef = useRef(sessions);

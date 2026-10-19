@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   listNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead,
   type NotificationRecord,
 } from "@/lib/api";
+import { queryKeys } from "@/lib/queryKeys";
 import { cn } from "@/lib/utils";
 import { StateBlock } from "@/components/ui/state-block";
 import { Bell, Check, Loader2 } from "lucide-react";
@@ -13,22 +15,34 @@ import { Bell, Check, Loader2 } from "lucide-react";
 /** 站内通知铃铛：未读红点 + 下拉列表（审核结果等） */
 export function NotificationBell() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [unread, setUnread] = useState(0);
-  const [items, setItems] = useState<NotificationRecord[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  const refreshUnread = useCallback(() => {
-    getUnreadNotificationCount().then(setUnread).catch(() => {});
-  }, []);
+  const { data: unread = 0 } = useQuery({
+    queryKey: queryKeys.notificationUnread,
+    queryFn: getUnreadNotificationCount,
+    refetchInterval: 60_000,
+  });
 
-  useEffect(() => {
-    refreshUnread();
-    const timer = setInterval(refreshUnread, 60_000); // 每分钟刷新未读数
-    return () => clearInterval(timer);
-  }, [refreshUnread]);
+  const {
+    data: items = [],
+    isLoading: loading,
+    isError: error,
+    refetch: refetchList,
+  } = useQuery({
+    queryKey: queryKeys.notifications(20),
+    queryFn: () => listNotifications(20),
+    enabled: open,
+  });
+
+  const refreshUnread = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.notificationUnread });
+  };
+
+  const loadNotifications = () => {
+    void refetchList();
+  };
 
   // 点击外部关闭
   useEffect(() => {
@@ -71,17 +85,6 @@ export function NotificationBell() {
     return () => clearTimeout(t);
   }, [open, renderPanel]);
 
-  const loadNotifications = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    try {
-      setItems(await listNotifications(20));
-    } catch {
-      setError(true); // 加载失败必须可见且可重试，不伪装成"暂无通知"
-    }
-    setLoading(false);
-  }, []);
-
   const handleOpen = () => {
     const next = !open;
     setOpen(next);
@@ -91,7 +94,9 @@ export function NotificationBell() {
   const handleItemClick = async (n: NotificationRecord) => {
     if (!n.read) {
       try { await markNotificationRead(n.id); } catch { /* ignore */ }
-      setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+      queryClient.setQueryData<NotificationRecord[]>(queryKeys.notifications(20), (prev) =>
+        prev?.map((x) => (x.id === n.id ? { ...x, read: true } : x)),
+      );
       refreshUnread();
     }
     if (n.link) {
@@ -103,8 +108,10 @@ export function NotificationBell() {
   const handleReadAll = async () => {
     try {
       await markAllNotificationsRead();
-      setItems((prev) => prev.map((x) => ({ ...x, read: true })));
-      setUnread(0);
+      queryClient.setQueryData<NotificationRecord[]>(queryKeys.notifications(20), (prev) =>
+        prev?.map((x) => ({ ...x, read: true })),
+      );
+      queryClient.setQueryData(queryKeys.notificationUnread, 0);
     } catch { /* ignore */ }
   };
 

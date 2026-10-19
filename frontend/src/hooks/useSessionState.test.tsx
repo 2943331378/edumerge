@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useSessionState } from "./useSessionState";
 
 vi.mock("@/lib/api", () => ({
@@ -10,7 +12,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn() },
+  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }));
 
 import type { SessionRecord } from "@/lib/api";
@@ -31,13 +33,24 @@ const session = (id: number): SessionRecord => ({
   createdAt: "2026-01-01T00:00:00Z",
 });
 
+function wrapper({ children }: { children: ReactNode }) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
+/** 这些用例只验证缓存写入语义，不触发会话列表请求 */
+const renderSessionState = () =>
+  renderHook(() => useSessionState(undefined, false), { wrapper });
+
 describe("useSessionState", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it("updateSessionCache 写入当前激活会话", () => {
-    const { result } = renderHook(() => useSessionState());
+    const { result } = renderSessionState();
 
     act(() => {
       result.current.setActiveSession(session(1));
@@ -50,7 +63,7 @@ describe("useSessionState", () => {
   });
 
   it("updateSessionCacheFor 按显式 sessionId 写入，不受当前激活会话影响", () => {
-    const { result } = renderHook(() => useSessionState());
+    const { result } = renderSessionState();
 
     // 用户在文档 A 的生成任务进行中切到了文档 B
     act(() => {
@@ -71,7 +84,7 @@ describe("useSessionState", () => {
   });
 
   it("updateSessionCacheFor 在 sessionId 为空时静默忽略", () => {
-    const { result } = renderHook(() => useSessionState());
+    const { result } = renderSessionState();
 
     act(() => {
       result.current.updateSessionCacheFor(null, { noteGenerating: true });

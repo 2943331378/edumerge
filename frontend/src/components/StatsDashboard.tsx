@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   getLearnerDashboard,
   type LearnerDashboardResponse,
 } from "@/lib/api";
+import { queryKeys } from "@/lib/queryKeys";
 import { useAuth } from "@/lib/auth-context";
 import { getSummary, clearAnalytics } from "@/lib/analytics";
 import { StudyPlanPanel } from "@/components/StudyPlanPanel";
@@ -182,9 +184,16 @@ interface StatsDashboardProps {
 
 export function StatsDashboard({ onAction }: StatsDashboardProps) {
   const auth = useAuth();
-  const [data, setData] = useState<LearnerDashboardResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const {
+    data = null,
+    isLoading: loading,
+    isError: error,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.learnerDashboard,
+    queryFn: getLearnerDashboard,
+    enabled: !auth.loading && !!auth.token,
+  });
   const [expandedError, setExpandedError] = useState<number | null>(null);
   const [selectedHeatDay, setSelectedHeatDay] = useState<{ date: string; reviews: number; quizzes: number } | null>(null);
   const [hoveredHeat, setHoveredHeat] = useState<{ date: string; reviews: number; quizzes: number; x: number; y: number } | null>(null);
@@ -198,15 +207,8 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
   const [liteMode, setLiteMode] = useState(true);
 
   const fetchData = useCallback(() => {
-    setLoading(true);
-    setError(false);
-    getLearnerDashboard()
-      .then((d) => { setData(d); setError(false); })
-      .catch(() => { setError(true); })
-      .finally(() => { setLoading(false); });
-  }, []);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
+    void refetch();
+  }, [refetch]);
 
   if (loading) {
     return (
