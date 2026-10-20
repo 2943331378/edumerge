@@ -116,3 +116,6 @@ frontend/test-results/
 
 # Codely CLI 记忆文件（本地工具产物，含敏感信息，不入库）
 CODELY.md
+
+# 任意层级 node_modules（根目录 npx 也可能生成）
+node_modules/

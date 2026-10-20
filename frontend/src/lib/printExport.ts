@@ -3,6 +3,8 @@
  * No heavy PDF libraries — creates a hidden iframe, injects print-optimized HTML, calls window.print().
  */
 
+import katex from "katex";
+
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -145,30 +147,141 @@ ${body}
 }
 
 /**
+ * 从已加载的全局样式里挑出 KaTeX 相关规则（含 @font-face 字体声明），
+ * 让隐藏 iframe 的打印文档自带公式样式 — 不依赖网络，也不会把整站样式带进 PDF。
+ */
+function collectKatexCss(): string {
+  if (typeof document === "undefined") return "";
+  const chunks: string[] = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList | undefined;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue; // 跨域样式表读不到规则，跳过
+    }
+    if (!rules) continue;
+    for (const rule of Array.from(rules)) {
+      const text = rule.cssText;
+      if (/katex/i.test(text)) chunks.push(text);
+    }
+  }
+  return chunks.join("\n");
+}
+
+const escapeHtmlText = (s: string) =>
+  s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+/**
+ * Markdown → 打印 HTML（不含外层容器）。
+ *
+ * 公式先渲染成 KaTeX HTML 并占位，再做文本转义 / 轻量 Markdown 替换：
+ * 否则 `$\int_a^b f(x)\,dx$` 会原样输出定界符，且 `\,` 这类反斜杠转义
+ * 在纯文本路径里会被吃掉（打印出来是 `f(x),dx`）。
+ * 代码围栏同样先占位，示例里的 `$` 不会被误当公式。
+ */
+export function markdownToPrintHtml(markdown: string): string {
+  const math: string[] = [];
+  const fences: string[] = [];
+  const holdMath = (html: string) => `\u0000${math.push(html) - 1}\u0000`;
+  const renderMath = (tex: string, displayMode: boolean) =>
+    holdMath(
+      katex.renderToString(tex.trim(), {
+        displayMode,
+        throwOnError: false,
+        strict: "ignore",
+        output: "html",
+      }),
+    );
+
+  let text = markdown.replace(/```[\s\S]*?(?:```|$)/g, (m) => `\u0001${fences.push(m) - 1}\u0001`);
+  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex: string) => `\n\n${renderMath(tex, true)}\n\n`);
+  text = text.replace(/(^|[^\\$])\$([^$\n]+?)\$/g, (_m, pre: string, tex: string) => `${pre}${renderMath(tex, false)}`);
+  text = text.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex: string) => `\n\n${renderMath(tex, true)}\n\n`);
+  text = text.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex: string) => renderMath(tex, false));
+  text = text.replace(/\u0001(\d+)\u0001/g, (_, i: string) => fences[Number(i)]);
+
+  const lines = escapeHtmlText(text).split("\n");
+  const out: string[] = [];
+  let paragraph: string[] = [];
+  let listTag: "ul" | "ol" | null = null;
+  const flushParagraph = () => {
+    if (paragraph.length) {
+      out.push(`<p>${paragraph.join("<br>")}</p>`);
+      paragraph = [];
+    }
+  };
+  const closeList = () => {
+    if (listTag) {
+      out.push(`</${listTag}>`);
+      listTag = null;
+    }
+  };
+  const inline = (s: string) =>
+    s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
+
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/, "");
+    const heading = line.match(/^(#{1,4})\s+(.*)$/);
+    if (heading) {
+      flushParagraph();
+      closeList();
+      const level = heading[1].length;
+      out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+      continue;
+    }
+    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
+    if (bullet) {
+      flushParagraph();
+      if (listTag !== "ul") {
+        closeList();
+        out.push("<ul>");
+        listTag = "ul";
+      }
+      out.push(`<li>${inline(bullet[1])}</li>`);
+      continue;
+    }
+    const ordered = line.match(/^\s*\d+\.\s+(.*)$/);
+    if (ordered) {
+      flushParagraph();
+      if (listTag !== "ol") {
+        closeList();
+        out.push("<ol>");
+        listTag = "ol";
+      }
+      out.push(`<li>${inline(ordered[1])}</li>`);
+      continue;
+    }
+    if (!line.trim()) {
+      flushParagraph();
+      closeList();
+      continue;
+    }
+    closeList();
+    paragraph.push(inline(line.trim()));
+  }
+  flushParagraph();
+  closeList();
+
+  return out.join("\n").replace(/\u0000(\d+)\u0000/g, (_, i: string) => math[Number(i)]);
+}
+
+/**
  * Print a study note as a clean document.
  */
 export function printNote(title: string, markdownContent: string) {
   const dateStr = new Date().toLocaleDateString("zh-CN");
-  // Simple markdown → HTML conversion for print (covers common cases)
-  let html = escapeHtml(markdownContent);
-  // headings
-  html = html.replace(/^#### (.+)$/gm, '<h4 style="font-size:14px;font-weight:700;margin:16px 0 8px;">$1</h4>');
-  html = html.replace(/^### (.+)$/gm, '<h3 style="font-size:15px;font-weight:700;margin:18px 0 8px;">$1</h3>');
-  html = html.replace(/^## (.+)$/gm, '<h2 style="font-size:17px;font-weight:700;margin:20px 0 10px;padding-bottom:4px;border-bottom:1px solid #ddd;">$1</h2>');
-  html = html.replace(/^# (.+)$/gm, '<h1 style="font-size:20px;font-weight:700;margin:24px 0 12px;">$1</h1>');
-  // bold
-  html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-  // lists
-  html = html.replace(/^- (.+)$/gm, '<li style="margin-left:20px;list-style:disc;">$1</li>');
-  html = html.replace(/^(\d+)\. (.+)$/gm, '<li style="margin-left:20px;list-style:decimal;">$2</li>');
-  // paragraphs
-  html = html.replace(/\n\n/g, '</p><p style="margin:8px 0;line-height:1.7;font-size:14px;">');
-  html = `<p style="margin:8px 0;line-height:1.7;font-size:14px;">${html}</p>`;
+  const html = markdownToPrintHtml(markdownContent);
 
   const fullHtml = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>${escapeHtml(title)}</title>
 ${PRINT_STYLES}
+<style>${collectKatexCss()}</style>
 <style>
   .note-body { font-size: 14px; line-height: 1.7; }
   .note-body h1 { font-size: 20px; font-weight: 700; margin: 24px 0 12px; }

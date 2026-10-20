@@ -86,3 +86,42 @@ describe("StudyNoteView 生成任务状态", () => {
     });
   });
 });
+
+/**
+ * 笔记阅读态必须走 KaTeX 渲染管线（2026-10 回归）：
+ * 之前阅读分支用的是裸 ReactMarkdown，公式定界符原样输出，且 CommonMark 会把
+ * `\,` 这类反斜杠转义吃掉（`f(x)\,dx` 变成 `f(x),dx`），看起来像"公式格式错了"。
+ */
+describe("StudyNoteView 公式渲染", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    generateStudyNoteStreamMock.mockImplementation((_docId: number, opts: { signal: AbortSignal }) => ({ signal: opts.signal }));
+  });
+
+  it("阅读态把行内与独立公式渲染为 KaTeX，且不出现裸定界符", async () => {
+    listNoteHistoryMock.mockResolvedValue([
+      {
+        id: 1,
+        deckId: 1,
+        docId: 1,
+        title: "变限积分",
+        createdAt: "2026-10-20T00:00:00",
+        content: [
+          "概念本质：定积分 $\\int_a^b f(x)\\,dx$ 是一个确定的实数。",
+          "",
+          "$$\\Phi(x)=\\int_a^x f(t)\\,dt$$",
+          "",
+          "分隔符不应出现在正文里。",
+        ].join("\n"),
+      },
+    ]);
+
+    const { container } = render(<StudyNoteView docId={1} docStatus="COMPLETED" onGeneratingChange={vi.fn()} />);
+
+    await waitFor(() => expect(container.querySelectorAll(".katex").length).toBeGreaterThanOrEqual(2));
+    expect(container.querySelector(".katex-display")).not.toBeNull();
+    // 裸 `$` 残留说明走了纯文本分支；MathML 注解里的原始 TeX 不可见，不计入
+    expect(container.textContent).not.toContain("$");
+    expect(container.textContent).not.toContain("f(x),dx");
+  });
+});

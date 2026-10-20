@@ -1,9 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useMemo } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import { type Components } from "react-markdown";
 import { MathMarkdown } from "@/components/MathMarkdown";
 import { toast } from "sonner";
 import { Clipboard, Download, Loader2, MoreHorizontal, NotebookText, Pencil, Save, Sparkles, Trash2, X, XCircle } from "lucide-react";
@@ -37,16 +35,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StateBlock } from "@/components/ui/state-block";
 import { useGenerationJob } from "@/hooks/useGenerationJob";
 import { diffLines, type Change } from "diff";
-
-// rehype-sanitize 默认 schema 不保留 code 元素的 class 属性，
-// 需要扩展以支持 Mermaid 语言类名检测
-const sanitizeSchema = {
-  ...defaultSchema,
-  attributes: {
-    ...defaultSchema.attributes,
-    code: [...(defaultSchema.attributes?.code ?? []), "className"],
-  },
-};
 
 /**
  * 跨挂载共享进行中的生成 AbortController。
@@ -470,9 +458,9 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, onGenerated,
             </div>
             <div ref={previewRef} className="max-h-56 overflow-y-auto px-3 py-2.5">
               <article className="prose prose-sm dark:prose-invert max-w-none text-xs leading-relaxed text-foreground/70">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, sanitizeSchema]]} components={markdownComponents}>
+                <MathMarkdown sanitize components={markdownComponents}>
                   {streamingContent}
-                </ReactMarkdown>
+                </MathMarkdown>
               </article>
             </div>
           </div>
@@ -671,9 +659,9 @@ export function StudyNoteView({ docId, subjectId = null, docStatus, onGenerated,
         ) : (
           <div className="bg-[--surface-paper] dark:bg-background min-h-full">
             <article className="max-w-3xl mx-auto px-6 sm:px-12 py-8 sm:py-12 animate-fade-in-up">
-              <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, sanitizeSchema]]} components={markdownComponents}>
+              <MathMarkdown sanitize components={markdownComponents}>
                 {note.content}
-              </ReactMarkdown>
+              </MathMarkdown>
             </article>
           </div>
         )}
