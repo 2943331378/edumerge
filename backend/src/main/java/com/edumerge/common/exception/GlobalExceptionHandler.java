@@ -54,13 +54,32 @@ public class GlobalExceptionHandler {
                 .body(Result.fail(e.getCode(), e.getMessage()));
     }
 
+    /**
+     * 处理配额 / 能力墙拒绝 (QuotaExceededException)
+     *
+     * <p>与普通业务异常的区别：错误体要带结构化 detail（reason / used / limit / resetAt / upgradeUrl），
+     * 前端据此渲染付费墙而不是"操作失败"提示。HTTP 状态固定 402，绝不用 429——
+     * 429 会被前端、网关、监控统一当技术故障重试。
+     */
+    @ExceptionHandler(com.edumerge.quota.QuotaExceededException.class)
+    public ResponseEntity<Result<?>> handleQuotaExceeded(com.edumerge.quota.QuotaExceededException e) {
+        log.info("配额拒绝: code={}, reason={}, message={}",
+                e.getCode(), e.getDetail().get("reason"), e.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.PAYMENT_REQUIRED)
+                .body(Result.fail(e.getCode(), e.getMessage(), e.getDetail()));
+    }
+
     /** 业务错误码 → HTTP 状态码（保持 code 原值随 body 透出） */
     private int resolveHttpStatus(Integer code) {
         if (code == null) return HttpStatus.BAD_REQUEST.value();
         int c = code;
         if (c == 401) return HttpStatus.UNAUTHORIZED.value();
+        if (c == 402) return HttpStatus.PAYMENT_REQUIRED.value();
         if (c == 403) return HttpStatus.FORBIDDEN.value();
         if (c == 404) return HttpStatus.NOT_FOUND.value();
+        // 402xx 业务码（配额/付费墙）统一走 402，语义为「需要付费/额度」
+        if (c >= 40200 && c < 40300) return HttpStatus.PAYMENT_REQUIRED.value();
         if (c >= 500 && c < 600) return HttpStatus.INTERNAL_SERVER_ERROR.value();
         // 其余业务码（400/4001~4012 等）按 400 客户端错误处理
         return HttpStatus.BAD_REQUEST.value();

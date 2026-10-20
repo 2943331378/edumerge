@@ -35,6 +35,12 @@ import java.util.function.Consumer;
 @Service
 public class AiMindMapGenerator extends AiGeneratorBase {
 
+    /** 成本计量归类：本生成器的模型调用统一记到该 action 下 */
+    @Override
+    protected com.edumerge.quota.QuotaKind usageKind() {
+        return com.edumerge.quota.QuotaKind.MINDMAP_GEN;
+    }
+
     @Autowired
     @org.springframework.beans.factory.annotation.Qualifier("contentChatModel")
     private ChatModel chatLanguageModel;

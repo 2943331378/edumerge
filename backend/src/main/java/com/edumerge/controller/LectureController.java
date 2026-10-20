@@ -42,12 +42,15 @@ public class LectureController {
     private static final long HEARTBEAT_INTERVAL_MS = 15_000L;
 
     private final LectureService lectureService;
+    private final com.edumerge.quota.QuotaService quotaService;
     private final ExecutorService asyncExecutor;
 
     @Autowired
     public LectureController(LectureService lectureService,
+                             com.edumerge.quota.QuotaService quotaService,
                              @Qualifier("asyncExecutor") ExecutorService asyncExecutor) {
         this.lectureService = lectureService;
+        this.quotaService = quotaService;
         this.asyncExecutor = asyncExecutor;
     }
 
@@ -78,9 +81,23 @@ public class LectureController {
         return Result.success(lectureService.getDetail(lectureId));
     }
 
+    /**
+     * 今日额度（兼容旧路径）。
+     *
+     * <p>v1 返回的是「今日还可生成几次讲解」，现在配额已统一为全局 credits：
+     * 本接口返回的是**整站共享的今日额度**，讲解按权重（默认 40）从同一池子扣。
+     * 新代码请用 {@code GET /quota/me}。
+     */
     @GetMapping("/quota")
     public Result<Map<String, Object>> quota() {
-        return Result.success(lectureService.getQuota(SecurityUtils.getCurrentUserId()));
+        com.edumerge.quota.QuotaResult q =
+                quotaService.peek(SecurityUtils.getCurrentUserId());
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("limit", q.limit());
+        data.put("used", q.used());
+        data.put("remaining", q.remaining());
+        data.put("resetAt", q.resetAt() == null ? null : q.resetAt().toString());
+        return Result.success(data);
     }
 
     @PutMapping("/{lectureId}")
@@ -123,10 +140,7 @@ public class LectureController {
         if (!lectureService.tryBeginGeneration(lecture.getDocId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "该文档已有讲解文稿正在生成，请稍后再试");
         }
-        if (!lectureService.tryConsumeGenerationQuota(SecurityUtils.getCurrentUserId())) {
-            lectureService.endGeneration(lecture.getDocId());
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "今日讲解文稿生成次数已达上限");
-        }
+        // 配额已在 RateLimitFilter 按 LECTURE_GEN 权重统一扣减（402/40201），此处不再重复扣
 
         // 逐帧 flush + 心跳：讲解文稿单场景生成耗时长，需要即时可见并防止代理空闲断连
         SseStream stream = SseStream.open(1_800_000L, response, true);

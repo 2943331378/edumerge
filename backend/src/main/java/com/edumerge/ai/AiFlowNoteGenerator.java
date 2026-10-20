@@ -20,6 +20,12 @@ import java.util.stream.Collectors;
 @Service
 public class AiFlowNoteGenerator extends AiGeneratorBase {
 
+    /** 成本计量归类：本生成器的模型调用统一记到该 action 下 */
+    @Override
+    protected com.edumerge.quota.QuotaKind usageKind() {
+        return com.edumerge.quota.QuotaKind.FLOW_NOTE_GEN;
+    }
+
     @Autowired
     private ChatModel chatLanguageModel;
 

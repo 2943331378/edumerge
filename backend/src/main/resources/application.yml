@@ -195,9 +195,33 @@ app:
 
   slides:
     enabled: ${SLIDES_ENABLED:false}  # 演示文稿功能开关(上线期双保险), dev profile 覆盖为 true
-  lecture:
-    quota:
-      daily: ${LECTURE_DAILY_QUOTA:5}  # 每日可开始的讲解文稿生成次数
+
+  # ===== 配额与计量（v2：按 credits 成本权重，不再是「调用次数」）=====
+  # 1 credit ≈ ¥0.011（1 轮导师对话）。权重见 app.quota.weights，可按模型价格调整。
+  # 讲解文稿/演示文稿是「能力墙」：Free 档不可用，由 plans.entitlements_json 控制。
+  quota:
+    enabled: ${QUOTA_ENABLED:true}          # 关闭后不扣配额（仍记成本流水），用于排障/压测
+    free-daily-credits: ${QUOTA_FREE_DAILY_CREDITS:30}
+    pro-daily-credits: ${QUOTA_PRO_DAILY_CREDITS:200}
+    soft-cap-yuan: ${QUOTA_SOFT_CAP_YUAN:3}   # 单人日成本软顶：仅告警，不阻断
+    hard-cap-yuan: ${QUOTA_HARD_CAP_YUAN:10}  # 单人日成本硬顶：暂停生成至次日
+    fail-open: ${QUOTA_FAIL_OPEN:true}        # Redis 故障时放行（支付上线后应改 false）
+    weights:
+      CHAT: 1
+      OUTLINE_GEN: 4
+      CARD_GEN: 4
+      QUIZ_GEN: 5
+      MINDMAP_GEN: 6
+      FLOW_NOTE_GEN: 6
+      NOTE_GEN: 8
+      ESSAY_GRADE: 8
+      EXAM_GEN: 10
+      KNOWLEDGE_GRAPH_GEN: 12
+      STUDY_PLAN_GEN: 12
+      DOC_GEN: 15
+      AGENT_RUN: 25
+      SLIDE_GEN: 30
+      LECTURE_GEN: 40
 
   rag:
     similarity-threshold: 0.35
@@ -273,10 +297,13 @@ app:
       # 生成类调用要求服务端 json_object 输出（失败自动回退普通调用）；
       # 若自建/第三方模型不兼容 response_format，可置 false 全局关闭
       enabled: ${AI_JSON_MODE:true}
-    quota:
-      # 单个用户每自然日可发起的 AI 调用总次数（按请求计，含流式；0 或负数=关闭）。
-      # 与 IP 限流互补：IP 限流拦"打得快"，这个拦"一天打几千次"的账单风险。
-      daily-calls: ${AI_DAILY_QUOTA:300}
+
+    # 成本单价（微元 / token），用于 usage_events.cost_micros 折算。
+    # 默认等价于「输入 ¥2/百万 token、输出 ¥8/百万 token」：¥2/M = 2 微元/token。
+    # 换模型/涨价时只改这里，权重与定价无需动。
+    pricing:
+      input-micros-per-token: ${AI_PRICE_INPUT_MICROS:2}
+      output-micros-per-token: ${AI_PRICE_OUTPUT_MICROS:8}
 
     # 全局（单实例）AI 并发上限：同时进行中的 AI 请求数，SSE 计入直到流结束。
     # 超限立即 429 + Retry-After: 5，且不消耗用户日配额；0 或负数 = 关闭。仅作用于已登录用户的 AI 端点。

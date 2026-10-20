@@ -46,8 +46,13 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private final StringRedisTemplate stringRedisTemplate;
 
-    public RateLimitFilter(StringRedisTemplate stringRedisTemplate) {
+    /** 配额服务：按 credits 权重扣减，替代 v1 的「用户级日调用次数」 */
+    private final com.edumerge.quota.QuotaService quotaService;
+
+    public RateLimitFilter(StringRedisTemplate stringRedisTemplate,
+                           com.edumerge.quota.QuotaService quotaService) {
         this.stringRedisTemplate = stringRedisTemplate;
+        this.quotaService = quotaService;
     }
 
     /** Redis 限流 key 前缀（与其他业务 key 前缀风格一致） */
@@ -92,51 +97,59 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final RateLimit GLOBAL_LIMIT = new RateLimit(120, 60_000);
 
     /**
-     * 会消耗模型 token 的端点（用户级日配额的作用范围）。
+     * AI 端点 → 配额归类（v2：按成本权重扣减，不再按调用次数）。
      *
      * <p>为什么需要第二层：IP 限流只能拦住"打得快"，拦不住"打得久"——
      * 单个用户一天内每分钟打 9 次、每次生成几千 token，是合法请求，但账单会失控。
-     * 这里按「用户 + 自然日」计总次数。
      *
      * <p><b>用正则而不是前缀</b>：路径里有 {@code {docId}} 这类变量，前缀匹配要么漏
      * （/documents/{id}/outline/regenerate），要么误伤（/documents/upload 不是 AI）。
-     * 改动端点时请同步这里；{@code RateLimitFilterTest} 会校验真实路径能被命中。
+     *
+     * <p><b>顺序有意义</b>：具体规则必须排在宽泛规则之前。{@code /documents/ai-generate/outline}
+     * 若排在 {@code /documents/ai-generate} 之后，会被归成 DOC_GEN（15 额度）而不是 OUTLINE_GEN（4）。
+     * {@code kind == null} 表示「进并发闸门但<b>不扣配额</b>」——取消类请求属于此列。
+     *
+     * <p>改动端点时请同步这里；{@code RateLimitFilterTest} 会校验真实路径能被命中。
      */
-    private static final List<java.util.regex.Pattern> AI_ENDPOINTS = List.of(
-            // ===== 对话类（真实 SSE 路由：LearningChatController 挂 /chat，TutorChatController 挂 /chat/v2）=====
-            java.util.regex.Pattern.compile("^POST /chat/stream$"),
-            java.util.regex.Pattern.compile("^POST /chat/v2/stream$"),
-            java.util.regex.Pattern.compile("^POST /chat/v2/actions/confirm$"),
-            java.util.regex.Pattern.compile("^POST /rag/chat$"),
-            // 老路径兼容（保留一个发布周期，见 AGENTS.md API 版本化策略）
-            java.util.regex.Pattern.compile("^POST /chat$"),
-            java.util.regex.Pattern.compile("^POST /chat/v2$"),
-            // ===== 内容生成（真实 SSE 路由：/notes/stream、/mindmap/stream、/slides/stream）=====
-            java.util.regex.Pattern.compile("^POST /quizzes/generate$"),
-            java.util.regex.Pattern.compile("^POST /flashcards/generate$"),
-            java.util.regex.Pattern.compile("^POST /notes(/generate|/stream)?$"),
-            java.util.regex.Pattern.compile("^POST /mindmap(/generate|/stream)?$"),
-            java.util.regex.Pattern.compile("^POST /slides(/stream)?$"),
+    private static final List<AiEndpoint> AI_ENDPOINTS = List.of(
+            // ===== 对话（真实 SSE 路由：LearningChatController 挂 /chat，TutorChatController 挂 /chat/v2）=====
+            // 含 /chat/stream、/chat/v2/stream、/chat/v2/actions/confirm、老路径 /chat、/chat/v2
+            new AiEndpoint(pattern("^POST /chat(/.*)?$"), com.edumerge.quota.QuotaKind.CHAT),
+            new AiEndpoint(pattern("^POST /rag/chat$"), com.edumerge.quota.QuotaKind.CHAT),
+            // ===== 内容生成 =====
+            new AiEndpoint(pattern("^POST /quizzes/generate$"), com.edumerge.quota.QuotaKind.QUIZ_GEN),
+            new AiEndpoint(pattern("^POST /flashcards/generate$"), com.edumerge.quota.QuotaKind.CARD_GEN),
+            new AiEndpoint(pattern("^POST /notes(/generate|/stream)?$"), com.edumerge.quota.QuotaKind.NOTE_GEN),
+            new AiEndpoint(pattern("^POST /mindmap(/generate|/stream)?$"), com.edumerge.quota.QuotaKind.MINDMAP_GEN),
+            new AiEndpoint(pattern("^POST /slides(/stream)?$"), com.edumerge.quota.QuotaKind.SLIDE_GEN),
             // 幻灯片失败重试会重新调用模型
-            java.util.regex.Pattern.compile("^POST /slides/[^/]+/retry$"),
-            java.util.regex.Pattern.compile("^POST /lectures(/.*)?$"),
-            java.util.regex.Pattern.compile("^POST /essays/.+$"),
-            java.util.regex.Pattern.compile("^POST /flownote/extract$"),
-            java.util.regex.Pattern.compile("^POST /knowledge-graph/generate$"),
-            java.util.regex.Pattern.compile("^POST /study-plan/generate$"),
+            new AiEndpoint(pattern("^POST /slides/[^/]+/retry$"), com.edumerge.quota.QuotaKind.SLIDE_GEN),
+            // ===== 讲解文稿 =====
+            new AiEndpoint(pattern("^POST /lectures(/.*)?$"), com.edumerge.quota.QuotaKind.LECTURE_GEN),
+            // ===== 作文 / 流程笔记 / 知识图谱 / 学习计划 =====
+            new AiEndpoint(pattern("^POST /essays/.+$"), com.edumerge.quota.QuotaKind.ESSAY_GRADE),
+            new AiEndpoint(pattern("^POST /flownote/extract$"), com.edumerge.quota.QuotaKind.FLOW_NOTE_GEN),
+            new AiEndpoint(pattern("^POST /knowledge-graph/generate$"), com.edumerge.quota.QuotaKind.KNOWLEDGE_GRAPH_GEN),
+            new AiEndpoint(pattern("^POST /study-plan/generate$"), com.edumerge.quota.QuotaKind.STUDY_PLAN_GEN),
             // ===== 组卷 / 章节生成 =====
-            java.util.regex.Pattern.compile("^POST /exam/sessions$"),
-            java.util.regex.Pattern.compile("^POST /exam/documents/.+$"),
-            // ===== AI 资料生成与大纲重生成 =====
-            java.util.regex.Pattern.compile("^POST /documents/ai-generate(/.*)?$"),
-            java.util.regex.Pattern.compile("^POST /documents/[^/]+/outline/regenerate$"),
-            // ===== 学习诊断 Agent（内部会发起模型调用）=====
-            java.util.regex.Pattern.compile("^POST /agent(/plan)?$")
+            new AiEndpoint(pattern("^POST /exam/sessions$"), com.edumerge.quota.QuotaKind.EXAM_GEN),
+            new AiEndpoint(pattern("^POST /exam/documents/.+$"), com.edumerge.quota.QuotaKind.EXAM_GEN),
+            // ===== AI 资料生成（先具体后宽泛）=====
+            new AiEndpoint(pattern("^POST /documents/ai-generate/outline$"), com.edumerge.quota.QuotaKind.OUTLINE_GEN),
+            new AiEndpoint(pattern("^POST /documents/ai-generate/[^/]+/cancel$"), null),
+            new AiEndpoint(pattern("^POST /documents/ai-generate$"), com.edumerge.quota.QuotaKind.DOC_GEN),
+            new AiEndpoint(pattern("^POST /documents/[^/]+/outline/regenerate$"), com.edumerge.quota.QuotaKind.OUTLINE_GEN),
+            // ===== 学习诊断 Agent（内部会发起多次模型调用）=====
+            new AiEndpoint(pattern("^POST /agent(/plan)?$"), com.edumerge.quota.QuotaKind.AGENT_RUN)
     );
 
-    /** 用户级 AI 日配额（0 或负数 = 关闭） */
-    @org.springframework.beans.factory.annotation.Value("${app.ai.quota.daily-calls:300}")
-    private int aiDailyQuota;
+    private static java.util.regex.Pattern pattern(String regex) {
+        return java.util.regex.Pattern.compile(regex);
+    }
+
+    /** AI 端点规则；{@code kind == null} 表示只过并发闸门、不扣配额 */
+    record AiEndpoint(java.util.regex.Pattern pattern, com.edumerge.quota.QuotaKind kind) {
+    }
 
     /**
      * 全局实例级 AI 并发上限（同一进程内同时进行中的 AI 请求数，SSE 计入直到流真正结束）。
@@ -183,9 +196,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         // 第二层：AI 端点（仅已登录用户；匿名交给安全链返回 401）。
-        // 顺序：先占全局并发槽，再扣用户级日配额。并发被拒时尚未扣配额，系统忙不消耗用户当日次数。
+        // 顺序：先占全局并发槽，再扣配额。并发被拒时尚未扣配额——系统忙不让用户买单。
         AiConcurrencyGate.Slot slot = null;
-        if (isAiEndpoint(endpoint)) {
+        AiEndpoint aiEndpoint = matchAiEndpoint(endpoint);
+        if (aiEndpoint != null) {
             Long userId = currentUserId();
             if (userId != null) {
                 if (aiMaxConcurrentRequests > 0) {
@@ -197,18 +211,26 @@ public class RateLimitFilter extends OncePerRequestFilter {
                         return;
                     }
                 }
-                boolean allowed;
-                try {
-                    allowed = tryAcquireDailyAiQuota(userId);
-                } catch (RuntimeException e) {
-                    if (slot != null) slot.release();
-                    throw e;
-                }
-                if (!allowed) {
-                    if (slot != null) slot.release();
-                    log.warn("[AI配额] userId={} 今日 AI 调用已达上限 {}: {}", userId, aiDailyQuota, endpoint);
-                    sendTooManyRequests(response, "今日 AI 生成次数已达上限，请明天再试");
-                    return;
+                // kind == null 的端点（如生成取消）只过并发闸门，不扣配额
+                if (aiEndpoint.kind() != null) {
+                    try {
+                        com.edumerge.quota.QuotaResult result =
+                                quotaService.consume(userId, aiEndpoint.kind());
+                        if (!result.isUnlimited() && result.credits() > 0) {
+                            log.debug("[配额] userId={} kind={} 消耗 {}，今日 {}/{}",
+                                    userId, aiEndpoint.kind(), result.credits(),
+                                    result.used(), result.limit());
+                        }
+                    } catch (com.edumerge.quota.QuotaExceededException e) {
+                        if (slot != null) slot.release();
+                        log.info("[配额] 拒绝: userId={}, endpoint={}, reason={}",
+                                userId, endpoint, e.getDetail().get("reason"));
+                        sendQuotaExceeded(response, e);
+                        return;
+                    } catch (RuntimeException e) {
+                        if (slot != null) slot.release();
+                        throw e;
+                    }
                 }
             }
         }
@@ -255,14 +277,24 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
     }
 
-    /** 该端点是否消耗模型 token（决定是否计入用户级日配额） */
+    /** 该端点是否消耗模型 token（决定是否进入并发闸门与配额扣减） */
     static boolean isAiEndpoint(String endpoint) {
-        for (java.util.regex.Pattern pattern : AI_ENDPOINTS) {
-            if (pattern.matcher(endpoint).matches()) {
-                return true;
+        return matchAiEndpoint(endpoint) != null;
+    }
+
+    /** 该端点对应的配额归类；未命中返回 null。kind 为 null 表示不扣配额。 */
+    static com.edumerge.quota.QuotaKind quotaKindOf(String endpoint) {
+        AiEndpoint matched = matchAiEndpoint(endpoint);
+        return matched == null ? null : matched.kind();
+    }
+
+    private static AiEndpoint matchAiEndpoint(String endpoint) {
+        for (AiEndpoint candidate : AI_ENDPOINTS) {
+            if (candidate.pattern().matcher(endpoint).matches()) {
+                return candidate;
             }
         }
-        return false;
+        return null;
     }
 
     /** 当前登录用户；未认证（或匿名端点）返回 null，不参与用户级配额 */
@@ -273,24 +305,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return u.getUserId();
         }
         return null;
-    }
-
-    /**
-     * 用户级「自然日」配额：key 带日期，窗口到次日零点。
-     * 与 IP 限流共用同一套 Redis Lua + 熔断降级逻辑。
-     */
-    private boolean tryAcquireDailyAiQuota(Long userId) {
-        if (aiDailyQuota <= 0) {
-            return true; // 通过配置关闭
-        }
-        long now = System.currentTimeMillis();
-        java.time.LocalDate today = java.time.LocalDate.now();
-        long millisUntilMidnight = java.time.Duration.between(
-                java.time.LocalDateTime.now(),
-                today.plusDays(1).atStartOfDay()).toMillis();
-        long windowMs = Math.max(millisUntilMidnight, 60_000L);
-        return tryAcquire("ai:daily:" + userId + ":" + today,
-                new RateLimit(aiDailyQuota, windowMs));
     }
 
     /**
@@ -367,6 +381,26 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 "code", 429,
                 "message", message
         ));
+    }
+
+    /**
+     * 配额/能力墙拒绝：HTTP 402 + 业务码 40201 + 结构化 detail。
+     *
+     * <p>必须在这里自己写响应——filter 位于 DispatcherServlet 之前，
+     * {@code @RestControllerAdvice} 捕获不到它抛出的异常。detail 由
+     * {@link com.edumerge.quota.QuotaExceededException} 统一生成，
+     * 与业务层抛出的配额异常保持同一份字段定义。
+     */
+    private void sendQuotaExceeded(HttpServletResponse response,
+                                   com.edumerge.quota.QuotaExceededException e) throws IOException {
+        response.setStatus(HttpStatus.PAYMENT_REQUIRED.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        java.util.LinkedHashMap<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("code", e.getCode());
+        body.put("message", e.getMessage());
+        body.put("data", e.getDetail());
+        objectMapper.writeValue(response.getWriter(), body);
     }
 
     /** 固定窗口计数器 */

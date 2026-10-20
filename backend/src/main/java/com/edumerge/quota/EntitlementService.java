@@ -1,0 +1,233 @@
+package com.edumerge.quota;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.edumerge.entity.Plan;
+import com.edumerge.entity.User;
+import com.edumerge.entity.UserEntitlement;
+import com.edumerge.mapper.PlanMapper;
+import com.edumerge.mapper.UserEntitlementMapper;
+import com.edumerge.mapper.UserMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 权益服务：回答「这个用户现在属于哪个档位、有哪些能力、每天多少额度」。
+ *
+ * <p><b>数据来源铁律</b>：权益的唯一事实来源是 MySQL {@code user_entitlements} + {@code users.role}。
+ * Redis 只做 60 秒缓存——v1 把额度直接写在 Redis，清库/换实例即丢，且无法表达到期时间。
+ *
+ * <p>Phase A 阶段该表可能为空，此时所有非 ADMIN 用户按 FREE 处理，行为与升级前一致。
+ */
+@Slf4j
+@Service
+public class EntitlementService {
+
+    private static final String CACHE_KEY = "ent:user:";
+    private static final Duration CACHE_TTL = Duration.ofSeconds(60);
+    private static final long PLAN_CACHE_MS = 5 * 60 * 1000L;
+
+    private final UserEntitlementMapper entitlementMapper;
+    private final PlanMapper planMapper;
+    private final UserMapper userMapper;
+    private final StringRedisTemplate redisTemplate;
+    private final ObjectMapper objectMapper;
+    private final QuotaProperties props;
+
+    /** 套餐定义本地缓存（plans 只有几行，5 分钟刷新一次足够） */
+    private final Map<String, Plan> planCache = new ConcurrentHashMap<>();
+    private volatile long planCacheLoadedAt = 0L;
+
+    public EntitlementService(UserEntitlementMapper entitlementMapper,
+                             PlanMapper planMapper,
+                             UserMapper userMapper,
+                             StringRedisTemplate redisTemplate,
+                             ObjectMapper objectMapper,
+                             QuotaProperties props) {
+        this.entitlementMapper = entitlementMapper;
+        this.planMapper = planMapper;
+        this.userMapper = userMapper;
+        this.redisTemplate = redisTemplate;
+        this.objectMapper = objectMapper;
+        this.props = props;
+    }
+
+    /** 取用户权益快照（带 60s Redis 缓存） */
+    public PlanSnapshot get(Long userId) {
+        if (userId == null) {
+            return PlanSnapshot.free(props.getFreeDailyCredits(), 8);
+        }
+
+        String cached = readCache(userId);
+        if (cached != null) {
+            PlanSnapshot snapshot = parseCache(cached);
+            if (snapshot != null) {
+                return snapshot;
+            }
+        }
+
+        PlanSnapshot snapshot = loadFromDb(userId);
+        writeCache(userId, snapshot);
+        return snapshot;
+    }
+
+    /** 权益变更后清缓存（兑换码到账、管理员调档时调用） */
+    public void invalidate(Long userId) {
+        try {
+            redisTemplate.delete(CACHE_KEY + userId);
+        } catch (Exception e) {
+            log.warn("[权益] 缓存清除失败: userId={}, error={}", userId, e.getMessage());
+        }
+    }
+
+    private PlanSnapshot loadFromDb(Long userId) {
+        // 1. ADMIN 豁免（红线：管理员不受 C 端配额影响）
+        User user = userMapper.selectById(userId);
+        if (user != null && "ADMIN".equalsIgnoreCase(user.getRole())) {
+            return PlanSnapshot.admin();
+        }
+
+        // 2. 查权益记录
+        UserEntitlement entitlement = entitlementMapper.selectById(userId);
+        LocalDateTime now = LocalDateTime.now();
+        if (entitlement == null || !entitlement.isActive(now)) {
+            if (entitlement != null) {
+                log.info("[权益] 用户权益已过期，降级 FREE: userId={}, plan={}, expireAt={}",
+                        userId, entitlement.getPlanCode(), entitlement.getExpireAt());
+            }
+            return defaultFree();
+        }
+
+        // 3. 按套餐定义组装能力与额度
+        Plan plan = planOf(entitlement.getPlanCode());
+        if (plan == null) {
+            log.warn("[权益] 套餐定义不存在，按 FREE 处理: userId={}, plan={}",
+                    userId, entitlement.getPlanCode());
+            return defaultFree();
+        }
+        return new PlanSnapshot(
+                plan.getCode(),
+                entitlement.getExpireAt(),
+                plan.getDailyCredits() != null && plan.getDailyCredits() > 0
+                        ? plan.getDailyCredits() : props.getFreeDailyCredits(),
+                plan.getMaxDocs() != null ? plan.getMaxDocs() : 8,
+                parseFeatures(plan.getEntitlementsJson()),
+                false);
+    }
+
+    private PlanSnapshot defaultFree() {
+        // 套餐表尚未初始化时也要能用：额度取配置，能力按 Free 关闭重成本能力
+        Plan plan = planOf("FREE");
+        if (plan != null) {
+            return new PlanSnapshot("FREE", null,
+                    plan.getDailyCredits() != null && plan.getDailyCredits() > 0
+                            ? plan.getDailyCredits() : props.getFreeDailyCredits(),
+                    plan.getMaxDocs() != null ? plan.getMaxDocs() : 8,
+                    parseFeatures(plan.getEntitlementsJson()),
+                    false);
+        }
+        return PlanSnapshot.free(props.getFreeDailyCredits(), 8);
+    }
+
+    private Plan planOf(String code) {
+        refreshPlanCacheIfNeeded();
+        return planCache.get(code);
+    }
+
+    private void refreshPlanCacheIfNeeded() {
+        long now = System.currentTimeMillis();
+        if (now - planCacheLoadedAt < PLAN_CACHE_MS && !planCache.isEmpty()) {
+            return;
+        }
+        synchronized (this) {
+            if (now - planCacheLoadedAt < PLAN_CACHE_MS && !planCache.isEmpty()) {
+                return;
+            }
+            try {
+                var plans = planMapper.selectList(
+                        new LambdaQueryWrapper<Plan>().eq(Plan::getStatus, "ACTIVE"));
+                Map<String, Plan> loaded = new HashMap<>();
+                for (Plan p : plans) {
+                    loaded.put(p.getCode(), p);
+                }
+                planCache.clear();
+                planCache.putAll(loaded);
+                planCacheLoadedAt = now;
+            } catch (Exception e) {
+                // 查库失败保留旧缓存（首次失败则空缓存，调用方回落 FREE）
+                log.warn("[权益] 套餐表加载失败，沿用旧缓存: {}", e.getMessage());
+                planCacheLoadedAt = now;
+            }
+        }
+    }
+
+    private Set<String> parseFeatures(String json) {
+        if (json == null || json.isBlank()) {
+            return Set.of();
+        }
+        try {
+            Map<String, Object> raw = objectMapper.readValue(json, new TypeReference<>() {});
+            Set<String> enabled = new java.util.HashSet<>();
+            raw.forEach((k, v) -> {
+                if (Boolean.TRUE.equals(v)) enabled.add(k);
+            });
+            return Set.copyOf(enabled);
+        } catch (Exception e) {
+            log.warn("[权益] 能力开关解析失败: {}", e.getMessage());
+            return Set.of();
+        }
+    }
+
+    private String readCache(Long userId) {
+        try {
+            return redisTemplate.opsForValue().get(CACHE_KEY + userId);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void writeCache(Long userId, PlanSnapshot snapshot) {
+        try {
+            long expireEpoch = snapshot.expireAt() == null ? 0L
+                    : snapshot.expireAt().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+            String value = String.join("|",
+                    snapshot.planCode(),
+                    String.valueOf(expireEpoch),
+                    String.valueOf(snapshot.dailyCredits()),
+                    String.valueOf(snapshot.maxDocs()),
+                    String.join(",", snapshot.features()),
+                    snapshot.unlimited() ? "1" : "0");
+            redisTemplate.opsForValue().set(CACHE_KEY + userId, value, CACHE_TTL);
+        } catch (Exception e) {
+            log.debug("[权益] 缓存写入失败（不影响功能）: {}", e.getMessage());
+        }
+    }
+
+    private PlanSnapshot parseCache(String value) {
+        try {
+            String[] parts = value.split("\\|", -1);
+            if (parts.length < 6) return null;
+            long expireEpoch = Long.parseLong(parts[1]);
+            LocalDateTime expireAt = expireEpoch == 0L ? null
+                    : LocalDateTime.ofInstant(Instant.ofEpochMilli(expireEpoch), ZoneId.systemDefault());
+            Set<String> features = parts[4].isBlank() ? Set.of()
+                    : Set.of(parts[4].split(","));
+            return new PlanSnapshot(parts[0], expireAt,
+                    Integer.parseInt(parts[2]), Integer.parseInt(parts[3]),
+                    features, "1".equals(parts[5]));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+}

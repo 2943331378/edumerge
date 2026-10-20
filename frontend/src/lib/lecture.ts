@@ -98,13 +98,29 @@ export interface LectureQuota {
   limit: number;
   used: number;
   remaining: number;
-  resetAt: string;
+  resetAt: string | null;
 }
 
-export interface LectureQuotaUser extends LectureQuota {
+/**
+ * 管理端用户额度行。
+ *
+ * <p>v2 起额度单位是 credits（成本权重），不再是「讲解次数」：
+ * 讲解只是其中一个扣减项（默认权重 40），所以这个数字不等于"今天还能生成几次讲解"。
+ */
+export interface LectureQuotaUser {
   userId: number;
   username: string;
   displayName?: string | null;
+  planCode: string;
+  expireAt?: string | null;
+  limit: number;
+  used: number;
+  remaining: number;
+  /** ADMIN 豁免时为 true，此时 limit = -1 表示无限 */
+  unlimited: boolean;
+  /** 今日真实 AI 成本（元），来自 token 流水，与额度口径不同 */
+  todayCostYuan: number;
+  resetAt?: string | null;
 }
 
 export interface LectureStats {

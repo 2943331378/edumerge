@@ -1,5 +1,9 @@
 package com.edumerge.config;
 
+import com.edumerge.quota.QuotaExceededException;
+import com.edumerge.quota.QuotaKind;
+import com.edumerge.quota.QuotaResult;
+import com.edumerge.quota.QuotaService;
 import com.edumerge.security.AuthUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +24,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
@@ -32,22 +37,31 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 限流/AI 配额测试。
+ * 限流 / 配额 / 并发门闸测试。
  *
- * <p>锁住两层限流的语义：
+ * <p>锁住三层语义：
  * <ul>
- *   <li>IP 层：拦"打得快"（每分钟窗口）；</li>
- *   <li>用户层：拦"一天打几千次"——这是真实的账单风险，合法请求也能烧掉几百块。</li>
+ *   <li>IP 层：拦"打得快"（每分钟窗口，429，属技术性限流）；</li>
+ *   <li>配额层：拦"一天烧太多钱"（credits 权重，402 + 40201，属产品语义）；</li>
+ *   <li>并发层：保护 2GB 单机不被打爆（429 + Retry-After，且<b>不扣配额</b>）。</li>
  * </ul>
+ *
+ * <p>v2 关键回归点：一个 HTTP 请求<b>只扣一次</b>配额（v1 的 lecture 会同时扣
+ * {@code ai:daily} 与 {@code lecture:quota}），且额度不足时不能"先加后判"导致 used 虚高。
  */
 class RateLimitFilterTest {
 
     private StringRedisTemplate redis;
+    private QuotaService quotaService;
     private RateLimitFilter filter;
     private MockHttpServletResponse response;
     private MockFilterChain chain;
@@ -55,8 +69,14 @@ class RateLimitFilterTest {
     @BeforeEach
     void setUp() {
         redis = mock(StringRedisTemplate.class);
-        filter = new RateLimitFilter(redis);
-        ReflectionTestUtils.setField(filter, "aiDailyQuota", 3);
+        quotaService = mock(QuotaService.class);
+        filter = new RateLimitFilter(redis, quotaService);
+
+        // 默认：额度充足，放行
+        when(quotaService.consume(anyLong(), any(QuotaKind.class))).thenAnswer(inv ->
+                new QuotaResult(true, inv.getArgument(1), 1, 1, 30, 29,
+                        LocalDateTime.now().toLocalDate().plusDays(1).atStartOfDay()));
+
         response = new MockHttpServletResponse();
         chain = new MockFilterChain();
     }
@@ -66,13 +86,9 @@ class RateLimitFilterTest {
         SecurityContextHolder.clearContext();
     }
 
-    /** 让 Redis 计数器按 key 返回指定计数（模拟已用次数） */
-    private void stubCounters(long ipCount, long dailyCount) {
-        Answer<Long> answer = inv -> {
-            List<?> keys = inv.getArgument(1);
-            String key = String.valueOf(keys.get(0));
-            return key.contains("ai:daily:") ? dailyCount : ipCount;
-        };
+    /** 让 Redis 限流计数器返回指定计数（IP 窗口） */
+    private void stubCounters(long ipCount) {
+        Answer<Long> answer = inv -> ipCount;
         when(redis.execute(any(RedisScript.class), anyList(), anyString())).thenAnswer(answer);
     }
 
@@ -89,72 +105,87 @@ class RateLimitFilterTest {
                         List.of(new SimpleGrantedAuthority("ROLE_" + role))));
     }
 
+    // ===================== 配额层 =====================
+
     @Test
-    void aiEndpoint_underQuota_passes() throws Exception {
+    void aiEndpoint_passesWhenQuotaAllows() throws Exception {
         login(7L, "USER");
-        stubCounters(1, 2);
+        stubCounters(1);
 
         filter.doFilter(request("POST", "/api/chat"), response, chain);
 
         assertEquals(200, response.getStatus());
         assertNotNull(chain.getRequest(), "请求应被放行到下游");
+        verify(quotaService).consume(7L, QuotaKind.CHAT);
     }
 
     @Test
-    void aiEndpoint_overDailyQuota_returns429WithClearMessage() throws Exception {
+    void quotaExhausted_returns402WithStructuredBody() throws Exception {
         login(7L, "USER");
-        stubCounters(1, 4); // 上限 3，已用 4
+        stubCounters(1);
+        when(quotaService.consume(anyLong(), any(QuotaKind.class)))
+                .thenThrow(QuotaExceededException.exhausted(QuotaKind.CHAT, 30, 30,
+                        LocalDateTime.now().toLocalDate().plusDays(1).atStartOfDay()));
 
-        filter.doFilter(request("POST", "/api/chat"), response, chain);
+        filter.doFilter(request("POST", "/api/chat/stream"), response, chain);
 
-        assertEquals(429, response.getStatus());
-        assertTrue(response.getContentAsString().contains("今日 AI 生成次数已达上限"),
-                "应给出可理解的配额提示: " + response.getContentAsString());
+        assertEquals(402, response.getStatus(), "配额拒绝必须是 402，不能是 429（429 会被当技术故障重试）");
+        String body = response.getContentAsString();
+        assertTrue(body.contains("40201"), "业务码必须是 40201: " + body);
+        assertTrue(body.contains("QUOTA_EXHAUSTED"), "必须带 reason 供前端区分文案: " + body);
+        assertTrue(body.contains("/pricing"), "必须带升级入口: " + body);
         assertNull(chain.getRequest(), "超配额请求不得进入业务");
     }
 
     @Test
-    void nonAiEndpoint_doesNotConsumeDailyQuota() throws Exception {
+    void featureLocked_returns402WithFeatureReason() throws Exception {
         login(7L, "USER");
-        stubCounters(1, 99); // 日配额已耗尽
-        MockHttpServletRequest req = request("GET", "/api/documents");
+        stubCounters(1);
+        when(quotaService.consume(anyLong(), any(QuotaKind.class)))
+                .thenThrow(QuotaExceededException.featureLocked(QuotaKind.LECTURE_GEN, 30));
 
-        filter.doFilter(req, response, chain);
+        filter.doFilter(request("POST", "/api/lectures/8/stream"), response, chain);
 
-        assertEquals(200, response.getStatus(), "普通查询不应受 AI 配额影响");
+        assertEquals(402, response.getStatus());
+        assertTrue(response.getContentAsString().contains("FEATURE_LOCKED"));
+        assertNull(chain.getRequest());
     }
 
     @Test
-    void anonymousAiRequest_skipsUserQuota() throws Exception {
-        // 未认证（无 SecurityContext）：跳过用户级配额，交给安全链返回 401
-        stubCounters(1, 99);
+    void nonAiEndpoint_doesNotConsumeQuota() throws Exception {
+        login(7L, "USER");
+        stubCounters(1);
+
+        filter.doFilter(request("GET", "/api/documents"), response, chain);
+
+        assertEquals(200, response.getStatus(), "普通查询不应受配额影响");
+        verify(quotaService, never()).consume(anyLong(), any());
+    }
+
+    @Test
+    void anonymousAiRequest_skipsQuota() throws Exception {
+        // 未认证（无 SecurityContext）：跳过配额，交给安全链返回 401
+        stubCounters(1);
 
         filter.doFilter(request("POST", "/api/chat"), response, chain);
 
         assertEquals(200, response.getStatus());
-    }
-
-    @Test
-    void quotaDisabled_neverBlocks() throws Exception {
-        ReflectionTestUtils.setField(filter, "aiDailyQuota", 0);
-        login(7L, "USER");
-        stubCounters(1, 10_000);
-
-        filter.doFilter(request("POST", "/api/chat"), response, chain);
-
-        assertEquals(200, response.getStatus(), "配额置 0 表示关闭");
+        verify(quotaService, never()).consume(anyLong(), any());
     }
 
     @Test
     void ipLimitStillAppliesFirst() throws Exception {
         login(7L, "USER");
-        stubCounters(9_999, 1); // IP 层超限
+        stubCounters(9_999); // IP 层超限
 
         filter.doFilter(request("POST", "/api/chat"), response, chain);
 
         assertEquals(429, response.getStatus());
         assertTrue(response.getContentAsString().contains("请求过于频繁"));
+        verify(quotaService, never()).consume(anyLong(), any());
     }
+
+    // ===================== 端点 → 配额归类 =====================
 
     @Test
     void aiEndpointMatching_coversRealRoutes() {
@@ -207,27 +238,56 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void realSseRoute_throughFilter_consumesOneDailyCall() throws Exception {
+    void quotaKind_matchesCostWeight() {
+        // 权重差异是定价基础：对话 1、出题 5、讲解 40，不能混为一谈
+        assertEquals(QuotaKind.CHAT, RateLimitFilter.quotaKindOf("POST /chat/stream"));
+        assertEquals(QuotaKind.QUIZ_GEN, RateLimitFilter.quotaKindOf("POST /quizzes/generate"));
+        assertEquals(QuotaKind.CARD_GEN, RateLimitFilter.quotaKindOf("POST /flashcards/generate"));
+        assertEquals(QuotaKind.LECTURE_GEN, RateLimitFilter.quotaKindOf("POST /lectures/8/stream"));
+        assertEquals(QuotaKind.SLIDE_GEN, RateLimitFilter.quotaKindOf("POST /slides/stream"));
+        assertEquals(QuotaKind.EXAM_GEN, RateLimitFilter.quotaKindOf("POST /exam/sessions"));
+        assertEquals(QuotaKind.AGENT_RUN, RateLimitFilter.quotaKindOf("POST /agent"));
+
+        // 具体规则优先：大纲(4) 不能被资料生成(15) 吞掉
+        assertEquals(QuotaKind.OUTLINE_GEN, RateLimitFilter.quotaKindOf("POST /documents/ai-generate/outline"));
+        assertEquals(QuotaKind.DOC_GEN, RateLimitFilter.quotaKindOf("POST /documents/ai-generate"));
+        assertEquals(QuotaKind.OUTLINE_GEN, RateLimitFilter.quotaKindOf("POST /documents/12/outline/regenerate"));
+
+        // 取消请求只过并发闸门，不扣额度（isAiEndpoint=true 但 kind=null）
+        assertTrue(RateLimitFilter.isAiEndpoint("POST /documents/ai-generate/12/cancel"));
+        assertNull(RateLimitFilter.quotaKindOf("POST /documents/ai-generate/12/cancel"));
+    }
+
+    @Test
+    void cancelEndpoint_doesNotConsumeQuota() throws Exception {
         login(7L, "USER");
-        AtomicInteger daily = new AtomicInteger();
-        stubCountingCounters(1, 0, daily);
+        stubCounters(1);
+
+        filter.doFilter(request("POST", "/api/documents/ai-generate/12/cancel"), response, chain);
+
+        assertEquals(200, response.getStatus());
+        verify(quotaService, never()).consume(anyLong(), any());
+    }
+
+    @Test
+    void realSseRoute_consumesExactlyOnce() throws Exception {
+        login(7L, "USER");
+        stubCounters(1);
 
         filter.doFilter(request("POST", "/api/chat/v2/stream"), response, chain);
 
         assertEquals(200, response.getStatus());
-        assertEquals(1, daily.get());
+        // v1 的 lecture 路径会同时扣 ai:daily 与 lecture:quota；v2 必须只扣一次
+        verify(quotaService, times(1)).consume(7L, QuotaKind.CHAT);
     }
 
     // ===================== 全局 AI 并发保护 =====================
 
-    private void stubCountingCounters(long ipCount, long dailyCount, AtomicInteger dailyCalls) {
-        when(redis.execute(any(RedisScript.class), anyList(), anyString())).thenAnswer(inv -> {
-            String key = String.valueOf(((List<?>) inv.getArgument(1)).get(0));
-            if (key.contains("ai:daily:")) {
-                dailyCalls.incrementAndGet();
-                return dailyCount;
-            }
-            return ipCount;
+    /** 统计配额扣减次数（并发测试用：只有通过闸门的请求才扣配额） */
+    private void countQuotaCalls(AtomicInteger counter) {
+        when(quotaService.consume(anyLong(), any(QuotaKind.class))).thenAnswer(inv -> {
+            counter.incrementAndGet();
+            return new QuotaResult(true, inv.getArgument(1), 1, 1, 30, 29, LocalDateTime.now());
         });
     }
 
@@ -241,15 +301,16 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void concurrencyFull_returns429WithRetryAfter_withoutConsumingDailyQuota() throws Exception {
+    void concurrencyFull_returns429WithRetryAfter_withoutConsumingQuota() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
         login(7L, "USER");
-        AtomicInteger daily = new AtomicInteger();
-        stubCountingCounters(1, 0, daily);
+        AtomicInteger consumed = new AtomicInteger();
+        stubCounters(1);
+        countQuotaCalls(consumed);
 
         filter.doFilter(request("POST", "/api/chat/v2/stream"), response, asyncChain()); // 占满唯一槽位
         assertEquals(1, filter.aiInFlightRequests());
-        assertEquals(1, daily.get());
+        assertEquals(1, consumed.get());
 
         MockHttpServletResponse second = new MockHttpServletResponse();
         filter.doFilter(request("POST", "/api/chat/v2/stream"), second, (req, res) -> {
@@ -259,14 +320,14 @@ class RateLimitFilterTest {
         assertEquals(429, second.getStatus());
         assertEquals("5", second.getHeader("Retry-After"));
         assertTrue(second.getContentAsString().contains("请 5 秒后再试"), second.getContentAsString());
-        assertEquals(1, daily.get(), "并发被拒不得消耗日配额");
+        assertEquals(1, consumed.get(), "并发被拒不得消耗用户额度");
     }
 
     @Test
     void syncRequest_releasesSlotOnReturn() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
         login(7L, "USER");
-        stubCounters(1, 0);
+        stubCounters(1);
 
         filter.doFilter(request("POST", "/api/chat"), response, new MockFilterChain());
         MockHttpServletResponse second = new MockHttpServletResponse();
@@ -281,7 +342,7 @@ class RateLimitFilterTest {
     void syncRequest_releasesSlotWhenChainThrows() {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
         login(7L, "USER");
-        stubCounters(1, 0);
+        stubCounters(1);
 
         assertThrows(IllegalStateException.class, () -> filter.doFilter(
                 request("POST", "/api/chat"), response, (req, res) -> {
@@ -295,7 +356,7 @@ class RateLimitFilterTest {
     void asyncRequest_holdsSlotUntilAsyncComplete() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
         login(7L, "USER");
-        stubCounters(1, 0);
+        stubCounters(1);
         MockHttpServletRequest req = request("POST", "/api/chat/v2/stream");
 
         filter.doFilter(req, response, asyncChain());
@@ -309,7 +370,7 @@ class RateLimitFilterTest {
     void asyncTimeout_releasesSlot() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
         login(7L, "USER");
-        stubCounters(1, 0);
+        stubCounters(1);
         MockHttpServletRequest req = request("POST", "/api/chat/v2/stream");
         filter.doFilter(req, response, asyncChain());
         MockAsyncContext ctx = (MockAsyncContext) req.getAsyncContext();
@@ -325,7 +386,7 @@ class RateLimitFilterTest {
     void asyncError_releasesSlot() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
         login(7L, "USER");
-        stubCounters(1, 0);
+        stubCounters(1);
         MockHttpServletRequest req = request("POST", "/api/chat/v2/stream");
         filter.doFilter(req, response, asyncChain());
         MockAsyncContext ctx = (MockAsyncContext) req.getAsyncContext();
@@ -341,7 +402,7 @@ class RateLimitFilterTest {
     void asyncListener_isIdempotent_noDoubleRelease() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
         login(7L, "USER");
-        stubCounters(1, 0);
+        stubCounters(1);
         MockHttpServletRequest req = request("POST", "/api/chat/v2/stream");
         filter.doFilter(req, response, asyncChain());
         MockAsyncContext ctx = (MockAsyncContext) req.getAsyncContext();
@@ -360,7 +421,7 @@ class RateLimitFilterTest {
     void asyncRestart_reregistersListenerOnNewAsyncContext() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
         login(7L, "USER");
-        stubCounters(1, 0);
+        stubCounters(1);
         MockHttpServletRequest req = request("POST", "/api/chat/v2/stream");
         filter.doFilter(req, response, asyncChain());
         MockAsyncContext first = (MockAsyncContext) req.getAsyncContext();
@@ -381,7 +442,7 @@ class RateLimitFilterTest {
     void asyncListenerAttachFailure_releasesSlotImmediately() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
         login(7L, "USER");
-        stubCounters(1, 0);
+        stubCounters(1);
         MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/chat/v2/stream") {
             @Override
             public AsyncContext getAsyncContext() {
@@ -400,7 +461,7 @@ class RateLimitFilterTest {
     void concurrencyZero_disablesGate() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 0);
         login(7L, "USER");
-        stubCounters(1, 0);
+        stubCounters(1);
 
         MockHttpServletResponse second = new MockHttpServletResponse();
         filter.doFilter(request("POST", "/api/chat/v2/stream"), response, asyncChain());
@@ -414,7 +475,7 @@ class RateLimitFilterTest {
     @Test
     void anonymousAiRequest_isNotGated() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
-        stubCounters(1, 0);
+        stubCounters(1);
 
         MockHttpServletResponse second = new MockHttpServletResponse();
         filter.doFilter(request("POST", "/api/chat/v2/stream"), response, asyncChain());
@@ -429,7 +490,7 @@ class RateLimitFilterTest {
     void nonAiRequest_isNotGated() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 1);
         login(7L, "USER");
-        stubCounters(1, 0);
+        stubCounters(1);
 
         MockHttpServletResponse second = new MockHttpServletResponse();
         filter.doFilter(request("GET", "/api/documents"), response, asyncChain());
@@ -443,8 +504,9 @@ class RateLimitFilterTest {
     @Test
     void concurrentAiRequests_neverExceedCapacity() throws Exception {
         ReflectionTestUtils.setField(filter, "aiMaxConcurrentRequests", 2);
-        AtomicInteger daily = new AtomicInteger();
-        stubCountingCounters(1, 0, daily);
+        AtomicInteger consumed = new AtomicInteger();
+        stubCounters(1);
+        countQuotaCalls(consumed);
         AtomicInteger active = new AtomicInteger();
         AtomicInteger peak = new AtomicInteger();
         FilterChain slowChain = (req, res) -> {
@@ -489,28 +551,10 @@ class RateLimitFilterTest {
             }
             assertTrue(peak.get() <= 2, "同时执行的业务数不得超过容量 2，实际峰值 " + peak.get());
             assertTrue(limited > 0, "10 个并发打到容量 2 时应有请求被拒");
-            assertEquals(ok, daily.get(), "只有通过并发闸门的请求才消耗日配额");
+            assertEquals(ok, consumed.get(), "只有通过并发闸门的请求才消耗额度");
             assertEquals(0, filter.aiInFlightRequests());
         } finally {
             pool.shutdownNow();
         }
-    }
-
-    @Test
-    void dailyCounterKeyIsPerUserAndPerDay() throws Exception {
-        login(42L, "USER");
-        AtomicInteger dailyKeySeen = new AtomicInteger();
-        when(redis.execute(any(RedisScript.class), anyList(), anyString())).thenAnswer(inv -> {
-            String key = String.valueOf(((List<?>) inv.getArgument(1)).get(0));
-            if (key.contains("ai:daily:")) {
-                assertTrue(key.contains("ai:daily:42:"), "key 必须按用户隔离: " + key);
-                dailyKeySeen.incrementAndGet();
-            }
-            return 1L;
-        });
-
-        filter.doFilter(request("POST", "/api/notes/generate"), response, chain);
-
-        assertEquals(1, dailyKeySeen.get(), "AI 端点应恰好消耗一次日配额");
     }
 }

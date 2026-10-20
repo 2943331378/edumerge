@@ -37,8 +37,6 @@ public class AiDocumentService {
     private final EmbeddingProducer embeddingProducer;
     private final ExecutorService asyncExecutor;
     private final String uploadDir;
-    private final org.springframework.data.redis.core.RedisTemplate<String, Object> redisTemplate;
-    private final int dailyQuota;
 
     @Autowired
     public AiDocumentService(AiDocumentGenerator generator,
@@ -47,9 +45,7 @@ public class AiDocumentService {
                              SessionService sessionService,
                              EmbeddingProducer embeddingProducer,
                              @Qualifier("asyncExecutor") ExecutorService asyncExecutor,
-                             @Value("${app.document.upload-dir:./uploads}") String uploadDir,
-                             org.springframework.data.redis.core.RedisTemplate<String, Object> redisTemplate,
-                             @Value("${app.ai.docgen.daily-quota:10}") int dailyQuota) {
+                             @Value("${app.document.upload-dir:./uploads}") String uploadDir) {
         this.generator = generator;
         this.documentService = documentService;
         this.documentMapper = documentMapper;
@@ -57,39 +53,12 @@ public class AiDocumentService {
         this.embeddingProducer = embeddingProducer;
         this.asyncExecutor = asyncExecutor;
         this.uploadDir = uploadDir;
-        this.redisTemplate = redisTemplate;
-        this.dailyQuota = dailyQuota;
     }
 
-    // ═══════ 每日配额（按用户计，Redis 原子计数，跨实例一致） ═══════
-
-    private String quotaKey(Long userId) {
-        return "ai:docgen:quota:" + userId + ":" + java.time.LocalDate.now();
-    }
-
-    /** 当前已用次数 */
-    public int quotaUsed(Long userId) {
-        Object v = redisTemplate.opsForValue().get(quotaKey(userId));
-        return v == null ? 0 : Integer.parseInt(v.toString());
-    }
-
-    public int quotaLimit() {
-        return dailyQuota;
-    }
-
-    /** 消耗一次配额；超限抛异常（跨天自动重置，key 带日期且 26h 过期） */
-    public void consumeQuota(Long userId) {
-        Long used = redisTemplate.opsForValue().increment(quotaKey(userId));
-        if (used != null && used == 1L) {
-            redisTemplate.expire(quotaKey(userId), java.time.Duration.ofHours(26));
-        }
-        if (used != null && used > dailyQuota) {
-            // 回滚本次占用，避免超额计数
-            redisTemplate.opsForValue().decrement(quotaKey(userId));
-            throw new IllegalStateException("今日 AI 生成次数已用完（每日 " + dailyQuota
-                    + " 次），明天再来或先复习已生成的内容吧");
-        }
-    }
+    // ═══════ 每日配额已迁出本类 ═══════
+    // v1 在此按「资料生成次数」单独计数，与 RateLimitFilter 的 ai:daily 叠加，
+    // 用户点一次生成会扣两个额度；且超限回滚是「读-改-写」两步，并发下会反向少扣。
+    // 现统一由 com.edumerge.quota.QuotaService 按 DOC_GEN 权重原子扣减。
 
     /** 主题 → 大纲（同步，单次 LLM 调用，用户确认前可编辑） */
     public Map<String, Object> generateOutline(String topic) {

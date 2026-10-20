@@ -24,6 +24,12 @@ import java.util.Set;
 @Service
 public class LectureGenerator extends AiGeneratorBase {
 
+    /** 成本计量归类：本生成器的模型调用统一记到该 action 下 */
+    @Override
+    protected com.edumerge.quota.QuotaKind usageKind() {
+        return com.edumerge.quota.QuotaKind.LECTURE_GEN;
+    }
+
     private static final Set<String> ALLOWED_TEMPLATES = Set.of(
             "hook", "concept", "flow", "compare", "example", "pitfall", "recap");
     private static final Set<String> ALLOWED_ROLES = Set.of(

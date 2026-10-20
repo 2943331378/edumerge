@@ -29,11 +29,15 @@ public class AiDocumentController {
 
     private final AiDocumentService aiDocumentService;
     private final DocumentService documentService;
+    private final com.edumerge.quota.QuotaService quotaService;
 
     @Autowired
-    public AiDocumentController(AiDocumentService aiDocumentService, DocumentService documentService) {
+    public AiDocumentController(AiDocumentService aiDocumentService,
+                                DocumentService documentService,
+                                com.edumerge.quota.QuotaService quotaService) {
         this.aiDocumentService = aiDocumentService;
         this.documentService = documentService;
+        this.quotaService = quotaService;
     }
 
     /** 主题 → 大纲（用户确认前可编辑） */
@@ -57,8 +61,7 @@ public class AiDocumentController {
             throw new IllegalArgumentException("sections 不能为空");
         }
         Long userId = com.edumerge.security.SecurityUtils.getCurrentUserId();
-        // 每日配额（按用户，Redis 原子计数）
-        aiDocumentService.consumeQuota(userId);
+        // 配额已在 RateLimitFilter 按 DOC_GEN 权重统一扣减（402/40201），此处不再重复扣
         Map<String, Object> task = aiDocumentService.createGenerationTask(
                 userId, req.getTopic().trim(), req.getTitle().trim(), req.getDescription(), sections);
         return Result.success("AI 生成任务已启动", task);
@@ -80,12 +83,16 @@ public class AiDocumentController {
         return Result.success("已取消生成", null);
     }
 
-    /** 今日剩余配额 */
+    /** 今日额度（兼容旧路径；新代码用 GET /quota/me） */
     @GetMapping("/ai-generate/quota")
     public Result<Map<String, Object>> quota() {
         Long userId = com.edumerge.security.SecurityUtils.getCurrentUserId();
-        int used = aiDocumentService.quotaUsed(userId);
-        int limit = aiDocumentService.quotaLimit();
-        return Result.success(Map.of("used", used, "limit", limit, "remaining", Math.max(limit - used, 0)));
+        com.edumerge.quota.QuotaResult q = quotaService.peek(userId);
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("used", q.used());
+        data.put("limit", q.limit());
+        data.put("remaining", q.remaining());
+        data.put("resetAt", q.resetAt() == null ? null : q.resetAt().toString());
+        return Result.success(data);
     }
 }

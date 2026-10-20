@@ -79,6 +79,36 @@ export async function logoutApi(): Promise<void> {
   }
 }
 
+/**
+ * API 错误（携带业务码与结构化数据）。
+ *
+ * <p>为什么需要它：配额/付费墙的响应是 {@code HTTP 402 + code 40201 + data.reason}，
+ * 但 {@code request()} 原先只抛 {@code new Error(message)}，把 code 与 data 丢了——
+ * 前端因此无法区分「额度用完」（可引导升级）和「操作失败」（只该提示重试）。
+ */
+export class ApiError extends Error {
+  readonly code: number;
+  readonly data?: Record<string, unknown>;
+
+  constructor(message: string, code: number, data?: Record<string, unknown>) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.data = data;
+  }
+
+  /** 配额 / 能力墙拒绝 */
+  get isQuotaExceeded(): boolean {
+    return this.code === 40201;
+  }
+
+  /** QUOTA_EXHAUSTED | FEATURE_LOCKED | COST_CAP */
+  get quotaReason(): string | undefined {
+    const reason = this.data?.reason;
+    return typeof reason === "string" ? reason : undefined;
+  }
+}
+
 /** 流式接口非 2xx 时解析后端 message（业务异常已改为 4xx 且 body 仍为 {code,message,data}） */
 async function streamError(res: Response): Promise<Error> {
   let message = `HTTP ${res.status}`;
@@ -137,9 +167,13 @@ export async function request<T>(url: string, options?: RequestInit, timeoutMs =
     const json = await res.json().catch(() => null);
     if (!res.ok) {
       const msg = json?.message ?? `HTTP ${res.status}`;
+      // 402/40201 等业务错误保留 code 与 data，供上层渲染付费墙而非"操作失败"
+      if (json?.code != null) {
+        throw new ApiError(msg, Number(json.code), json.data ?? undefined);
+      }
       throw new Error(msg);
     }
-    if (json?.code !== 0) throw new Error(json?.message ?? "请求失败");
+    if (json?.code !== 0) throw new ApiError(json?.message ?? "请求失败", Number(json?.code ?? -1), json?.data ?? undefined);
     return json.data as T;
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
@@ -1267,9 +1301,31 @@ export async function cancelAiGeneration(docId: number): Promise<void> {
   return request<void>(`/documents/ai-generate/${docId}/cancel`, { method: "POST" });
 }
 
-/** 今日 AI 生成配额 */
+/** 今日 AI 生成配额（兼容旧路径；新代码用 getQuotaMe） */
 export async function getAiQuota(): Promise<{ used: number; limit: number; remaining: number }> {
   return request<{ used: number; limit: number; remaining: number }>("/documents/ai-generate/quota");
+}
+
+// ===== 额度与权益（v2：credits 成本权重口径）=====
+
+export interface QuotaMe {
+  planCode: string;
+  expireAt?: string | null;
+  used: number;
+  limit: number;
+  /** -1 表示不限（ADMIN） */
+  remaining: number;
+  resetAt?: string | null;
+  unlimited: boolean;
+  /** 已解锁的能力开关，如 ["exam","essay"]；Free 无 lecture/slides */
+  features: string[];
+  /** 各动作的额度权重，用于提示「本次将消耗 N 额度」 */
+  weights: Record<string, number>;
+}
+
+/** 今日剩余额度 + 当前档位与能力 */
+export async function getQuotaMe(): Promise<QuotaMe> {
+  return request<QuotaMe>("/quota/me");
 }
 
 // ===== 站内通知 =====

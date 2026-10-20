@@ -7,15 +7,12 @@ import com.edumerge.dto.LectureSceneUpdateRequest;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.Lecture;
 import com.edumerge.entity.LectureScene;
-import com.edumerge.entity.User;
 import com.edumerge.mapper.LectureMapper;
 import com.edumerge.mapper.LectureSceneMapper;
-import com.edumerge.mapper.UserMapper;
 import com.edumerge.security.SecurityUtils;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -27,8 +24,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.time.Duration;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -62,7 +57,6 @@ public class LectureService {
     private final LectureGenerator lectureGenerator;
     private final ObjectMapper objectMapper;
     private final RedisTemplate<String, Object> redisTemplate;
-    private final UserMapper userMapper;
     private final ConcurrentHashMap<Long, String> fallbackLocks = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, String> activeLockTokens = new ConcurrentHashMap<>();
     /** 讲解场景并行生成池。包 SecurityContext 代理：子线程内模型路由需要当前用户身份 */
@@ -74,23 +68,18 @@ public class LectureService {
         Runtime.getRuntime().addShutdownHook(new Thread(SCENE_EXECUTOR::shutdownNow));
     }
 
-    @Value("${app.lecture.quota.daily:5}")
-    private int dailyQuota;
-
     public LectureService(LectureMapper lectureMapper,
                           LectureSceneMapper sceneMapper,
                           DocumentService documentService,
                           LectureGenerator lectureGenerator,
                           ObjectMapper objectMapper,
-                          RedisTemplate<String, Object> redisTemplate,
-                          UserMapper userMapper) {
+                          RedisTemplate<String, Object> redisTemplate) {
         this.lectureMapper = lectureMapper;
         this.sceneMapper = sceneMapper;
         this.documentService = documentService;
         this.lectureGenerator = lectureGenerator;
         this.objectMapper = objectMapper;
         this.redisTemplate = redisTemplate;
-        this.userMapper = userMapper;
     }
 
     @Transactional(readOnly = true)
@@ -599,82 +588,11 @@ public class LectureService {
         return text.length() > max ? text.substring(0, max - 3) + "..." : text;
     }
 
-    public Map<String, Object> getQuota(Long userId) {
-        LocalDate today = LocalDate.now();
-        String key = QUOTA_KEY + userId + ":" + today;
-        long used = 0;
-        try {
-            Object value = redisTemplate.opsForValue().get(key);
-            if (value instanceof Number n) used = n.longValue();
-            else if (value instanceof String s && !s.isBlank()) {
-                try { used = Long.parseLong(s); } catch (NumberFormatException ignored) {}
-            }
-        } catch (Exception e) {
-            log.warn("读取讲解文稿配额失败: userId={}, error={}", userId, e.getMessage());
-        }
-        int limit = resolveQuotaLimit(userId);
-        long remaining = Math.max(0, limit - used);
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("limit", limit);
-        data.put("used", used);
-        data.put("remaining", remaining);
-        data.put("resetAt", today.plusDays(1).atStartOfDay().toString());
-        return data;
-    }
-
-    public List<Map<String, Object>> listQuotaUsers() {
-        List<User> users = userMapper.selectList(
-                new LambdaQueryWrapper<User>().orderByAsc(User::getUsername));
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (User user : users) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("userId", user.getId());
-            item.put("username", user.getUsername());
-            item.put("displayName", user.getDisplayName());
-            item.putAll(getQuota(user.getId()));
-            result.add(item);
-        }
-        return result;
-    }
-
-    public void updateQuotaLimit(Long userId, Integer limit) {
-        String key = QUOTA_LIMIT_KEY + userId;
-        if (limit == null || limit <= 0) {
-            redisTemplate.delete(key);
-            return;
-        }
-        redisTemplate.opsForValue().set(key, Math.min(100, limit));
-    }
-
-    private int resolveQuotaLimit(Long userId) {
-        try {
-            Object value = redisTemplate.opsForValue().get(QUOTA_LIMIT_KEY + userId);
-            if (value instanceof Number n) return Math.max(1, Math.min(100, n.intValue()));
-            if (value instanceof String s && !s.isBlank()) {
-                return Math.max(1, Math.min(100, Integer.parseInt(s)));
-            }
-        } catch (Exception e) {
-            log.warn("读取单人配额失败，使用默认值: userId={}, error={}", userId, e.getMessage());
-        }
-        return dailyQuota;
-    }
-
-    public boolean tryConsumeGenerationQuota(Long userId) {
-        LocalDate today = LocalDate.now();
-        String key = QUOTA_KEY + userId + ":" + today;
-        try {
-            Long count = redisTemplate.opsForValue().increment(key);
-            if (count != null && count == 1L) {
-                long seconds = Duration.between(
-                        LocalDateTime.now(), today.plusDays(1).atStartOfDay()).getSeconds();
-                redisTemplate.expire(key, Math.max(1, seconds), TimeUnit.SECONDS);
-            }
-            return count != null && count <= resolveQuotaLimit(userId);
-        } catch (Exception e) {
-            log.warn("Redis 配额不可用，本次允许生成: userId={}, error={}", userId, e.getMessage());
-            return true;
-        }
-    }
+    // ===== 配额逻辑已迁出本类 =====
+    // v1 在此维护「每日讲解次数」：Redis INCR 后判断、超限不回滚（used 虚高），
+    // 并且与 RateLimitFilter 的 ai:daily 叠加，一次生成扣两次额度。
+    // 现统一由 com.edumerge.quota.QuotaService 按 credits 权重原子扣减，
+    // 管理端入口见 com.edumerge.controller.AdminLectureQuotaController。
 
     public Map<String, Object> getStats() {
         Map<String, Object> data = new LinkedHashMap<>();
@@ -716,8 +634,6 @@ public class LectureService {
     }
 
     private static final String GENERATION_LOCK_KEY = "lecture:gen:";
-    private static final String QUOTA_KEY = "lecture:quota:user:";
-    private static final String QUOTA_LIMIT_KEY = "lecture:quota:limit:user:";
 
     public boolean tryBeginGeneration(Long docId) {
         String token = UUID.randomUUID().toString();

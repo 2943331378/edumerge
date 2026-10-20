@@ -20,6 +20,12 @@ import java.util.List;
 @Service
 public class AiStudyPlannerGenerator extends AiGeneratorBase {
 
+    /** 成本计量归类：本生成器的模型调用统一记到该 action 下 */
+    @Override
+    protected com.edumerge.quota.QuotaKind usageKind() {
+        return com.edumerge.quota.QuotaKind.STUDY_PLAN_GEN;
+    }
+
     @Autowired
     @Qualifier("contentChatModel")
     private ChatModel chatLanguageModel;

@@ -68,6 +68,57 @@ public abstract class AiGeneratorBase {
     @Value("${app.ai.json-mode.enabled:true}")
     protected boolean aiJsonModeEnabled;
 
+    /**
+     * 成本计量器（电表）。允许为空：单测里可能直接 new 生成器而不启动 Spring 容器。
+     *
+     * <p>放在基类而不是各生成器里，是因为 {@link #chatContent}/{@link #chatJson} 是
+     * 全站模型调用的唯一网关——一处埋点即可覆盖全部生成器，且能拿到精确的 token 用量。
+     */
+    @Autowired(required = false)
+    protected com.edumerge.quota.UsageMeter usageMeter;
+
+    /**
+     * 本生成器对应的成本归类。
+     *
+     * <p>子类<b>必须</b>覆写：否则成本看板会出现大量 UNKNOWN，无法回答"钱花在哪个功能上"。
+     * 该值同时决定 usage_events.action 维度。
+     */
+    protected com.edumerge.quota.QuotaKind usageKind() {
+        return com.edumerge.quota.QuotaKind.UNKNOWN;
+    }
+
+    /**
+     * 采集本次调用的 token 用量并异步落库。
+     *
+     * <p>失败路径（{@code response == null}）tokens 记 0，但调用次数仍要记——
+     * 超时/重试同样可能产生上游计费，且"失败率"本身是成本异常的信号。
+     */
+    private void meterUsage(ChatResponse response, String status) {
+        var meter = this.usageMeter;
+        if (meter == null) {
+            return;
+        }
+        Long userId;
+        try {
+            userId = com.edumerge.security.SecurityUtils.getCurrentUserId();
+        } catch (RuntimeException e) {
+            // 匿名端点 / 后台任务无登录态：不计入个人成本
+            return;
+        }
+        String modelName = null;
+        Integer inputTokens = null;
+        Integer outputTokens = null;
+        if (response != null && response.metadata() != null) {
+            modelName = response.metadata().modelName();
+            var tokenUsage = response.metadata().tokenUsage();
+            if (tokenUsage != null) {
+                inputTokens = tokenUsage.inputTokenCount();
+                outputTokens = tokenUsage.outputTokenCount();
+            }
+        }
+        meter.record(userId, usageKind(), modelName, inputTokens, outputTokens, status);
+    }
+
     /** 从 Milvus 检索指定文档的核心语义块 (生成任务不用 minScore 过滤, 直接取 top-K) */
     protected List<EmbeddingMatch<TextSegment>> retrieveTopChunks(String docUuid, int topK, String semanticQuery) {
         try {
@@ -441,7 +492,15 @@ public abstract class AiGeneratorBase {
      * 熔断开启时直接抛出，不重试（熔断的意义就是快速失败）。
      */
     protected ChatResponse chatContent(ChatModel model, List<ChatMessage> messages) {
-        return chatWithRetry("chat", () -> breaker().execute(() -> model.chat(messages)));
+        try {
+            ChatResponse response = chatWithRetry("chat",
+                    () -> breaker().execute(() -> model.chat(messages)));
+            meterUsage(response, "OK");
+            return response;
+        } catch (RuntimeException e) {
+            meterUsage(null, "FAILED");
+            throw e;
+        }
     }
 
     /**
@@ -463,9 +522,13 @@ public abstract class AiGeneratorBase {
                 .responseFormat(ResponseFormat.JSON)
                 .build();
         try {
-            return chatWithRetry("chat-json", () -> breaker().execute(() -> model.chat(jsonRequest)));
+            ChatResponse response = chatWithRetry("chat-json",
+                    () -> breaker().execute(() -> model.chat(jsonRequest)));
+            meterUsage(response, "OK");
+            return response;
         } catch (RuntimeException e) {
             if (!isResponseFormatRejected(e)) {
+                meterUsage(null, "FAILED");
                 throw e;
             }
             log.warn("[JSON模式] 当前模型不接受 response_format，本次回退普通调用"

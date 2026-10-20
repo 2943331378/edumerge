@@ -100,6 +100,20 @@ public class Result<T> {
     }
 
     /**
+     * 业务异常 - 自定义状态码、消息与结构化数据。
+     *
+     * <p>用于配额/付费墙这类「错误体本身就是产品信息」的场景：前端要据
+     * {@code data.reason} 决定文案、据 {@code data.resetAt} 决定"明天再来"的时机。
+     */
+    public static <T> Result<T> fail(Integer code, String message, T data) {
+        return Result.<T>builder()
+                .code(code)
+                .message(message)
+                .data(data)
+                .build();
+    }
+
+    /**
      * 系统异常
      */
     public static <T> Result<T> error(String message) {

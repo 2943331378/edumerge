@@ -14,7 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { getDocumentOutline, type DocumentOutline, type OutlineSection } from "@/lib/api";
+import { getDocumentOutline, getQuotaMe, type DocumentOutline, type OutlineSection, type QuotaMe } from "@/lib/api";
 import {
   createLectureDraft,
   getLectureDetail,
@@ -105,6 +105,7 @@ export function LectureGenerateModal({
   const [sceneCache, setSceneCache] = useState<Record<number, LectureScene>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [quota, setQuota] = useState<LectureQuota | null>(null);
+  const [quotaMe, setQuotaMe] = useState<QuotaMe | null>(null);
   const [previewLectureId, setPreviewLectureId] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -187,10 +188,22 @@ export function LectureGenerateModal({
         if (!cancelled) setQuota(data);
       })
       .catch(() => {});
+    // 能力墙：讲解文稿属于 Pro 能力，Free 用户应在按钮上直接看到锁定态，
+    // 而不是点了才收到 402（能力墙要前置可见，否则等于没有）
+    getQuotaMe()
+      .then((data) => {
+        if (!cancelled) setQuotaMe(data);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
+
+  /** 讲解文稿是否被能力墙锁住（Free 档） */
+  const lectureLocked = quotaMe
+    ? !quotaMe.unlimited && !quotaMe.features.includes("lecture")
+    : false;
 
   const toggleRangeSection = useCallback((id: string) => {
     setSelectedSectionIds((prev) => {
@@ -421,7 +434,7 @@ export function LectureGenerateModal({
                   </div>
                 </dl>
                 <div className="mt-4 border-t border-border/40 pt-3 text-[11px] text-muted-foreground">
-                  {quota ? `今日剩余 ${quota.remaining} 次` : "正在读取今日配额..."}
+                  {quota ? `今日剩余 ${quota.remaining} 额度` : "正在读取今日额度..."}
                 </div>
               </aside>
 
@@ -625,14 +638,22 @@ export function LectureGenerateModal({
                 />
               </div>
 
-              {quota && (
+              {lectureLocked ? (
+                <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-700 dark:text-amber-400">
+                  讲解文稿是 Pro 功能 · 免费版仍可用刷题、闪卡与导师答疑
+                </p>
+              ) : quota && (
                 <p className="text-center text-[11px] text-muted-foreground">
-                  今日剩余 {quota.remaining} 次
+                  今日剩余 {quota.remaining} 额度 · 本次消耗约 40
                 </p>
               )}
-              <Button className="w-full max-md:h-11" onClick={handleDraft} disabled={quota?.remaining === 0}>
+              <Button
+                className="w-full max-md:h-11"
+                onClick={handleDraft}
+                disabled={lectureLocked || quota?.remaining === 0}
+              >
                 <Sparkles className="mr-1.5 h-4 w-4" />
-                生成讲解路线
+                {lectureLocked ? "升级 Pro 解锁讲解" : "生成讲解路线"}
               </Button>
               </div>
             </div>

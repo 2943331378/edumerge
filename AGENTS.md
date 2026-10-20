@@ -158,6 +158,10 @@ password: test123
 - **AI 调用统一走基类**：`chatContent`（文本/Markdown/HTML）与 `chatJson`（要求 JSON 输出）自带熔断 + 指数退避重试（仅 429/5xx/超时/空响应）；禁止在生成器里直接 `model.chat(...)` 绕过重试。输出 JSON 的生成器用 `chatJson`，不要新增“靠 `extractJsonObject` 从自然语言里抠 JSON”的路径。
   - 已知例外（不继承 `AiGeneratorBase`）及为什么保留：`AiRagService` 的流式对话与查询改写/相关性过滤（延迟敏感、已有降级分支）、`SubjectClassifier`（失败即回退 DEFAULT 分类）。若给它们加重试，先抽共享的重试工具，不要各写一份。
   - 供应商不认 `response_format` 时 `chatJson` 会自动回退普通调用；如需全局关闭：`app.ai.json-mode.enabled=false`。
+- **成本埋点只在基类做**：`chatContent` / `chatJson` 会采集 `ChatResponse.metadata().tokenUsage()` 异步落 `usage_events`（`UsageMeter`，有界队列、满了丢弃并计数）。新增生成器只需覆写 `usageKind()` 返回自己的 `QuotaKind`——不覆写会记成 `UNKNOWN`，成本看板就答不出"钱花在哪个功能上"。
+- **新增 AI 端点必须在 `RateLimitFilter.AI_ENDPOINTS` 声明配额归类**：加一条 `new AiEndpoint(正则, QuotaKind)`，**具体规则在前**（否则 `/documents/ai-generate/outline` 会被 `DOC_GEN` 吞掉，按 15 而非 4 扣）。漏声明的端点不扣配额（等于免费），是成本失控的第一来源；仅过并发闸门不扣额度的端点（取消类）用 `kind = null`。`RateLimitFilterTest` 会校验真实路由能被命中。
+- **配额按 credits 成本权重计量，不按调用次数**：新增计费动作先在 `QuotaKind` 声明默认权重并同步 `app.quota.weights`。一个 HTTP 请求只能扣一次配额（v1 的 lecture 会同时扣 `ai:daily` 与 `lecture:quota`）。超限返回 **402 + 40201**（带 `reason` / `resetAt` / `upgradeUrl`），禁止用 429——429 会被前端与网关当技术故障重试。
+- **配额扣减必须原子**：用 `QuotaService` 的 Lua 脚本（检查与扣减一次完成，不足则不动计数）。禁止"先 INCR 再判断"或"超限后 decrement 回滚"——前者让 `used` 虚高，后者在并发下反向少扣。
 
 ## 测试规范
 

@@ -27,6 +27,12 @@ import java.util.function.Consumer;
 @Service
 public class AiSlideGenerator extends AiGeneratorBase {
 
+    /** 成本计量归类：本生成器的模型调用统一记到该 action 下 */
+    @Override
+    protected com.edumerge.quota.QuotaKind usageKind() {
+        return com.edumerge.quota.QuotaKind.SLIDE_GEN;
+    }
+
     /** 页生成主模型(deepseek-flash, temp 0.3 — P2 提速, 单页耗时约减半) */
     @Autowired
     @Qualifier("slideChatModel")

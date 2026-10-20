@@ -70,15 +70,15 @@ export default function AdminSystemPage() {
   const saveQuota = async (userId: number) => {
     const limit = quotaDrafts[userId];
     if (!limit || limit < 1) {
-      toast.error("每日配额至少为 1");
+      toast.error("每日额度至少为 1");
       return;
     }
     try {
       const updated = await updateLectureQuotaUser(userId, limit);
       setQuotaUsers(updated);
-      toast.success("配额已更新");
+      toast.success("额度已更新");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "更新配额失败");
+      toast.error(e instanceof Error ? e.message : "更新额度失败");
     }
   };
 
@@ -194,19 +194,26 @@ export default function AdminSystemPage() {
       {quotaUsers.length > 0 && (
         <div className="rounded-[10px] border border-border bg-card shadow-sm">
           <div className="flex items-center justify-between border-b border-border/50 px-5 py-4">
-            <h2 className="flex items-center gap-2 text-[13px] font-semibold">
-              <FileText className="h-4 w-4" />
-              讲解文稿配额管理
-            </h2>
+            <div>
+              <h2 className="flex items-center gap-2 text-[13px] font-semibold">
+                <FileText className="h-4 w-4" />
+                用户每日额度
+              </h2>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                额度单位是 credits（成本权重），不是「生成次数」：1 次对话约 1，1 次讲解约 40。
+              </p>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-[13px] tabular-nums">
               <thead>
                 <tr className="bg-muted/50 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                   <th className="px-4 py-2.5">用户</th>
+                  <th className="px-4 py-2.5">档位</th>
                   <th className="px-4 py-2.5">每日上限</th>
                   <th className="px-4 py-2.5">今日已用</th>
                   <th className="px-4 py-2.5">剩余</th>
+                  <th className="px-4 py-2.5">今日成本</th>
                   <th className="px-4 py-2.5">操作</th>
                 </tr>
               </thead>
@@ -217,11 +224,15 @@ export default function AdminSystemPage() {
                       {user.displayName ?? user.username}
                       <span className="ml-1.5 text-[11px] text-muted-foreground">@{user.username}</span>
                     </td>
+                    <td className="px-4 py-2.5 text-[11px] text-muted-foreground">
+                      {user.planCode}
+                      {user.expireAt ? ` · ${user.expireAt.slice(0, 10)}` : ""}
+                    </td>
                     <td className="px-4 py-2.5">
                       <input
                         type="number"
                         min={1}
-                        max={100}
+                        max={9999}
                         value={quotaDrafts[user.userId] ?? user.limit}
                         onChange={(e) =>
                           setQuotaDrafts((prev) => ({
@@ -232,8 +243,11 @@ export default function AdminSystemPage() {
                         className="w-20 rounded-md border border-border/50 bg-muted/30 px-2 py-1.5 text-[13px] outline-none focus:border-primary/50"
                       />
                     </td>
-                    <td className="px-4 py-2.5">{user.used}</td>
-                    <td className="px-4 py-2.5">{user.remaining}</td>
+                    <td className="px-4 py-2.5">{user.unlimited ? "不限" : user.used}</td>
+                    <td className="px-4 py-2.5">{user.unlimited ? "不限" : user.remaining}</td>
+                    <td className="px-4 py-2.5 text-muted-foreground">
+                      ¥{(user.todayCostYuan ?? 0).toFixed(2)}
+                    </td>
                     <td className="px-4 py-2.5">
                       <button
                         type="button"

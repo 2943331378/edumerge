@@ -5,6 +5,7 @@ import com.edumerge.security.AuthCookieService;
 import com.edumerge.security.JwtAuthFilter;
 import com.edumerge.security.JwtUtils;
 import com.edumerge.security.TokenBlacklistService;
+import com.edumerge.quota.QuotaAdminService;
 import com.edumerge.service.LectureService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +45,8 @@ class AdminLectureQuotaSecurityTest {
     @Autowired private JwtUtils jwtUtils;
 
     @MockBean private LectureService lectureService;
+    /** 额度接口已改由 QuotaAdminService 提供（LectureService 仅剩讲解统计用途） */
+    @MockBean private QuotaAdminService quotaAdminService;
     /** 令牌黑名单依赖 Redis；单测里恒为「未拉黑」 */
     @MockBean private TokenBlacklistService tokenBlacklistService;
 
@@ -60,7 +63,7 @@ class AdminLectureQuotaSecurityTest {
     @Test
     void adminCanListLectureQuotaUsers() throws Exception {
         String token = jwtUtils.generateToken(1L, "admin", "ADMIN");
-        when(lectureService.listQuotaUsers()).thenReturn(List.of());
+        when(quotaAdminService.listUserQuotas()).thenReturn(List.of());
 
         mockMvc.perform(get("/admin/lectures/quota")
                         .header("Authorization", "Bearer " + token))

@@ -4,10 +4,8 @@ import com.edumerge.ai.LectureGenerator;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.Lecture;
 import com.edumerge.entity.LectureScene;
-import com.edumerge.entity.User;
 import com.edumerge.mapper.LectureMapper;
 import com.edumerge.mapper.LectureSceneMapper;
-import com.edumerge.mapper.UserMapper;
 import com.edumerge.security.AuthUser;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,7 +20,6 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Map;
@@ -42,7 +39,6 @@ class LectureServiceTest {
     @Mock private LectureGenerator lectureGenerator;
     @Mock private ObjectMapper objectMapper;
     @Mock private RedisTemplate<String, Object> redisTemplate;
-    @Mock private UserMapper userMapper;
 
     @InjectMocks
     private LectureService lectureService;
@@ -52,7 +48,6 @@ class LectureServiceTest {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
                         new AuthUser(1L, "testuser", "USER"), null, List.of()));
-        ReflectionTestUtils.setField(lectureService, "dailyQuota", 5);
     }
 
     @Test
@@ -133,20 +128,6 @@ class LectureServiceTest {
     }
 
     @Test
-    void quota_allowsWithinLimitAndBlocksAfterLimit() {
-        @SuppressWarnings("unchecked")
-        ValueOperations<String, Object> ops = mock(ValueOperations.class);
-        when(redisTemplate.opsForValue()).thenReturn(ops);
-
-        when(ops.increment(anyString())).thenReturn(1L);
-        assertTrue(lectureService.tryConsumeGenerationQuota(1L));
-        verify(redisTemplate).expire(anyString(), anyLong(), any(TimeUnit.class));
-
-        when(ops.increment(anyString())).thenReturn(6L);
-        assertFalse(lectureService.tryConsumeGenerationQuota(1L));
-    }
-
-    @Test
     void redisLock_acquiresAndReleasesOnlyOwnToken() {
         @SuppressWarnings("unchecked")
         ValueOperations<String, Object> ops = mock(ValueOperations.class);
@@ -199,38 +180,6 @@ class LectureServiceTest {
 
         verify(redisTemplate, never()).delete(anyString());
     }
-
-    @Test
-    void quotaLimit_updateTakesEffectImmediately() {
-        @SuppressWarnings("unchecked")
-        ValueOperations<String, Object> ops = mock(ValueOperations.class);
-        when(redisTemplate.opsForValue()).thenReturn(ops);
-        when(ops.get(anyString())).thenReturn(3L, 8L);
-
-        lectureService.updateQuotaLimit(1L, 8);
-        Map<String, Object> quota = lectureService.getQuota(1L);
-
-        assertEquals(8, quota.get("limit"));
-        assertEquals(3L, quota.get("used"));
-        assertEquals(5L, quota.get("remaining"));
-        verify(ops).set(startsWith("lecture:quota:limit:user:"), eq(8));
-    }
-
-    @Test
-    void listQuotaUsers_includesUsageAndLimit() {
-        User user = User.builder().id(1L).username("testuser").displayName("Test").build();
-        when(userMapper.selectList(any())).thenReturn(List.of(user));
-        @SuppressWarnings("unchecked")
-        ValueOperations<String, Object> ops = mock(ValueOperations.class);
-        when(redisTemplate.opsForValue()).thenReturn(ops);
-        when(ops.get(anyString())).thenReturn(3L, null);
-
-        List<Map<String, Object>> result = lectureService.listQuotaUsers();
-
-        assertEquals(1, result.size());
-        assertEquals(1L, result.get(0).get("userId"));
-        assertEquals(3L, result.get(0).get("used"));
-        assertEquals(5, result.get(0).get("limit"));
-        assertEquals(2L, result.get(0).get("remaining"));
-    }
+    // 说明：配额相关的 3 个用例（tryConsumeGenerationQuota / updateQuotaLimit / listQuotaUsers）
+    // 已随配额实现迁移到 com.edumerge.quota.QuotaService，对应覆盖见 QuotaServiceTest。
 }

@@ -34,6 +34,12 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class AiOutlineGenerator extends AiGeneratorBase {
 
+    /** 成本计量归类：本生成器的模型调用统一记到该 action 下 */
+    @Override
+    protected com.edumerge.quota.QuotaKind usageKind() {
+        return com.edumerge.quota.QuotaKind.OUTLINE_GEN;
+    }
+
     @Autowired
     @org.springframework.beans.factory.annotation.Qualifier("outlineChatModel")
     private ChatModel chatLanguageModel;
