@@ -111,6 +111,10 @@ public class UsageMeter {
         int out = completionTokens == null ? 0 : Math.max(0, completionTokens);
         long costMicros = (long) in * inputMicrosPerToken + (long) out * outputMicrosPerToken;
 
+        // 供应商不返回 usage 时 token 会是 0，落库结果看起来"有记录、零成本"——
+        // 这比完全没有埋点更危险：看板一切正常，实际在漏账。
+        String finalStatus = resolveStatus(in, out, status);
+
         UsageEvent event = UsageEvent.builder()
                 .userId(userId)
                 .action(kind == null ? QuotaKind.UNKNOWN.name() : kind.name())
@@ -119,7 +123,7 @@ public class UsageMeter {
                 .completionTokens(out)
                 .costMicros(costMicros)
                 .credits(0)   // Phase B 由预扣路径回填，用于「权重 vs 实算成本」对账
-                .status(status == null ? "OK" : status)
+                .status(finalStatus)
                 // 显式给事件时间：异步落库可能跨零点，若用落库时刻的日期归集，
                 // 23:59 发生的成本会被算进第二天，日成本统计出现错位。
                 .createdAt(java.time.LocalDateTime.now())
@@ -131,6 +135,19 @@ public class UsageMeter {
                 log.warn("[成本计量] 队列已满，丢弃事件（累计丢弃 {} 条）", count);
             }
         }
+    }
+
+    /**
+     * 判定一次调用的落库状态。
+     *
+     * <p>正常调用不可能输入输出都是 0 token——一旦出现，说明供应商没返回 usage
+     * （多为流式未开启 {@code stream_options.include_usage}，或第三方兼容层不实现该字段）。
+     * 这种情况如果照常记 OK，看板上就是"有记录、零成本"，账会静默漏掉。
+     * 标成 {@code NO_USAGE} 后，`GROUP BY status` 一眼就能定位漏账链路。
+     */
+    static String resolveStatus(int in, int out, String status) {
+        String s = status == null ? "OK" : status;
+        return (in == 0 && out == 0 && "OK".equals(s)) ? "NO_USAGE" : s;
     }
 
     /** 观测用：已落库条数 / 丢弃条数 */
