@@ -2,6 +2,8 @@ package com.edumerge.controller;
 
 import com.edumerge.common.util.ErrorMessages;
 import com.edumerge.ai.AiRagService;
+import com.edumerge.ai.CitationSources;
+import com.edumerge.ai.RetrievalMeta;
 import com.edumerge.dto.ChatContextResponse;
 import com.edumerge.dto.ChatStreamRequest;
 import com.edumerge.dto.UpdatePreferencesRequest;
@@ -163,12 +165,7 @@ public class LearningChatController {
                                 try {
                                     if (sseStream.isCancelled()) { sseStream.done(); return; }
                                     List<EmbeddingMatch<TextSegment>> streamedMatches = matchesRef.get();
-                                    List<Map<String, Object>> sources = streamedMatches.stream()
-                                            .map(m -> Map.<String, Object>of(
-                                                    "index", streamedMatches.indexOf(m) + 1,
-                                                    "content", m.embedded().text(),
-                                                    "score", m.score()))
-                                            .toList();
+                                    List<Map<String, Object>> sources = CitationSources.fromMatches(streamedMatches);
                                     sseStream.send(Map.of("sources", sources));
                                     sseStream.done();
                                 } catch (Exception e) {
@@ -205,7 +202,9 @@ public class LearningChatController {
                     List<EmbeddingMatch<TextSegment>> matches = matchesRef.get();
                     double maxScore = matches.stream().mapToDouble(EmbeddingMatch::score).max().orElse(0);
                     AiRagService.RetrievalTiming timing = aiRagService.getLastRetrievalTiming();
-                    String detail = "命中 " + matches.size() + " 段 · 最高相关 " + String.format("%.2f", maxScore);
+                    String detail = "命中 " + matches.size() + " 段"
+                            + (RetrievalMeta.anyLexicalFallback(matches) ? " · 原文兜底匹配"
+                            : " · 最高相关 " + String.format("%.2f", maxScore));
                     if (timing != null) {
                         detail += " · 耗时 " + timing.totalMs() + "ms";
                     }
@@ -309,17 +308,16 @@ public class LearningChatController {
                 .build());
     }
 
+    /** A2: 查看记忆依据（仅当前用户的记忆；记忆不存在/已删除/非本人 → HTTP 404） */
+    @GetMapping("/v2/memory/{id}/source")
+    public Result<ChatContextResponse.MemorySourceResponse> getMemorySource(@PathVariable Long id) {
+        return Result.success(learnerMemoryService.resolveSource(SecurityUtils.getCurrentUserId(), id));
+    }
+
+    /** 删除记忆（软删）；不存在/已删除/非本人 → HTTP 404，不再返回 200 */
     @DeleteMapping("/v2/memory/{id}")
     public Result<Void> deleteMemory(@PathVariable Long id) {
-        LearnerMemory memory = learnerMemoryService.listByUser(SecurityUtils.getCurrentUserId(), null)
-                .stream().filter(m -> m.getId().equals(id)).findFirst().orElse(null);
-        if (memory == null) {
-            return Result.error("记忆不存在 (404)");
-        }
-        if (!memory.getUserId().equals(SecurityUtils.getCurrentUserId())) {
-            return Result.error("无权操作此记忆 (403)");
-        }
-        learnerMemoryService.softDelete(id);
+        learnerMemoryService.deleteOwned(SecurityUtils.getCurrentUserId(), id);
         return Result.success("已删除", null);
     }
 

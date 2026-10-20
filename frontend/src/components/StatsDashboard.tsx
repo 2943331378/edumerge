@@ -12,6 +12,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { useAuth } from "@/lib/auth-context";
 import { getSummary, clearAnalytics } from "@/lib/analytics";
 import { StudyPlanPanel } from "@/components/StudyPlanPanel";
+import { ChapterMasteryPanel } from "@/components/ChapterMasteryPanel";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 
@@ -203,6 +204,8 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
   const [weeklyGoal, setWeeklyGoal] = useState(() => getGoal(WEEKLY_GOAL_KEY, WEEKLY_GOAL_DEFAULT));
   const [monthlyGoal, setMonthlyGoal] = useState(() => getGoal(MONTHLY_GOAL_KEY, MONTHLY_GOAL_DEFAULT));
   const [editingGoal, setEditingGoal] = useState(false);
+  /** 章节掌握度：选中的文档（按需挂载面板，null 时不请求） */
+  const [chapterDocId, setChapterDocId] = useState<number | null>(null);
 
   const [liteMode, setLiteMode] = useState(true);
 
@@ -911,6 +914,43 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
               <div className="p-4 text-center">
                 <p className="text-xs text-muted-foreground/50">暂无学习数据</p>
               </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* === 章节掌握度（复用 docProgress 选文档，选中后才按需加载面板） === */}
+      {docProgress && docProgress.some((d) => d.docId > 0 && (d.totalCards > 0 || d.quizTotal > 0)) && (
+        <section>
+          <SectionTitle icon={Layers} label="章节掌握度" />
+          <div className="rounded-xl border border-border/50 bg-card p-3 space-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              {docProgress
+                .filter((d) => d.docId > 0 && (d.totalCards > 0 || d.quizTotal > 0))
+                .slice(0, 8)
+                .map((dp) => (
+                  <button
+                    key={dp.docId}
+                    type="button"
+                    aria-pressed={chapterDocId === dp.docId}
+                    onClick={() => setChapterDocId(dp.docId)}
+                    className={cn(
+                      "max-w-full truncate rounded-full border px-2.5 py-1 text-[11px] transition-colors",
+                      chapterDocId === dp.docId
+                        ? "border-primary/40 bg-primary/10 text-primary"
+                        : "border-border/50 text-muted-foreground hover:bg-muted/50",
+                    )}
+                  >
+                    {dp.docName}
+                  </button>
+                ))}
+            </div>
+            {chapterDocId !== null ? (
+              <ChapterMasteryPanel key={chapterDocId} docId={chapterDocId} />
+            ) : (
+              <p className="py-3 text-center text-xs text-muted-foreground/50">
+                选择一份文档，查看各章节的练习与掌握情况
+              </p>
             )}
           </div>
         </section>

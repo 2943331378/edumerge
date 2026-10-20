@@ -41,6 +41,9 @@ public class QuizController {
 
     @PostMapping("/generate")
     public Result<List<QuizResponse>> generate(@RequestBody GenerateRequest body) {
+        if (Boolean.TRUE.equals(body.getVariateFromErrors()) && body.getSubjectId() != null) {
+            throw new IllegalArgumentException("错题变式仅支持文档模式");
+        }
         // 学科级生成（跨文档扇出）
         if (body.getSubjectId() != null) {
             List<Quiz> subjectQuizzes = quizService.generateForSubject(body.getSubjectId());
@@ -48,6 +51,11 @@ public class QuizController {
         }
         if (body.getDocId() == null || body.getDocId().isBlank()) {
             throw new IllegalArgumentException("docId 不能为空");
+        }
+        // 错题变式（B4）：服务端自行解析文档与错题，忽略客户端 docUuid/sessionId/sectionContext/chunk 范围
+        if (Boolean.TRUE.equals(body.getVariateFromErrors())) {
+            List<Quiz> variants = quizService.generateVariations(Long.parseLong(body.getDocId()), body.getErrorQuizIds());
+            return Result.success("错题变式题生成成功", DtoMapper.toQuizResponseList(variants));
         }
         documentService.verifyOwnership(Long.parseLong(body.getDocId()));
         Integer startChunk = body.getStartChunk() != null ? Integer.parseInt(body.getStartChunk()) : null;

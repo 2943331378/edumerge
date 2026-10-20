@@ -3,6 +3,7 @@ package com.edumerge.ai;
 import com.edumerge.entity.Quiz;
 import com.edumerge.mapper.QuizMapper;
 import com.edumerge.service.CardDeckService;
+import com.edumerge.service.SectionAttributionService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
@@ -34,6 +35,9 @@ public class AiQuizGenerator extends AiGeneratorBase {
 
     @Autowired
     private CardDeckService cardDeckService;
+
+    @Autowired
+    private SectionAttributionService sectionAttributionService;
 
     /** 根据文档内容自动生成测试题 (并行分批生成, 总耗时减半) */
     public List<Quiz> generate(Long docId, Long userId, String docUuid, List<String> existingQuestions, String sectionContext, Integer startChunk, Integer endChunk) {
@@ -78,7 +82,9 @@ public class AiQuizGenerator extends AiGeneratorBase {
 
         String deckTitle = extractDeckTitle(llmResponse);
         Long deckId = cardDeckService.create(docId, "QUIZ", deckTitle).getId();
-        return parseAndSave(llmResponse, docId, userId, deckId, m, conceptId);
+        List<Quiz> generated = parseAndSave(llmResponse, docId, userId, deckId, m, conceptId);
+        sectionAttributionService.attributeQuizzes(docId, userId, deckId, generated, sectionContext, startChunk, endChunk);
+        return generated;
     }
 
     /**
@@ -407,6 +413,100 @@ public class AiQuizGenerator extends AiGeneratorBase {
         }
 
         return allQuizzes;
+    }
+
+    /**
+     * 错题变式：围绕一道原题所考查的同一知识点，生成 1 道同题型变式题（换数据或换问法，不复用原题）。
+     * <p>
+     * 上下文只来自原题所在章节的 chunk 范围；范围缺失时退回原题自身的 sourceSegment；
+     * 两者都没有则直接返回空，绝不做全文语义检索（避免跨章臆造）。
+     * 不落库、不持有事务：返回的题目 deckId 为空，由调用方在短事务内挂卡组并持久化。
+     *
+     * @param sectionTitle 原题章节标题（可空，注入提示词约束考查范围）
+     * @param startChunk   原题章节 chunk 起点（可空）
+     * @param endChunk     原题章节 chunk 终点（可空）
+     * @return 0 或 1 道变式题（题型与原题一致，sectionId 继承原题）
+     */
+    public List<Quiz> generateVariant(Long docId, Long userId, Quiz seed, String sectionTitle,
+                                      Integer startChunk, Integer endChunk, List<String> existingQuestions) {
+        String context = (startChunk != null && endChunk != null)
+                ? buildContextFromRange(docId, startChunk, endChunk) : "";
+        if (context.isBlank() && seed.getSourceSegment() != null && !seed.getSourceSegment().isBlank()) {
+            context = seed.getSourceSegment();
+        }
+        if (context.isBlank()) {
+            log.warn("错题变式: 原题无可用章节上下文，放弃生成 docId={}, quizId={}", docId, seed.getId());
+            return List.of();
+        }
+
+        String quizType = seed.getQuizType() == null || seed.getQuizType().isBlank() ? "SINGLE" : seed.getQuizType();
+        String system = buildVariantSystemPrompt(quizType, buildSubjectRules(getSubjectType(docId)));
+
+        StringBuilder userSb = new StringBuilder();
+        userSb.append("# 原题（仅用于锁定考点，严禁照抄题干与选项）\n");
+        userSb.append("题型：").append(quizType).append("\n");
+        userSb.append("题干：").append(seed.getQuestion()).append("\n");
+        userSb.append("正确答案：").append(seed.getAnswer()).append("\n\n");
+        if (sectionTitle != null && !sectionTitle.isBlank()) {
+            userSb.append("# 所属章节\n").append(sectionTitle.strip()).append("（变式题必须限定在本章考查范围内）\n\n");
+        }
+        userSb.append("# 文档片段\n").append(context).append("\n");
+        if (existingQuestions != null && !existingQuestions.isEmpty()) {
+            userSb.append("\n# 已有题目（严禁重复或高度相似）\n");
+            for (int i = 0; i < Math.min(existingQuestions.size(), 40); i++) {
+                userSb.append("- ").append(existingQuestions.get(i)).append("\n");
+            }
+        }
+        userSb.append("\n请输出 1 道变式题。");
+
+        List<dev.langchain4j.data.message.ChatMessage> messages = new ArrayList<>();
+        messages.add(new SystemMessage(system));
+        messages.add(new UserMessage(userSb.toString()));
+        ChatResponse response = chatJson(chatLanguageModel, messages);
+
+        List<Quiz> parsed = parseExamQuizzes(response.aiMessage().text(), docId, userId, null, seed.getSectionId());
+        List<Quiz> result = new ArrayList<>();
+        for (Quiz q : parsed) {
+            // 题型必须与原题一致：选项结构依赖题型，错型变式直接丢弃
+            if (!quizType.equalsIgnoreCase(q.getQuizType())) continue;
+            q.setSourceSegment(truncate(context, 1000));
+            result.add(q);
+            break;
+        }
+        log.info("错题变式生成: docId={}, quizId={}, 题型={}, 产出={}", docId, seed.getId(), quizType, result.size());
+        return result;
+    }
+
+    private String buildVariantSystemPrompt(String quizType, String subjectRules) {
+        String typeHint = switch (quizType) {
+            case "MULTI" -> "多选题：4-5个选项，2-3个正确；options 为 [\"A. ...\",...]，correctAnswer 为逗号分隔的字母，如 \"A,C,D\"";
+            case "JUDGE" -> "判断题：options 必须为 [\"正确\",\"错误\"]，correctAnswer 为 \"正确\" 或 \"错误\"";
+            case "FILL_BLANK" -> "填空题：题干用____标记空位，options 必须为空数组 []，correctAnswer 为 2-8 字关键词";
+            default -> "单选题：4个选项，仅1个正确；options 为 [\"A. ...\",...]，correctAnswer 为正确选项的完整文本（如 \"A. ...\"）";
+        };
+        String resolvedType = switch (quizType) {
+            case "MULTI", "JUDGE", "FILL_BLANK" -> quizType;
+            default -> "SINGLE";
+        };
+        return """
+                你是一位严苛的标准化考试命题专家。任务：基于给定文档片段，围绕「原题所考查的同一知识点」出 1 道变式题。
+
+                {COMMON_RULES}
+                {SUBJECT_RULES}
+
+                # 变式硬性要求
+                1. 题型必须是：{TYPE_HINT}
+                2. 考点保持一致，但必须【换数据或换问法】：不得复用原题题干，不得照抄原题选项，不得与「已有题目」相同或高度相似。
+                3. 只能依据「文档片段」出题，文档片段之外的内容一律不得引用。
+                4. explanation 写明依据：【正确原因】与干扰项分析，须与文档片段一致。
+
+                # 输出格式（仅输出JSON，quizzes 只包含 1 题）
+                {"deckTitle":"10字以内主题","quizzes":[{"type":"{TYPE}","question":"...","options":[...],"correctAnswer":"...","explanation":"【正确原因】...【干扰项分析】...","difficulty":"basic"}]}
+                """
+                .replace("{COMMON_RULES}", buildCommonRules())
+                .replace("{SUBJECT_RULES}", subjectRules)
+                .replace("{TYPE_HINT}", typeHint)
+                .replace("{TYPE}", resolvedType);
     }
 
     private List<Quiz> parseExamQuizzes(String llmResponse, Long docId, Long userId,

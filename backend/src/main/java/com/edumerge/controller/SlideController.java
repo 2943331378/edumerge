@@ -224,6 +224,10 @@ public class SlideController {
     @PostMapping("/{slideId}/retry")
     public Result<Map<String, Object>> retry(@PathVariable Long slideId,
                                              @RequestBody(required = false) SlideRetryRequest req) {
+        slideService.verifyOwnership(slideId);
+        if (!slidesEnabled) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "演示文稿生成已暂停，已有内容仍可查看");
+        }
         List<Integer> pageIndexes = null;
         if (req != null && req.getPageIndexes() != null && !req.getPageIndexes().isEmpty()) {
             pageIndexes = req.getPageIndexes();

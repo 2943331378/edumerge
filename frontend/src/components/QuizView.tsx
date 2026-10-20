@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import type { DeckRecord, QuizItem, QuizAttemptRecord, WeaknessItem } from "@/lib/api";
 import { listDecks, listQuizzesByDeck, generateQuizzes as generateApi, deleteDeck, saveQuizAttempt, listQuizAttempts, updateQuiz, deleteQuiz, listWeakness, listWeaknessBySubject } from "@/lib/api";
 import { ErrorBookView } from "@/components/ErrorBookView";
+import { generateQuizVariations, variationDeckId } from "@/lib/quizVariation";
 import { EssayView } from "@/components/EssayView";
 import { ExamSimulatorView } from "@/components/ExamSimulatorView";
 import { QuizVerifyBadge } from "@/components/QuizVerifyBadge";
@@ -182,6 +183,15 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
   const [editQuizForm, setEditQuizForm] = useState({ question: "", options: "", answer: "", explanation: "" });
   const [saving, setSaving] = useState(false);
   const [showErrorBook, setShowErrorBook] = useState(false);
+  useEffect(() => {
+    if (docId == null || subjectId != null) return;
+    try {
+      if (sessionStorage.getItem("edumerge_open_error_book") === String(docId)) {
+        sessionStorage.removeItem("edumerge_open_error_book");
+        setShowErrorBook(true);
+      }
+    } catch { /* storage 不可用时仍可从工具栏进入 */ }
+  }, [docId, subjectId]);
   const [showEssay, setShowEssay] = useState(false);
   const [showExam, setShowExam] = useState(false);
 
@@ -553,6 +563,45 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
       }
     }
   };
+  /**
+   * 错题本单题变式：复用整组生成的同一生命周期（begin/finish、sessionCache generating、
+   * 跨挂载注册表取消、重复触发提示）。完成后刷新卡组并直接打开新卡组进入答题评分流程。
+   */
+  const runVariation = async (quizId: number) => {
+    if (!docId || subjectId) return; // 变式仅文档模式
+    const controller = beginGeneration();
+    if (!controller) return;
+    setIsGenerating(true);
+    let failed = false;
+    try {
+      const created = await generateQuizVariations({ docId, errorQuizIds: [quizId], signal: controller.signal });
+      if (!isCurrent(controller)) return; // 已取消或被新一轮取代
+      onGenerated?.(); // 缓存层：completedSteps 更新（跨挂载仍生效）
+      if (!isMounted()) return; // 视图层只对挂载中的实例生效
+      const fresh = await listDecks(docId, "QUIZ");
+      if (!isMounted() || !isCurrent(controller)) return;
+      queryClient.setQueryData<QuizOverview>(quizKey, (prev) =>
+        prev ? { ...prev, decks: fresh } : { decks: fresh, attempts: EMPTY_ATTEMPTS, weakness: EMPTY_WEAKNESS },
+      );
+      const deckId = variationDeckId(created);
+      const target = deckId != null ? fresh.find((d) => d.id === deckId) : undefined;
+      if (!target) throw new Error("变式题卡组未找到");
+      setShowErrorBook(false);
+      await enterDeck(target);
+      toast.success("变式题已生成，开始作答");
+    } catch (err) {
+      if (isCurrent(controller) && (err as Error).name !== "AbortError") {
+        failed = true;
+        toast.error("变式题生成失败，请稍后重试");
+      }
+    } finally {
+      if (finishGeneration(controller, { failed })) {
+        onTriggerConsumed?.();
+        if (isMounted()) setIsGenerating(false);
+      }
+    }
+  };
+
   handleGenerateRef.current = handleGenerate;
 
   // 生成任务在本视图卸载期间完成时（缓存 generating 翻转）→ 自动刷新题组列表
@@ -662,7 +711,16 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
 
   // ═══════════════ 错题本视图 ═══════════════
   if (showErrorBook) {
-    return <ErrorBookView docId={docId} onBack={() => setShowErrorBook(false)} onContextChange={onContextChange} />;
+    return (
+      <ErrorBookView
+        docId={docId}
+        onBack={() => setShowErrorBook(false)}
+        onContextChange={onContextChange}
+        onGenerateVariation={docId && !subjectId ? (quizId) => { void runVariation(quizId); } : undefined}
+        variationBusy={generating || isGenerating}
+        onCancelVariation={cancelGeneration}
+      />
+    );
   }
 
   // ═══════════════ 主观题练习视图 ═══════════════

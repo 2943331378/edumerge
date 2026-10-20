@@ -4,6 +4,7 @@ import com.edumerge.entity.CardDeck;
 import com.edumerge.entity.Quiz;
 import com.edumerge.mapper.QuizMapper;
 import com.edumerge.service.CardDeckService;
+import com.edumerge.service.SectionAttributionService;
 import com.edumerge.store.MilvusEmbeddingStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.embedding.Embedding;
@@ -40,6 +41,9 @@ class AiQuizGeneratorTest {
 
     @Mock
     private CardDeckService cardDeckService;
+
+    @Mock
+    private SectionAttributionService sectionAttributionService;
 
     @Mock
     private EmbeddingModel embeddingModel;

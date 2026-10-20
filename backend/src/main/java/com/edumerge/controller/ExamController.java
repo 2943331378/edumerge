@@ -12,6 +12,7 @@ import com.edumerge.service.DocumentOutlineService;
 import com.edumerge.service.DocumentService;
 import com.edumerge.service.SectionCoverageService;
 import com.edumerge.service.StudyProfileService;
+import com.edumerge.service.TodayTaskService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
@@ -34,6 +35,7 @@ public class ExamController {
     private final SectionCoverageService sectionCoverageService;
     private final ChapterGenerateService chapterGenerateService;
     private final DocumentOutlineService outlineService;
+    private final TodayTaskService todayTaskService;
 
     // ===== 学习档案 (study-profile) =====
 
@@ -106,15 +108,9 @@ public class ExamController {
     @GetMapping("/today")
     public Result<Map<String, Object>> getTodayTasks(
             @RequestParam(required = false) Long docId) {
-        Long userId = SecurityUtils.getCurrentUserId();
-        // Phase 1: 基础版本 — 返回到期卡片数 + 薄弱章节
-        // 后续 Phase 2 会加入更丰富的今日任务计算
-        Map<String, Object> today = new java.util.LinkedHashMap<>();
-        today.put("message", "今日任务功能将在 Phase 2 完善");
-        today.put("userId", userId);
         if (docId != null) {
-            today.put("docId", docId);
+            documentService.verifyOwnership(docId);
         }
-        return Result.success(today);
+        return Result.success(todayTaskService.getTodayTasks(docId));
     }
 }

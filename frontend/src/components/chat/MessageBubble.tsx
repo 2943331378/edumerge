@@ -21,6 +21,7 @@ import { ClarifyPart } from "./ClarifyPart";
 import { DrillPart } from "./DrillPart";
 import { renderWithCitations } from "./citation-utils";
 import { MermaidDiagram } from "@/components/MermaidDiagram";
+import { hasTrustworthyScore } from "@/lib/source";
 
 export interface SourceRef {
   index: number;
@@ -28,6 +29,8 @@ export interface SourceRef {
   chunkIndex: number;
   content: string;
   score: number;
+  /** 检索模式；lexical_fallback 时 score 仅为占位值，不得展示为相关度 */
+  retrievalMode?: string | null;
 }
 
 export interface PartData {
@@ -135,11 +138,12 @@ function scoreLabel(score: number): string {
   return "部分相关";
 }
 
-/** 从 sources 聚合置信度 */
+/** 从 sources 聚合置信度（仅统计可信 score；降级结果不参与） */
 function overallConfidence(sources?: SourceRef[]): { label: string; color: string; level: "high" | "medium" | "low" } | null {
-  if (!sources || sources.length === 0) return null;
-  const max = Math.max(...sources.map((s) => s.score));
-  const avg = sources.reduce((a, b) => a + b.score, 0) / sources.length;
+  const scored = sources?.filter(hasTrustworthyScore) ?? [];
+  if (scored.length === 0) return null;
+  const max = Math.max(...scored.map((s) => s.score));
+  const avg = scored.reduce((a, b) => a + b.score, 0) / scored.length;
   if (max >= 0.85 && avg >= 0.75) return { label: "依据充分", color: "text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/30", level: "high" };
   if (max >= 0.75) return { label: "依据一般", color: "text-amber-600 bg-amber-50 dark:text-amber-400 dark:bg-amber-950/30", level: "medium" };
   return { label: "依据不足", color: "text-slate-500 bg-slate-100 dark:text-slate-400 dark:bg-slate-900/30", level: "low" };
@@ -310,7 +314,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
               if (!result) return null;
               try {
                 const parsed = JSON.parse(result);
-                if (parsed.action) return <ActionCard key={i} action={parsed.action} targetId={parsed.targetId} />;
+                if (parsed.action) return <ActionCard key={i} action={parsed.action} targetId={parsed.targetId} docId={docId} />;
               } catch { /* not a navigation action */ }
               return null;
             })}
@@ -504,12 +508,16 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                           <span className="font-medium text-foreground/80">
                             来源 {s.index}
                           </span>
-                          <span className={cn(
-                            "text-[11px]",
-                            s.score >= 0.9 ? "text-emerald-500" : s.score >= 0.75 ? "text-amber-500" : "text-muted-foreground",
-                          )}>
-                            {scoreLabel(s.score)}
-                          </span>
+                          {hasTrustworthyScore(s) ? (
+                            <span className={cn(
+                              "text-[11px]",
+                              s.score >= 0.9 ? "text-emerald-500" : s.score >= 0.75 ? "text-amber-500" : "text-muted-foreground",
+                            )}>
+                              {scoreLabel(s.score)}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">原文匹配</span>
+                          )}
                         </div>
                         <p className="text-muted-foreground leading-relaxed line-clamp-3">
                           {s.content}

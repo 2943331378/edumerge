@@ -860,7 +860,8 @@ public class AiRagService {
             TextSegment s = m.embedded();
             sources.add(new SourceReference(i + 1,
                     s.metadata().getString("document_id"),
-                    s.metadata().getInteger("chunk_index"), s.text(), m.score()));
+                    s.metadata().getInteger("chunk_index"), s.text(), m.score(),
+                    RetrievalMeta.isLexicalFallback(s) ? RetrievalMeta.MODE_LEXICAL_FALLBACK : "semantic"));
         }
         return sources;
     }
@@ -886,16 +887,22 @@ public class AiRagService {
     public static class SourceReference {
         private final int index;
         private final String documentId;
-        private final int chunkIndex;
+        private final Integer chunkIndex;
         private final String content;
         private final double score;
-        public SourceReference(int idx, String did, int ci, String c, double s) {
+        private final String retrievalMode;
+        public SourceReference(int idx, String did, Integer ci, String c, double s) {
+            this(idx, did, ci, c, s, "semantic");
+        }
+        public SourceReference(int idx, String did, Integer ci, String c, double s, String mode) {
             this.index = idx; this.documentId = did; this.chunkIndex = ci; this.content = c; this.score = s;
+            this.retrievalMode = mode;
         }
         public int getIndex() { return index; }
         public String getDocumentId() { return documentId; }
-        public int getChunkIndex() { return chunkIndex; }
+        public Integer getChunkIndex() { return chunkIndex; }
         public String getContent() { return content; }
         public double getScore() { return score; }
+        public String getRetrievalMode() { return retrievalMode; }
     }
 }

@@ -57,4 +57,39 @@ public class ChatContextResponse {
         private Long docId;
         private LocalDateTime createdAt;
     }
+
+    // ═══════ A2 记忆透明: 来源溯源 DTO ═══════
+
+    /** status: AVAILABLE 来源可查看 / SOURCE_DELETED 来源已删除或不可访问 / NO_SOURCE 无可追溯来源 */
+    @Data
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class MemorySourceResponse {
+        private Long memoryId;
+        /** QUIZ_ATTEMPT / FLASHCARD / CHAT_HISTORY，无来源时为 null */
+        private String sourceType;
+        private String status;
+        private String summary;
+        private LocalDateTime sourceCreatedAt;
+        /** 来源所属文档（用于跳转对应学习步骤），无则 null */
+        private Long docId;
+        /** 最多 5 条 */
+        private List<SourceItem> items;
+    }
+
+    @Data
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class SourceItem {
+        /** 题干 / 卡片问题 / 用户提问 */
+        private String prompt;
+        /** 用户作答 / 导师回复摘要 */
+        private String answer;
+        /** 参考答案 */
+        private String reference;
+        /** 解析 / 用户反馈原因 */
+        private String note;
+    }
 }

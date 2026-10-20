@@ -1,6 +1,9 @@
 package com.edumerge.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.AsyncContext;
+import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.AsyncListener;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,7 +20,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -97,16 +103,22 @@ public class RateLimitFilter extends OncePerRequestFilter {
      * 改动端点时请同步这里；{@code RateLimitFilterTest} 会校验真实路径能被命中。
      */
     private static final List<java.util.regex.Pattern> AI_ENDPOINTS = List.of(
-            // ===== 对话类（SSE 与同步同路径）=====
+            // ===== 对话类（真实 SSE 路由：LearningChatController 挂 /chat，TutorChatController 挂 /chat/v2）=====
+            java.util.regex.Pattern.compile("^POST /chat/stream$"),
+            java.util.regex.Pattern.compile("^POST /chat/v2/stream$"),
+            java.util.regex.Pattern.compile("^POST /chat/v2/actions/confirm$"),
+            java.util.regex.Pattern.compile("^POST /rag/chat$"),
+            // 老路径兼容（保留一个发布周期，见 AGENTS.md API 版本化策略）
             java.util.regex.Pattern.compile("^POST /chat$"),
             java.util.regex.Pattern.compile("^POST /chat/v2$"),
-            java.util.regex.Pattern.compile("^POST /rag/chat$"),
-            // ===== 内容生成 =====
+            // ===== 内容生成（真实 SSE 路由：/notes/stream、/mindmap/stream、/slides/stream）=====
             java.util.regex.Pattern.compile("^POST /quizzes/generate$"),
             java.util.regex.Pattern.compile("^POST /flashcards/generate$"),
-            java.util.regex.Pattern.compile("^POST /notes(/generate)?$"),
-            java.util.regex.Pattern.compile("^POST /mindmap(/generate)?$"),
-            java.util.regex.Pattern.compile("^POST /slides$"),
+            java.util.regex.Pattern.compile("^POST /notes(/generate|/stream)?$"),
+            java.util.regex.Pattern.compile("^POST /mindmap(/generate|/stream)?$"),
+            java.util.regex.Pattern.compile("^POST /slides(/stream)?$"),
+            // 幻灯片失败重试会重新调用模型
+            java.util.regex.Pattern.compile("^POST /slides/[^/]+/retry$"),
             java.util.regex.Pattern.compile("^POST /lectures(/.*)?$"),
             java.util.regex.Pattern.compile("^POST /essays/.+$"),
             java.util.regex.Pattern.compile("^POST /flownote/extract$"),
@@ -119,12 +131,34 @@ public class RateLimitFilter extends OncePerRequestFilter {
             java.util.regex.Pattern.compile("^POST /documents/ai-generate(/.*)?$"),
             java.util.regex.Pattern.compile("^POST /documents/[^/]+/outline/regenerate$"),
             // ===== 学习诊断 Agent（内部会发起模型调用）=====
-            java.util.regex.Pattern.compile("^POST /agent$")
+            java.util.regex.Pattern.compile("^POST /agent(/plan)?$")
     );
 
     /** 用户级 AI 日配额（0 或负数 = 关闭） */
     @org.springframework.beans.factory.annotation.Value("${app.ai.quota.daily-calls:300}")
     private int aiDailyQuota;
+
+    /**
+     * 全局实例级 AI 并发上限（同一进程内同时进行中的 AI 请求数，SSE 计入直到流真正结束）。
+     * 0 或负数 = 关闭。默认 2：生产 ECS 内存约 2GB，并发过多会 OOM 且拖慢所有用户。
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.ai.max-concurrent-requests:2}")
+    private int aiMaxConcurrentRequests = 2;
+
+    /** 并发门闸（惰性创建；容量变化时重建，仅测试/热更新场景会发生） */
+    private AiConcurrencyGate aiGate;
+
+    private synchronized AiConcurrencyGate concurrencyGate() {
+        if (aiGate == null || aiGate.capacity() != aiMaxConcurrentRequests) {
+            aiGate = new AiConcurrencyGate(aiMaxConcurrentRequests);
+        }
+        return aiGate;
+    }
+
+    /** 当前进行中的 AI 请求数（测试与观测用） */
+    synchronized int aiInFlightRequests() {
+        return aiGate == null ? 0 : aiGate.inFlight();
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -148,17 +182,77 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        // 第二层：AI 端点的用户级自然日配额（防"合法但烧钱"的调用量）
+        // 第二层：AI 端点（仅已登录用户；匿名交给安全链返回 401）。
+        // 顺序：先占全局并发槽，再扣用户级日配额。并发被拒时尚未扣配额，系统忙不消耗用户当日次数。
+        AiConcurrencyGate.Slot slot = null;
         if (isAiEndpoint(endpoint)) {
             Long userId = currentUserId();
-            if (userId != null && !tryAcquireDailyAiQuota(userId)) {
-                log.warn("[AI配额] userId={} 今日 AI 调用已达上限 {}: {}", userId, aiDailyQuota, endpoint);
-                sendTooManyRequests(response, "今日 AI 生成次数已达上限，请明天再试");
-                return;
+            if (userId != null) {
+                if (aiMaxConcurrentRequests > 0) {
+                    slot = concurrencyGate().tryAcquire(System.currentTimeMillis());
+                    if (slot == null) {
+                        log.warn("[AI并发] userId={} 全局 AI 并发已达上限 {}: {}", userId, aiMaxConcurrentRequests, endpoint);
+                        response.setHeader("Retry-After", "5");
+                        sendTooManyRequests(response, "AI 助手当前同时处理的请求较多，请 5 秒后再试");
+                        return;
+                    }
+                }
+                boolean allowed;
+                try {
+                    allowed = tryAcquireDailyAiQuota(userId);
+                } catch (RuntimeException e) {
+                    if (slot != null) slot.release();
+                    throw e;
+                }
+                if (!allowed) {
+                    if (slot != null) slot.release();
+                    log.warn("[AI配额] userId={} 今日 AI 调用已达上限 {}: {}", userId, aiDailyQuota, endpoint);
+                    sendTooManyRequests(response, "今日 AI 生成次数已达上限，请明天再试");
+                    return;
+                }
             }
         }
 
-        filterChain.doFilter(request, response);
+        proceed(request, response, filterChain, slot);
+    }
+
+    /**
+     * 放行并管理并发槽位的生命周期。
+     *
+     * <p>同步请求：返回（或抛异常）即释放。SSE 等异步请求：{@code doFilter} 返回时业务线程已退出，
+     * 但流仍在推送，槽位必须交给 {@link AsyncListener}，在 complete / error / timeout 时才释放。
+     */
+    private void proceed(HttpServletRequest request, HttpServletResponse response,
+                         FilterChain chain, AiConcurrencyGate.Slot slot) throws ServletException, IOException {
+        if (slot == null) {
+            chain.doFilter(request, response);
+            return;
+        }
+        try {
+            chain.doFilter(request, response);
+        } finally {
+            if (!(request.isAsyncStarted() && attachAsyncRelease(request, slot))) {
+                slot.release();
+            }
+        }
+    }
+
+    /**
+     * 把槽位释放挂到异步上下文上。返回 false 表示挂载失败，调用方需立即释放（不泄漏）。
+     */
+    private boolean attachAsyncRelease(HttpServletRequest request, AiConcurrencyGate.Slot slot) {
+        try {
+            AsyncContext asyncContext = request.getAsyncContext();
+            asyncContext.addListener(new SlotReleasingAsyncListener(slot));
+            // 注册竞态：若挂载期间异步已经结束，监听器可能不再触发，这里兜底释放（release 幂等）
+            if (!request.isAsyncStarted()) {
+                slot.release();
+            }
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("[AI并发] 异步监听注册失败，立即释放并发槽: {}", e.toString());
+            return false;
+        }
     }
 
     /** 该端点是否消耗模型 token（决定是否计入用户级日配额） */
@@ -298,6 +392,108 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 }
             }
             return count.incrementAndGet() <= maxRequests;
+        }
+    }
+
+    /**
+     * 异步生命周期监听：complete / error / timeout 释放槽位。
+     * 容器在同一请求再次 startAsync 时不会沿用旧监听器，因此 onStartAsync 中要在新上下文上重新挂载。
+     */
+    static final class SlotReleasingAsyncListener implements AsyncListener {
+        private final AiConcurrencyGate.Slot slot;
+
+        SlotReleasingAsyncListener(AiConcurrencyGate.Slot slot) {
+            this.slot = slot;
+        }
+
+        @Override
+        public void onComplete(AsyncEvent event) {
+            slot.release();
+        }
+
+        @Override
+        public void onTimeout(AsyncEvent event) {
+            slot.release();
+        }
+
+        @Override
+        public void onError(AsyncEvent event) {
+            slot.release();
+        }
+
+        @Override
+        public void onStartAsync(AsyncEvent event) {
+            try {
+                event.getAsyncContext().addListener(this);
+            } catch (RuntimeException e) {
+                log.warn("[AI并发] 重新挂载异步监听失败，立即释放并发槽: {}", e.toString());
+                slot.release();
+            }
+        }
+    }
+
+    /**
+     * 全局 AI 并发门闸：Semaphore 计数 + 持有槽位集合。
+     * 槽位超过 {@link #MAX_HOLD_MS} 仍未释放（异常路径漏网）时，在下一次拒绝时惰性回收，避免永久占满。
+     */
+    static final class AiConcurrencyGate {
+        /** 长于最长 SSE 超时（讲解文稿 30 分钟） */
+        static final long MAX_HOLD_MS = 40 * 60_000L;
+
+        private final int capacity;
+        private final Semaphore permits;
+        private final Set<Slot> held = ConcurrentHashMap.newKeySet();
+
+        AiConcurrencyGate(int capacity) {
+            this.capacity = capacity;
+            this.permits = new Semaphore(capacity);
+        }
+
+        int capacity() {
+            return capacity;
+        }
+
+        int inFlight() {
+            return capacity - permits.availablePermits();
+        }
+
+        /** 获取一个槽位；已满返回 null（不阻塞） */
+        Slot tryAcquire(long now) {
+            if (!permits.tryAcquire()) {
+                reclaimExpired(now);
+                if (!permits.tryAcquire()) {
+                    return null;
+                }
+            }
+            Slot slot = new Slot(now);
+            held.add(slot);
+            return slot;
+        }
+
+        private void reclaimExpired(long now) {
+            for (Slot slot : held) {
+                if (now - slot.acquiredAt > MAX_HOLD_MS) {
+                    log.warn("[AI并发] 并发槽持有超过 {} 分钟仍未释放，强制回收", MAX_HOLD_MS / 60_000);
+                    slot.release();
+                }
+            }
+        }
+
+        /** 单个槽位；release 幂等（AtomicBoolean CAS），多条结束路径重复调用只归还一次 */
+        final class Slot {
+            private final long acquiredAt;
+            private final AtomicBoolean released = new AtomicBoolean(false);
+
+            Slot(long acquiredAt) {
+                this.acquiredAt = acquiredAt;
+            }
+
+            void release() {
+                if (released.compareAndSet(false, true)) {
+                    held.remove(this);
+                    permits.release();
+                }
+            }
         }
     }
 

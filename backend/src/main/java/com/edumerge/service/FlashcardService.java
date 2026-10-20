@@ -171,7 +171,6 @@ public class FlashcardService {
      * @return 生成的卡片列表
      * @throws IllegalArgumentException 参数校验失败
      */
-    @Transactional
     @CacheEvict(cacheNames = {"dashboard", "stats"}, allEntries = true)
     public List<Flashcard> generate(String docIdStr, String docUuid, String sessionIdStr, String sectionContext, Integer startChunk, Integer endChunk) {
         // sessionId 优先: 解析为 docId + docUuid
@@ -207,7 +206,6 @@ public class FlashcardService {
      * 学科级生成：创建一个跨文档学科卡组，逐文档扇出生成写入同一卡组。
      * 卡片保留各自真实 docId（SM-2 复习日志链路不受影响），卡组挂 subjectId。
      */
-    @Transactional
     @CacheEvict(cacheNames = {"dashboard", "stats"}, allEntries = true)
     public List<Flashcard> generateForSubject(Long subjectId) {
         com.edumerge.entity.Subject subject = subjectService.verifyOwnership(subjectId);

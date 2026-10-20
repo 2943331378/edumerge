@@ -3,6 +3,7 @@ package com.edumerge.ai;
 import com.edumerge.entity.Flashcard;
 import com.edumerge.mapper.FlashcardMapper;
 import com.edumerge.service.CardDeckService;
+import com.edumerge.service.SectionAttributionService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
@@ -34,6 +35,9 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
 
     @Autowired
     private CardDeckService cardDeckService;
+
+    @Autowired
+    private SectionAttributionService sectionAttributionService;
 
     /** 根据文档内容自动生成学习卡片 (并行分批生成, 总耗时减半) */
     public List<Flashcard> generate(Long docId, Long userId, String docUuid, List<String> existingQuestions, String sectionContext, Integer startChunk, Integer endChunk) {
@@ -74,7 +78,9 @@ public class AiFlashcardGenerator extends AiGeneratorBase {
 
         String deckTitle = extractDeckTitle(llmResponse);
         Long deckId = cardDeckService.create(docId, "FLASHCARD", deckTitle).getId();
-        return parseAndSave(llmResponse, docId, userId, deckId, m);
+        List<Flashcard> generated = parseAndSave(llmResponse, docId, userId, deckId, m);
+        sectionAttributionService.attributeCards(docId, userId, deckId, generated, sectionContext, startChunk, endChunk);
+        return generated;
     }
 
     /**

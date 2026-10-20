@@ -11,6 +11,8 @@ import com.edumerge.mapper.QuizAttemptMapper;
 import com.edumerge.mapper.MasteredQuizMapper;
 import com.edumerge.mapper.QuizMapper;
 import com.edumerge.entity.MasteredQuiz;
+import com.edumerge.entity.SectionCoverage;
+import com.edumerge.common.util.TitleUtils;
 import com.edumerge.security.SecurityUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -42,6 +45,9 @@ public class QuizService {
     private final LearnerMemoryService learnerMemoryService;
     private final SubjectService subjectService;
     private final ObjectMapper objectMapper;
+    private final SectionCoverageService sectionCoverageService;
+    private final TransactionTemplate transactionTemplate;
+    private final SectionAttributionService sectionAttributionService;
 
     @Autowired
     public QuizService(QuizMapper quizMapper,
@@ -55,7 +61,13 @@ public class QuizService {
                        StatsService statsService,
                        LearnerMemoryService learnerMemoryService,
                        SubjectService subjectService,
-                       ObjectMapper objectMapper) {
+                       ObjectMapper objectMapper,
+                       SectionCoverageService sectionCoverageService,
+                       TransactionTemplate transactionTemplate,
+                       SectionAttributionService sectionAttributionService) {
+        this.sectionAttributionService = sectionAttributionService;
+        this.sectionCoverageService = sectionCoverageService;
+        this.transactionTemplate = transactionTemplate;
         this.quizMapper = quizMapper;
         this.quizAttemptMapper = quizAttemptMapper;
         this.masteredQuizMapper = masteredQuizMapper;
@@ -200,7 +212,6 @@ public class QuizService {
      * @return 生成的测试题列表
      * @throws IllegalArgumentException 参数校验失败
      */
-    @Transactional
     @CacheEvict(cacheNames = {"dashboard", "stats"}, allEntries = true)
     public List<Quiz> generate(String docIdStr, String docUuid, String sessionIdStr, String sectionContext, Integer startChunk, Integer endChunk) {
         // sessionId 优先: 解析为 docId + docUuid
@@ -235,7 +246,6 @@ public class QuizService {
      * 学科级生成：创建一个跨文档学科卡组，逐文档扇出生成写入同一卡组。
      * 题目保留各自真实 docId（可追溯），卡组挂 subjectId（混合出题/统计聚合）。
      */
-    @Transactional
     @CacheEvict(cacheNames = {"dashboard", "stats"}, allEntries = true)
     public List<Quiz> generateForSubject(Long subjectId) {
         com.edumerge.entity.Subject subject = subjectService.verifyOwnership(subjectId);
@@ -287,6 +297,183 @@ public class QuizService {
                         .orderByAsc(Quiz::getId)
                         .last("LIMIT 200"))
                 .stream().map(Quiz::getQuestion).filter(Objects::nonNull).toList();
+    }
+
+    // ═══════ 错题变式（B4） ═══════
+
+    /** 单次变式最多种子题数 */
+    public static final int VARIATION_MAX_SEEDS = 5;
+
+    /** 变式计划：短读取阶段产物。之后的 LLM 调用阶段不持有任何 DB 事务。 */
+    record VariationPlan(Long docId, Long userId, String sectionId, String sectionTitle,
+                         Integer startChunk, Integer endChunk,
+                         List<Quiz> seeds, List<String> existingQuestions) {}
+
+    /**
+     * 基于当前用户在本文档的真实错题生成同考点变式题（仅文档模式）。
+     * <ol>
+     *   <li>{@link #prepareVariation}：归属校验 + 错题本/已掌握/章节范围读取（无 LLM、无长事务）</li>
+     *   <li>逐题调用 {@link AiQuizGenerator#generateVariant}（LLM，不持有事务）；重复题干确定性剔除</li>
+     *   <li>{@link #persistVariants}：短事务内建 QUIZ 卡组（挂原题章节）并写题</li>
+     * </ol>
+     * 不写答题记录，不改变错题本与掌握状态；错题回顾统计不受影响。
+     *
+     * @param requestedIds 客户端指定的种子错题（null=自动选取；空列表=4xx）
+     */
+    @CacheEvict(cacheNames = {"dashboard", "stats"}, allEntries = true)
+    public List<Quiz> generateVariations(Long docId, List<Long> requestedIds) {
+        VariationPlan plan = prepareVariation(docId, requestedIds);
+
+        Set<String> seenKeys = new HashSet<>();
+        for (String q : plan.existingQuestions()) seenKeys.add(normalizeQuestionKey(q));
+        for (Quiz seed : plan.seeds()) seenKeys.add(normalizeQuestionKey(seed.getQuestion()));
+
+        List<Quiz> variants = new ArrayList<>();
+        for (Quiz seed : plan.seeds()) {
+            List<Quiz> produced;
+            try {
+                produced = aiQuizGenerator.generateVariant(plan.docId(), plan.userId(), seed,
+                        plan.sectionTitle(), plan.startChunk(), plan.endChunk(), plan.existingQuestions());
+            } catch (Exception e) {
+                // 单题失败不拖垮整批（与学科扇出策略一致）
+                log.warn("错题变式生成失败（跳过该题）: docId={}, quizId={}, err={}", docId, seed.getId(), e.getMessage());
+                continue;
+            }
+            for (Quiz v : produced) {
+                if (v.getQuestion() == null || v.getQuestion().isBlank()) continue;
+                if (!seenKeys.add(normalizeQuestionKey(v.getQuestion()))) {
+                    log.info("错题变式题干与已有题重复，已剔除: docId={}, quizId={}", docId, seed.getId());
+                    continue;
+                }
+                variants.add(v);
+            }
+        }
+        if (variants.isEmpty()) {
+            throw new IllegalStateException("错题变式生成失败：模型未产出可用的新题");
+        }
+        return persistVariants(plan, variants);
+    }
+
+    /**
+     * 短读取：归属 → 错题本（限定本文档自有题、排除已掌握）→ 种子选择 → 同章节约束 → 章节 chunk 范围。
+     * 所有 4xx 校验在此完成，确保 LLM 调用前已拒绝非法请求。
+     */
+    VariationPlan prepareVariation(Long docId, List<Long> requestedIds) {
+        documentService.verifyOwnership(docId); // 非本人文档 → 403
+        Long userId = SecurityUtils.getCurrentUserId();
+        Document doc = documentService.getById(docId);
+        if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {
+            throw new IllegalArgumentException("文档尚未处理完成，无法生成变式题");
+        }
+
+        // 错题本（已限定 QUIZ 类型）按错误次数排序；答题记录里的 quizId 客户端可伪造，故再限定 docId 归属
+        List<Long> errorIds = getErrorBook(docId).stream()
+                .map(m -> (Long) m.get("quizId")).toList();
+        Map<Long, Quiz> byId = new HashMap<>();
+        if (!errorIds.isEmpty()) {
+            for (Quiz q : quizMapper.selectBatchIds(errorIds)) byId.put(q.getId(), q);
+        }
+        Map<Long, Quiz> errorQuizzes = new LinkedHashMap<>();
+        for (Long id : errorIds) {
+            Quiz q = byId.get(id);
+            if (q != null && docId.equals(q.getDocId())) errorQuizzes.put(id, q);
+        }
+        Set<Long> mastered = new HashSet<>(listMasteredQuizIds(docId));
+
+        List<Quiz> seeds;
+        if (requestedIds == null) {
+            // 自动：取错误次数最多的未掌握题，并限定在同一章节
+            List<Quiz> pool = errorQuizzes.values().stream()
+                    .filter(q -> !mastered.contains(q.getId())).toList();
+            if (pool.isEmpty()) {
+                throw new IllegalArgumentException("本文档暂无未掌握的错题，无需生成变式题");
+            }
+            String section = pool.get(0).getSectionId();
+            seeds = pool.stream()
+                    .filter(q -> Objects.equals(q.getSectionId(), section))
+                    .limit(VARIATION_MAX_SEEDS).toList();
+        } else {
+            if (requestedIds.isEmpty()) throw new IllegalArgumentException("请至少选择 1 道错题");
+            Set<Long> distinct = new LinkedHashSet<>();
+            for (Long id : requestedIds) {
+                if (id == null || id <= 0) throw new IllegalArgumentException("错题 ID 非法");
+                distinct.add(id);
+            }
+            if (distinct.size() > VARIATION_MAX_SEEDS) {
+                throw new IllegalArgumentException("单次最多选择 " + VARIATION_MAX_SEEDS + " 道错题");
+            }
+            List<Quiz> chosen = new ArrayList<>();
+            for (Long id : distinct) {
+                Quiz q = errorQuizzes.get(id);
+                if (q == null) throw new IllegalArgumentException("所选题目不在本文档错题本中: " + id);
+                if (!mastered.contains(id)) chosen.add(q);
+            }
+            if (chosen.isEmpty()) throw new IllegalArgumentException("所选错题均已掌握，无需生成变式题");
+            seeds = chosen;
+        }
+
+        // 同章节约束：一次变式只落到一个章节卡组（null 视为一个独立分组）
+        if (seeds.stream().map(Quiz::getSectionId).distinct().count() > 1) {
+            throw new IllegalArgumentException("一次变式请选择同一章节的错题");
+        }
+
+        String sectionId = seeds.get(0).getSectionId();
+        if (sectionId != null && sectionId.isBlank()) sectionId = null;
+        String sectionTitle = null;
+        Integer startChunk = null;
+        Integer endChunk = null;
+        if (sectionId != null) {
+            // 章节 chunk 范围只来自 section_coverage（本文档 + 该章节）；缺失则不给范围，不做跨章检索
+            SectionCoverage cov = sectionCoverageService.getByDocAndSection(docId, sectionId);
+            if (cov != null) {
+                sectionTitle = cov.getSectionTitle();
+                Integer s = cov.getStartChunk();
+                Integer e = cov.getEndChunk();
+                if (s != null && e != null && s >= 0 && e >= s) {
+                    startChunk = s;
+                    endChunk = e;
+                }
+            }
+        }
+
+        if (sectionId != null && (startChunk == null || endChunk == null)) {
+            SectionAttributionService.SectionScope scope = sectionAttributionService.findScope(docId, sectionId);
+            if (scope != null) {
+                sectionTitle = scope.title();
+                startChunk = scope.startChunk();
+                endChunk = scope.endChunk();
+            }
+        }
+        return new VariationPlan(docId, userId, sectionId, sectionTitle, startChunk, endChunk,
+                seeds, listExistingQuestions(docId));
+    }
+
+    /** 短事务落库：QUIZ 卡组挂原题章节，题目与卡组 sectionId 同步 */
+    private List<Quiz> persistVariants(VariationPlan plan, List<Quiz> variants) {
+        String base = plan.sectionTitle() != null && !plan.sectionTitle().isBlank() ? plan.sectionTitle() : "错题";
+        String title = base + " · 变式题 " + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm"));
+        return transactionTemplate.execute(status -> {
+            CardDeck deck = CardDeck.builder()
+                    .docId(plan.docId())
+                    .title(TitleUtils.sanitize(title, TitleUtils.DB_TITLE_MAX))
+                    .type("QUIZ")
+                    .sectionId(plan.sectionId())
+                    .createdAt(LocalDateTime.now())
+                    .build();
+            cardDeckMapper.insert(deck);
+            for (Quiz v : variants) {
+                v.setDeckId(deck.getId());
+                v.setSectionId(plan.sectionId());
+            }
+            quizMapper.insert(variants, 50);
+            log.info("错题变式写入完成: docId={}, deckId={}, 题数={}", plan.docId(), deck.getId(), variants.size());
+            return variants;
+        });
+    }
+
+    /** 题干去重键：忽略空白与大小写（仅确定性的完全相同题干判定） */
+    static String normalizeQuestionKey(String question) {
+        return question == null ? "" : question.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
     // ═══════ 答题记录 ═══════
@@ -475,6 +662,41 @@ public class QuizService {
         return buildErrorBook(listQuizAttemptsBySubject(subjectId));
     }
 
+    /**
+     * 当前用户未掌握的错题（仅正式 QUIZ 作答、仅自有题目、未删除），按错误次数降序后截断。
+     * 截断发生在全部过滤之后，调用方不得从已截断的 dashboard 结果中再过滤。
+     *
+     * @param docId 可选；非 null 时只保留题目真实归属该文档的错题（subject 级作答的 attempt.docId 为 null，按题目 docId 过滤）
+     * @param limit 返回上限，服务端钳制到 [1, 50]
+     * @return 每项含 quizId, question, docId, errorCount 等（与 getErrorBook 同结构）
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listUnmasteredErrors(Long docId, int limit) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        Set<Long> masteredIds = masteredQuizMapper.selectList(
+                        new LambdaQueryWrapper<MasteredQuiz>()
+                                .eq(MasteredQuiz::getUserId, userId)
+                                .select(MasteredQuiz::getQuizId))
+                .stream().map(MasteredQuiz::getQuizId).collect(Collectors.toSet());
+        int cap = Math.min(Math.max(limit, 1), 50);
+        return buildErrorBook(listQuizAttemptsForErrors()).stream()
+                .filter(m -> m.get("docId") != null)
+                .filter(m -> docId == null || docId.equals(m.get("docId")))
+                .filter(m -> !masteredIds.contains((Long) m.get("quizId")))
+                .limit(cap)
+                .toList();
+    }
+
+    /** 错题聚合只需要 id 与 answer_details，避免加载整行 */
+    private List<QuizAttempt> listQuizAttemptsForErrors() {
+        Long userId = SecurityUtils.getCurrentUserId();
+        return quizAttemptMapper.selectList(
+                new LambdaQueryWrapper<QuizAttempt>()
+                        .select(QuizAttempt::getId, QuizAttempt::getAnswerDetails)
+                        .eq(QuizAttempt::getUserId, userId)
+                        .eq(QuizAttempt::getAttemptType, "QUIZ"));
+    }
+
     private List<QuizAttempt> listQuizAttemptsByDoc(Long docId) {
         Long userId = SecurityUtils.getCurrentUserId();
         return quizAttemptMapper.selectList(
@@ -496,6 +718,7 @@ public class QuizService {
     }
 
     private List<Map<String, Object>> buildErrorBook(List<QuizAttempt> attempts) {
+        Long userId = SecurityUtils.getCurrentUserId();
 
         // 统计每道题的错误次数
         Map<Long, int[]> errorMap = new LinkedHashMap<>();
@@ -528,9 +751,12 @@ public class QuizService {
         List<Map<String, Object>> result = new ArrayList<>();
         for (Map.Entry<Long, int[]> entry : errorMap.entrySet()) {
             Quiz quiz = quizMap.get(entry.getKey());
-            if (quiz == null) continue;
+            // 只允许本人题目进入错题本：answer_details 中的 quizId 可被伪造，不能信任
+            if (quiz == null || !Objects.equals(quiz.getUserId(), userId)) continue;
+            if (quiz.getDeleted() != null && quiz.getDeleted() != 0) continue;
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("quizId", quiz.getId());
+            item.put("docId", quiz.getDocId());
             item.put("question", quiz.getQuestion());
             item.put("options", quiz.getOptions());
             item.put("answer", quiz.getAnswer());

@@ -1,6 +1,7 @@
 package com.edumerge.ai.tutor;
 
 import com.edumerge.ai.AiRagService;
+import com.edumerge.ai.CitationSources;
 import com.edumerge.entity.ChatHistory;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.DocumentOutline;
@@ -425,15 +426,6 @@ public class TutorRuntime {
     }
 
     private List<Map<String, Object>> buildSources(List<EmbeddingMatch<TextSegment>> matches) {
-        List<Map<String, Object>> sources = new ArrayList<>();
-        for (int i = 0; i < matches.size(); i++) {
-            EmbeddingMatch<TextSegment> m = matches.get(i);
-            Map<String, Object> source = new LinkedHashMap<>();
-            source.put("index", i + 1);
-            source.put("content", m.embedded().text());
-            source.put("score", m.score());
-            sources.add(source);
-        }
-        return sources;
+        return CitationSources.fromMatches(matches);
     }
 }

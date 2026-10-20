@@ -173,15 +173,12 @@ public class TutorChatController {
 
         PendingActionStore.PendingAction action = pendingActionStore.consume(actionId);
         if (action == null) {
-            SseEmitter emitter = new SseEmitter(30_000L);
-            try {
-                emitter.send(SseEmitter.event().data(Map.of("error", "操作已过期，请重新发起")));
-                emitter.send(SseEmitter.event().data("[DONE]"));
-                emitter.complete();
-            } catch (Exception e) {
-                emitter.completeWithError(e);
-            }
-            return emitter;
+            SseStream expiredStream = SseStream.open(30_000L, response);
+            CompletableFuture.runAsync(() -> {
+                expiredStream.send(Map.of("error", "操作已过期，请重新发起"));
+                expiredStream.done();
+            }, asyncExecutor);
+            return expiredStream.emitter();
         }
 
         Long currentUserId = SecurityUtils.getCurrentUserId();

@@ -278,6 +278,10 @@ app:
       # 与 IP 限流互补：IP 限流拦"打得快"，这个拦"一天打几千次"的账单风险。
       daily-calls: ${AI_DAILY_QUOTA:300}
 
+    # 全局（单实例）AI 并发上限：同时进行中的 AI 请求数，SSE 计入直到流结束。
+    # 超限立即 429 + Retry-After: 5，且不消耗用户日配额；0 或负数 = 关闭。仅作用于已登录用户的 AI 端点。
+    max-concurrent-requests: ${AI_MAX_CONCURRENT_REQUESTS:2}
+
     vision:
       base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
       model: qwen-vl-max

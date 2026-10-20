@@ -474,7 +474,12 @@ export default function HomePage() {
     }
     if (docParam) {
       const s = sessions.find((x) => String(x.docId) === docParam);
-      if (s) setActiveSession(s);
+      if (s) {
+        setActiveSession(s);
+        if (params.get("errorBook") === "1") {
+          try { sessionStorage.setItem("edumerge_open_error_book", String(s.docId)); } catch { /* storage 不可用时仍进入测验 */ }
+        }
+      }
     }
     if (stepParam >= 1 && stepParam <= STEPS.length) setCurrentStep(stepParam);
   }, [sessions, setActiveSession, setCurrentStep]);

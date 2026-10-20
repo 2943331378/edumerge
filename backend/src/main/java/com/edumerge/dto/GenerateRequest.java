@@ -37,4 +37,11 @@ public class GenerateRequest {
     // ===== 学科空间扩展字段 =====
     /** 学科空间 ID；有值时走学科级生成（跨文档扇出），docId/docUuid/sessionId 忽略 */
     private Long subjectId;
+
+    // ===== 错题变式扩展字段（仅文档模式）=====
+    /** true=基于本文档真实错题生成同考点变式题；docUuid/sessionId/sectionContext/startChunk/endChunk 在此模式被忽略（服务端自行读取） */
+    private Boolean variateFromErrors;
+
+    /** 种子错题 quizId（可选，1~5 道，须全部属于当前用户本文档错题本）；缺省=服务端自动选取同章节未掌握的高频错题 */
+    private java.util.List<Long> errorQuizIds;
 }

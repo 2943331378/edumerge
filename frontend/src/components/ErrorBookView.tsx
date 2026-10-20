@@ -31,12 +31,19 @@ import {
   AlertTriangle,
   Trophy,
   PlayCircle,
+  Sparkles,
 } from "lucide-react";
 
 interface Props {
   docId: number | null;
   onBack: () => void;
   onContextChange?: (hint: string) => void;
+  /** 单题生成同考点变式题（仅文档模式传入）；生命周期由父视图 QuizView 统一管理 */
+  onGenerateVariation?: (quizId: number) => void;
+  /** 变式/其它生成进行中：禁用入口 */
+  variationBusy?: boolean;
+  /** 取消进行中的生成 */
+  onCancelVariation?: () => void;
 }
 
 const MASTERED_KEY = (docId: number) => `edumerge_mastered_${docId}`;
@@ -71,7 +78,7 @@ function multiCorrectAnswers(item: { answer: string }): string[] {
   return (item.answer || "").split(",").map((s: string) => s.trim()).filter(Boolean);
 }
 
-export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
+export function ErrorBookView({ docId, onBack, onContextChange, onGenerateVariation, variationBusy = false, onCancelVariation }: Props) {
   const [items, setItems] = useState<ErrorBookItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -724,6 +731,26 @@ export function ErrorBookView({ docId, onBack, onContextChange }: Props) {
                   </Button>
                 )}
               </>
+            )}
+            {current && onGenerateVariation && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-lg text-xs h-8 max-md:min-h-[44px]"
+                disabled={variationBusy}
+                title="基于本题考点生成换数据/换问法的新题，完成后自动进入作答"
+                onClick={() => onGenerateVariation(current.quizId)}
+              >
+                {variationBusy
+                  ? <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                  : <Sparkles className="h-3 w-3 mr-1" />}
+                {variationBusy ? "变式题生成中…" : "生成同考点变式题"}
+              </Button>
+            )}
+            {variationBusy && onCancelVariation && (
+              <Button variant="ghost" size="sm" className="rounded-lg text-xs h-8 max-md:min-h-[44px]" onClick={onCancelVariation}>
+                取消
+              </Button>
             )}
             {reviewIdx > 0 && (
               <Button variant="ghost" size="sm" className="rounded-lg text-xs h-8" onClick={goPrev}>
