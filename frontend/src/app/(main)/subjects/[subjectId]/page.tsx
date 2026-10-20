@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -9,13 +10,6 @@ import {
   saveQuizAttempt, updateSubject, getDocumentOutline,
   type SubjectRecord, type DocRecord, type ErrorBookItem, type WeaknessItem,
 } from "@/lib/api";
-import { QuizView } from "@/components/QuizView";
-import { FlashcardView } from "@/components/FlashcardView";
-import { MindMapView } from "@/components/MindMapView";
-import { KnowledgeGraphPage } from "@/components/KnowledgeGraphPage";
-import { StudyNoteView } from "@/components/StudyNoteView";
-import { ExamSimulatorView } from "@/components/ExamSimulatorView";
-import { ChatRoom } from "@/components/chat/ChatRoom";
 import { isAnsweredCorrect } from "@/lib/answerJudge";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -36,6 +30,23 @@ const SUBJECT_COLORS = [
   "#c2410c", "#0f766e", "#1d4ed8", "#7c3aed", "#be123c",
   "#a16207", "#15803d", "#0e7490", "#9333ea", "#475569",
 ];
+
+function LazyTabFallback() {
+  return (
+    <div className="flex flex-1 items-center justify-center py-20">
+      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground/50" />
+    </div>
+  );
+}
+
+// 学科 Tab 按需加载：未访问的 Tab 不下载对应 chunk
+const QuizView = dynamic(() => import("@/components/QuizView").then((m) => m.QuizView), { ssr: false, loading: LazyTabFallback });
+const FlashcardView = dynamic(() => import("@/components/FlashcardView").then((m) => m.FlashcardView), { ssr: false, loading: LazyTabFallback });
+const MindMapView = dynamic(() => import("@/components/MindMapView").then((m) => m.MindMapView), { ssr: false, loading: LazyTabFallback });
+const KnowledgeGraphPage = dynamic(() => import("@/components/KnowledgeGraphPage").then((m) => m.KnowledgeGraphPage), { ssr: false, loading: LazyTabFallback });
+const StudyNoteView = dynamic(() => import("@/components/StudyNoteView").then((m) => m.StudyNoteView), { ssr: false, loading: LazyTabFallback });
+const ExamSimulatorView = dynamic(() => import("@/components/ExamSimulatorView").then((m) => m.ExamSimulatorView), { ssr: false, loading: LazyTabFallback });
+const ChatRoom = dynamic(() => import("@/components/chat/ChatRoom").then((m) => m.ChatRoom), { ssr: false, loading: LazyTabFallback });
 
 type TabKey = "docs" | "quiz" | "flashcard" | "mindmap" | "concept" | "note" | "exam" | "chat" | "stats";
 

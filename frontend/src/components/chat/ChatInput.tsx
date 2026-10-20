@@ -13,7 +13,7 @@ const SLASH_COMMANDS = [
   { cmd: "/出题", desc: "生成测验题", apply: (v: string) => v.replace(/^\/出题\s*/, "").trim() || "给我出10道题" },
   { cmd: "/闪卡", desc: "生成记忆闪卡", apply: (v: string) => v.replace(/^\/闪卡\s*/, "").trim() || "帮我生成闪卡" },
   { cmd: "/笔记", desc: "提取考点笔记", apply: (v: string) => v.replace(/^\/笔记\s*/, "").trim() || "帮我生成考点笔记" },
-  { cmd: "/规划", desc: "今日学习计划", apply: (_v: string) => "帮我规划今天的学习" },
+  { cmd: "/规划", desc: "今日学习计划", apply: () => "帮我规划今天的学习" },
 ] as const;
 
 const MODE_COMMANDS: Record<string, string> = {

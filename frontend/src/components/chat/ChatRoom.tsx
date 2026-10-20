@@ -131,7 +131,7 @@ export function ChatRoom({ docUuid, docId, subjectId = null, activityType, conte
       setActiveId(newId);
     })();
     return () => { cancelled = true; };
-  }, [docId, subjectId]);
+  }, [docId, subjectId, activeKey]);
 
   // 活跃会话变化 → 加载历史（带取消机制）
   useEffect(() => {
@@ -156,7 +156,7 @@ export function ChatRoom({ docUuid, docId, subjectId = null, activityType, conte
       if (!cancelled) setHistoryLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [activeId]);
+  }, [activeId, activeKey]);
 
   const handleNewConv = () => {
     const c: Conversation = {
@@ -424,7 +424,7 @@ export function ChatRoom({ docUuid, docId, subjectId = null, activityType, conte
       setLoading(false);
       abortRef.current = null;
     }
-  }, [docUuid, docId, activityType, contextHint, activeId, mode, sectionId]);
+  }, [docUuid, docId, activityType, contextHint, activeId, mode, sectionId, subjectId]);
 
   const handleSend = useCallback((overrideText?: string) => {
     const text = (overrideText ?? input).trim();
@@ -605,10 +605,10 @@ export function ChatRoom({ docUuid, docId, subjectId = null, activityType, conte
                           <span className="flex-1 truncate text-xs" title={c.title}>{titleNode}</span>
                         )}
                         {!isRenaming && (
-                          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 max-md:opacity-100 transition-opacity">
                             <button
                               onClick={(e) => { e.stopPropagation(); setRenamingId(c.id); setRenameTitle(c.title); }}
-                              className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+                              className="p-1.5 max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center rounded hover:bg-muted text-muted-foreground hover:text-foreground"
                               title="重命名"
                               aria-label="重命名"
                             >
@@ -616,7 +616,7 @@ export function ChatRoom({ docUuid, docId, subjectId = null, activityType, conte
                             </button>
                             <button
                               onClick={(e) => handleDeleteConv(e, c.id)}
-                              className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
+                              className="p-1.5 max-md:min-w-[44px] max-md:min-h-[44px] max-md:flex max-md:items-center max-md:justify-center rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
                               title="删除对话"
                               aria-label="删除对话"
                             >

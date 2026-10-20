@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,23 +30,30 @@ export function useConfirmDialog() {
     resolve: ((v: boolean) => void) | null;
   }>({ open: false, opts: { title: "", description: "" }, resolve: null });
 
+  const resolveRef = useRef<((v: boolean) => void) | null>(null);
+
   const confirm = useCallback(
     (opts: ConfirmOptions) =>
       new Promise<boolean>((resolve) => {
+        // 上一个未决确认直接视为取消，避免 Promise 悬挂
+        resolveRef.current?.(false);
+        resolveRef.current = resolve;
         setState({ open: true, opts, resolve });
       }),
     [],
   );
 
   const handleConfirm = useCallback(() => {
-    state.resolve?.(true);
+    resolveRef.current?.(true);
+    resolveRef.current = null;
     setState((s) => ({ ...s, open: false, resolve: null }));
-  }, [state.resolve]);
+  }, []);
 
   const handleCancel = useCallback(() => {
-    state.resolve?.(false);
+    resolveRef.current?.(false);
+    resolveRef.current = null;
     setState((s) => ({ ...s, open: false, resolve: null }));
-  }, [state.resolve]);
+  }, []);
 
   const dialog = (
     <AlertDialog open={state.open} onOpenChange={(open) => { if (!open) handleCancel(); }}>

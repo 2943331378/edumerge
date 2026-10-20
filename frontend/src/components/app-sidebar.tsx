@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, ChangeEvent, useRef, useCallback, useMemo } from "react";
+import { useState, ChangeEvent, useRef, useCallback, useMemo, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
@@ -182,6 +182,7 @@ export function AppSidebar({
   const dragGhostRef = useRef<HTMLDivElement | null>(null);
   const dragActive = useRef(false);
   const dragRafId = useRef<number>(0);
+  const pointerHandlersRef = useRef<{ move: (e: PointerEvent) => void; up: (e: PointerEvent) => void } | null>(null);
   const FOLDER_HEADER_ATTR = "data-folder-id";
 
   // Recent docs tracking (localStorage)
@@ -222,8 +223,11 @@ export function AppSidebar({
       dragGhostRef.current.remove();
       dragGhostRef.current = null;
     }
-    document.removeEventListener("pointermove", handlePointerMove);
-    document.removeEventListener("pointerup", handlePointerUp);
+    const handlers = pointerHandlersRef.current;
+    if (handlers) {
+      document.removeEventListener("pointermove", handlers.move);
+      document.removeEventListener("pointerup", handlers.up);
+    }
   }, []);
 
   const handlePointerMove = useCallback((e: PointerEvent) => {
@@ -299,6 +303,12 @@ export function AppSidebar({
     document.addEventListener("pointermove", handlePointerMove);
     document.addEventListener("pointerup", handlePointerUp);
   }, [onMoveDocument, handlePointerMove, handlePointerUp]);
+
+  // cleanupDrag 需要移除“当前这一轮”注册的监听器；把 handler 存进 ref，
+  // 避免 useCallback([]) 捕获首轮渲染的旧函数导致监听器泄漏。
+  useEffect(() => {
+    pointerHandlersRef.current = { move: handlePointerMove, up: handlePointerUp };
+  }, [handlePointerMove, handlePointerUp]);
 
   // Toggle folder expand/collapse
   const toggleFolder = useCallback((folderId: number) => {

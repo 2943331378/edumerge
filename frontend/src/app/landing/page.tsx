@@ -299,7 +299,7 @@ export default function LandingPage() {
 
             {/* ── 知识产出物 — 彩色卡片扇形排列 ── */}
             <div className="grid grid-cols-3 gap-2 shrink-0">
-              {ARTIFACTS.map((a, i) => (
+              {ARTIFACTS.map((a) => (
                 <div
                   key={a.label}
                   className={cn(

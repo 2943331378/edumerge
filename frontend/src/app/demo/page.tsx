@@ -65,7 +65,8 @@ function DemoOutline() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set(["s1", "s2", "s3", "s4"]));
   const toggle = (id: string) => setExpanded((prev) => {
     const next = new Set(prev);
-    next.has(id) ? next.delete(id) : next.add(id);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
     return next;
   });
 

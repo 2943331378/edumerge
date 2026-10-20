@@ -64,7 +64,7 @@ export function useGlobalKeyboard({
       }
 
       // ?: 打开/关闭快捷键帮助
-      if (!e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && e.key === "?") {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === "?") {
         e.preventDefault();
         onToggleShortcuts?.();
         return;

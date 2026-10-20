@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getMemoryList, deleteMemory, updatePreferences, type MemoryEntry } from "@/lib/api";
-import { X, Trash2, Brain, Settings, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { X, Trash2, Brain, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 const KIND_LABELS: Record<string, string> = {

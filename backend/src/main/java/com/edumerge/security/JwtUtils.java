@@ -82,12 +82,18 @@ public class JwtUtils {
     }
 
     public String generateRefreshToken(Long userId, String username, String role) {
+        return generateRefreshToken(userId, username, role, true);
+    }
+
+    /** remember=false 时 refresh token 只用于 session cookie，不改变 token 本身有效期。 */
+    public String generateRefreshToken(Long userId, String username, String role, boolean remember) {
         Date now = new Date();
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("username", username)
                 .claim("role", role != null ? role : "USER")
                 .claim("type", "refresh")
+                .claim("remember", remember)
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + refreshExpirationMs))
                 .signWith(key)

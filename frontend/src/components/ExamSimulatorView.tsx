@@ -25,8 +25,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Flag,
-  Check,
-  X,
   RotateCw,
   ChevronDown,
   ChevronUp,
@@ -100,7 +98,7 @@ function barTextColor(rate: number): string {
 
 // ─── 主组件 ─────────────────────────────────────────────────
 
-export function ExamSimulatorView({ docId, docUuid, sessionId, subjectDocIds = null, onClose }: Props) {
+export function ExamSimulatorView({ docId, subjectDocIds = null, onClose }: Props) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   // ── 阶段状态
@@ -756,7 +754,6 @@ export function ExamSimulatorView({ docId, docUuid, sessionId, subjectDocIds = n
   // ═══════════════ 考试阶段 ═══════════════
   if (phase === "exam" && session) {
     const selectedValue = quiz ? (answersMap.get(quiz.id) ?? "") : "";
-    const isAnswered = quiz ? (answersMap.has(quiz.id) && !isBlankAnswer(answersMap.get(quiz.id))) : false;
 
     // 答题卡题号渲染函数
     const renderAnswerSheetNumbers = () => (

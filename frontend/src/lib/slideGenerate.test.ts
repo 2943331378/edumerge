@@ -140,7 +140,6 @@ describe("generateSlideStream", () => {
   });
 
   it("retries after 401 when refresh succeeds", async () => {
-    localStorage.setItem("edumerge_refresh_token", "stale-rt");
     const encoder = new TextEncoder();
     const okStream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -172,6 +171,5 @@ describe("generateSlideStream", () => {
     expect((doneSeen[0] as { slideId: number }).slideId).toBe(9);
     expect(errors).toHaveLength(0);
     expect(fetchMock).toHaveBeenCalledTimes(3); // stream(401) + refresh + stream(重放)
-    localStorage.removeItem("edumerge_refresh_token");
   });
 });
