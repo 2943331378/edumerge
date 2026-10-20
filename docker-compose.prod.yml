@@ -20,6 +20,7 @@ services:
       - MYSQL_PASSWORD=${MYSQL_PASSWORD}
       - REDIS_HOST=127.0.0.1
       - REDIS_PORT=26739
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
       - RABBITMQ_HOST=127.0.0.1
       - RABBITMQ_PORT=5672
       - RABBITMQ_USERNAME=rabbitmq
@@ -34,6 +35,12 @@ services:
       - AI_USER_SELECTION_ENABLED=${AI_USER_SELECTION_ENABLED:-false}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       - APP_UPLOAD_DIR=/data/uploads
+      - MAIL_HOST=smtpdm.aliyun.com
+      - MAIL_PORT=465
+      - MAIL_USERNAME=${MAIL_USERNAME}
+      - MAIL_PASSWORD=${MAIL_PASSWORD}
+      - MAIL_FROM=${MAIL_FROM}
+      - MAIL_FROM_NAME=${MAIL_FROM_NAME:-EduMerge}
       - JAVA_OPTS=-Xms256m -Xmx1024m -XX:+UseG1GC
     volumes:
       - uploads:/data/uploads
