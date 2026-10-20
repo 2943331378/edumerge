@@ -8,7 +8,9 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -34,6 +36,9 @@ public class QuotaService {
     private static final String CREDITS_KEY = "quota:credits:";
     private static final String LIMIT_OVERRIDE_KEY = "quota:limit:user:";
     private static final String COST_KEY = "quota:cost:";
+    /** 按动作累计「预扣的 credits」，供管理端做权重-vs-真实成本对账 */
+    private static final String CHARGED_KEY = "quota:charged:";
+    private static final Duration CHARGED_TTL = Duration.ofDays(31);
 
     /**
      * 原子扣减脚本。
@@ -52,9 +57,25 @@ public class QuotaService {
                     + "return newUsed",
             Long.class);
 
+    /**
+     * 退还脚本：最多退回到 0，绝不出现负的 used（负值会让"今日已用"显示成 0 并掩盖真实用量）。
+     * 返回实际退还数量。
+     */
+    private static final DefaultRedisScript<Long> REFUND_SCRIPT = new DefaultRedisScript<>(
+            "local used = tonumber(redis.call('GET', KEYS[1]) or '0') "
+                    + "local cost = tonumber(ARGV[1]) "
+                    + "local take = math.min(used, cost) "
+                    + "if take > 0 then redis.call('DECRBY', KEYS[1], take) end "
+                    + "return take",
+            Long.class);
+
     private final StringRedisTemplate redisTemplate;
     private final QuotaProperties props;
     private final EntitlementService entitlementService;
+
+    /** fail-open 放行次数：可用性兜底不能静默，管理端要能看到"今天有多少次没算账" */
+    private final java.util.concurrent.atomic.AtomicLong failOpenCount =
+            new java.util.concurrent.atomic.AtomicLong();
 
     public QuotaService(StringRedisTemplate redisTemplate,
                         QuotaProperties props,
@@ -84,8 +105,9 @@ public class QuotaService {
             throw QuotaExceededException.featureLocked(kind, plan.dailyCredits());
         }
 
-        int limit = resolveLimit(userId, plan);
         LocalDate today = LocalDate.now();
+        boolean softCapped = softCapped(userId, today);
+        int limit = effectiveLimit(userId, plan, today, softCapped);
         long ttlMs = millisUntilMidnight();
         int cost = props.weightOf(kind);
 
@@ -110,12 +132,13 @@ public class QuotaService {
                 if (props.getSoftCapYuan() > 0 && spentMicros >= (long) (props.getSoftCapYuan() * 1_000_000L)) {
                     log.warn("[配额] 用户触及成本软顶: userId={}, spentYuan={}", userId, spentMicros / 1_000_000.0);
                 }
-                log.info("[配额] 额度不足: userId={}, kind={}, used={}, limit={}, cost={}",
-                        userId, kind, used, limit, cost);
+                log.info("[配额] 额度不足: userId={}, kind={}, used={}, limit={}, cost={}, softCapped={}",
+                        userId, kind, used, limit, cost, softCapped);
                 throw QuotaExceededException.exhausted(kind, used, limit,
-                        today.plusDays(1).atStartOfDay());
+                        today.plusDays(1).atStartOfDay(), softCapped);
             }
             int used = ret.intValue();
+            recordCharge(userId, kind, cost, today);
             return new QuotaResult(true, kind, cost, used, limit, Math.max(0, limit - used),
                     today.plusDays(1).atStartOfDay());
         } catch (QuotaExceededException e) {
@@ -126,17 +149,85 @@ public class QuotaService {
         }
     }
 
+    /**
+     * 退还一次预扣（仅用于「已扣费但请求未真正执行」的补偿）。
+     *
+     * <p>典型场景：AI 资料生成已按 DOC_GEN 扣了 15 credits，但落库时撞到文档容量墙
+     * ——用户什么都没得到却少了额度。此时必须退还，否则容量墙变成了"扣费陷阱"。
+     *
+     * <p>与「超限后回滚」的区别：这里退的是<b>业务失败</b>的扣费，不是为了让超限请求通过
+     * 而反向冲销。退还有上限（不超过已用量），并发下也不会把 used 减成负数。
+     */
+    public void refund(Long userId, QuotaKind kind, int credits, LocalDate date) {
+        if (userId == null || kind == null || credits <= 0) {
+            return;
+        }
+        try {
+            Long refunded = redisTemplate.execute(REFUND_SCRIPT,
+                    List.of(CREDITS_KEY + userId + ":" + date),
+                    String.valueOf(credits));
+            if (refunded != null && refunded > 0) {
+                redisTemplate.opsForHash().increment(CHARGED_KEY + date, kind.name(), -refunded);
+                log.info("[配额] 已退还业务失败预扣: userId={}, kind={}, credits={}", userId, kind, refunded);
+            }
+        } catch (Exception e) {
+            log.warn("[配额] 退还预扣失败: userId={}, kind={}, error={}", userId, kind, e.getMessage());
+        }
+    }
+
     /** 只读查询今日额度（不扣减、不抛异常） */
     public QuotaResult peek(Long userId) {
         PlanSnapshot plan = entitlementService.get(userId);
         if (!props.isEnabled() || plan.unlimited()) {
             return QuotaResult.unlimited(null);
         }
-        int limit = resolveLimit(userId, plan);
         LocalDate today = LocalDate.now();
+        int limit = effectiveLimit(userId, plan, today, softCapped(userId, today));
         int used = readUsed(userId, today);
         return new QuotaResult(true, null, 0, used, limit, Math.max(0, limit - used),
                 today.plusDays(1).atStartOfDay());
+    }
+
+    /**
+     * 今日额度是否因「昨日成本超过软顶」被减半。
+     *
+     * <p>实现刻意<b>无状态</b>：不写"明天降额"的标记，而是每次读取昨日成本现算。
+     * 这样进程重启、Redis 被清、部署换实例都不会丢失/误留惩罚；
+     * 代价是每次多一次 Redis GET（毫秒级，且与已有额度读取同源）。
+     */
+    public boolean softCapped(Long userId) {
+        return softCapped(userId, LocalDate.now());
+    }
+
+    private boolean softCapped(Long userId, LocalDate today) {
+        if (!props.isEnabled() || props.getSoftCapYuan() <= 0) {
+            return false;
+        }
+        long yesterdayMicros = readCostMicros(userId, today.minusDays(1));
+        return yesterdayMicros >= (long) (props.getSoftCapYuan() * 1_000_000L);
+    }
+
+    /** 全站某日按动作的预扣 credits（管理端权重校准用） */
+    public Map<String, Long> chargedCreditsByAction(LocalDate date) {
+        Map<String, Long> result = new HashMap<>();
+        try {
+            Map<Object, Object> raw = redisTemplate.opsForHash().entries(CHARGED_KEY + date);
+            raw.forEach((k, v) -> {
+                try {
+                    result.put(String.valueOf(k), Long.parseLong(String.valueOf(v)));
+                } catch (NumberFormatException ignored) {
+                    // 脏值忽略：看板不能因为一条异常数据整页失败
+                }
+            });
+        } catch (Exception e) {
+            log.debug("[配额] 读取按动作扣减统计失败: {}", e.getMessage());
+        }
+        return result;
+    }
+
+    /** fail-open 触发次数（可用性兜底是否在悄悄放行，管理端必须可见） */
+    public long failOpenCount() {
+        return failOpenCount.get();
     }
 
     /** 该动作的权重（前端展示"本次消耗 N 额度"用） */
@@ -170,17 +261,60 @@ public class QuotaService {
 
     // ===== 内部 =====
 
-    private int resolveLimit(Long userId, PlanSnapshot plan) {
+    /** 读取管理员为该用户设定的额度覆盖；无覆盖/非法值返回 null */
+    private Integer readOverride(Long userId) {
         try {
             String override = redisTemplate.opsForValue().get(LIMIT_OVERRIDE_KEY + userId);
             if (override != null && !override.isBlank()) {
                 int v = Integer.parseInt(override);
-                if (v > 0) return v;
+                return v > 0 ? v : null;
             }
         } catch (Exception ignored) {
             // Redis 异常时回落套餐额度
         }
-        return Math.max(1, plan.dailyCredits());
+        return null;
+    }
+
+    /**
+     * 实际生效额度 = 基础额度（套餐/覆盖值）× 软顶系数。
+     *
+     * <p>软顶打折<b>不作用于管理员手动覆盖的额度</b>：覆盖值本身就是人工干预，
+     * 再乘折扣会让运营"调了没生效"（例如运营为投诉用户临时调高额度）。
+     */
+    private int effectiveLimit(Long userId, PlanSnapshot plan, LocalDate today, boolean softCapped) {
+        Integer override = readOverride(userId);
+        int base = override != null ? override : Math.max(1, plan.dailyCredits());
+        if (!softCapped || override != null) {
+            return base;
+        }
+        double ratio = props.getSoftCapRatio() > 0 && props.getSoftCapRatio() <= 1
+                ? props.getSoftCapRatio() : 0.5;
+        int reduced = (int) Math.floor(base * ratio);
+        log.info("[配额] 软顶生效，今日额度打折: userId={}, base={}, ratio={}, limit={}",
+                userId, base, ratio, Math.max(1, reduced));
+        return Math.max(1, reduced);
+    }
+
+    /**
+     * 记录一次「实际扣了哪些动作多少 credits」。
+     *
+     * <p>为什么不用 {@code usage_events.credits}：那张表是<b>模型调用级</b>流水，
+     * 而扣费是<b>请求级</b>——讲解一次扣 40，内部却有 11 次模型调用，
+     * 逐条写 40 会把"名义消耗"放大成 440，对账反而失真。
+     * 因此在扣费点单独按天累计，管理端用它与真实 token 成本做偏差分析。
+     */
+    private void recordCharge(Long userId, QuotaKind kind, int cost, LocalDate today) {
+        try {
+            String key = CHARGED_KEY + today;
+            Long total = redisTemplate.opsForHash().increment(key, kind.name(), cost);
+            // 只在首次写入时设 TTL，避免每次扣费都多一次 EXPIRE 往返
+            if (total != null && total == cost) {
+                redisTemplate.expire(key, CHARGED_TTL);
+            }
+        } catch (Exception e) {
+            // 统计失败绝不影响已成功的扣费
+            log.debug("[配额] 按动作扣减统计写入失败: {}", e.getMessage());
+        }
     }
 
     private int readUsed(Long userId, LocalDate date) {
@@ -194,12 +328,15 @@ public class QuotaService {
 
     private QuotaResult degrade(QuotaKind kind, int limit, Long userId) {
         if (props.isFailOpen()) {
-            log.warn("[配额] Redis 不可用，按 fail-open 放行: userId={}, kind={}", userId, kind);
+            long count = failOpenCount.incrementAndGet();
+            log.warn("[配额] Redis 不可用，按 fail-open 放行: userId={}, kind={}, 累计放行={}",
+                    userId, kind, count);
             return new QuotaResult(true, kind, 0, 0, limit, limit,
                     LocalDate.now().plusDays(1).atStartOfDay());
         }
         log.error("[配额] Redis 不可用且 fail-open=false，拒绝请求: userId={}, kind={}", userId, kind);
-        throw QuotaExceededException.exhausted(kind, limit, limit, LocalDate.now().plusDays(1).atStartOfDay());
+        // 503 而非 402：这是基础设施故障，不是"该付费了"
+        throw new QuotaUnavailableException(kind);
     }
 
     private long millisUntilMidnight() {

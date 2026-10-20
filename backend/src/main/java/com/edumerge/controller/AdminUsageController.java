@@ -29,4 +29,14 @@ public class AdminUsageController {
     public Result<Map<String, Object>> summary(@RequestParam(defaultValue = "7") int days) {
         return Result.success(quotaAdminService.costSummary(days));
     }
+
+    /**
+     * 权重校准：预扣 credits vs 真实成本。
+     *
+     * <p>管理端据此决定「调权重」还是「调价格」，不要再靠拍脑袋。
+     */
+    @GetMapping("/calibration")
+    public Result<Map<String, Object>> calibration(@RequestParam(defaultValue = "7") int days) {
+        return Result.success(quotaAdminService.calibration(days));
+    }
 }

@@ -102,7 +102,8 @@ class DocumentServiceTransactionTest {
                 documentMapper, documentChunkMapper, sessionMapper, milvusEmbeddingStore,
                 outlineService, sessionService, embeddingProducer, mock(AiOutlineGenerator.class),
                 new ObjectMapper(), uploadDir.toString(),
-                subjectService, transactionTemplate, documentDeletionService);
+                subjectService, transactionTemplate, documentDeletionService,
+                mock(com.edumerge.quota.DocumentQuotaGuard.class));
 
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(new AuthUser(1L, "testuser", "USER"), null,

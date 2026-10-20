@@ -161,14 +161,63 @@ class QuotaServiceTest {
     }
 
     @Test
-    void redisDown_failClosed_rejects() {
+    void redisDown_failClosed_rejectsWith503Semantics() {
         props.setFailOpen(false);
         when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any()))
                 .thenThrow(new RuntimeException("connection refused"));
 
-        QuotaExceededException ex = assertThrows(QuotaExceededException.class,
+        // 503 而不是 402：基础设施故障不能被包装成"该充值了"
+        QuotaUnavailableException ex = assertThrows(QuotaUnavailableException.class,
                 () -> quotaService.consume(1L, QuotaKind.CHAT));
-        assertEquals("QUOTA_EXHAUSTED", ex.getDetail().get("reason"));
+        assertEquals(50301, ex.getCode());
+        assertEquals("QUOTA_UNAVAILABLE", ex.getDetail().get("reason"));
+    }
+
+    @Test
+    void redisDown_failOpen_isCountedForObservability() {
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any()))
+                .thenThrow(new RuntimeException("connection refused"));
+
+        quotaService.consume(1L, QuotaKind.CHAT);
+        quotaService.consume(1L, QuotaKind.CHAT);
+
+        assertEquals(2L, quotaService.failOpenCount(), "绕过计费必须可观测，不能静默");
+    }
+
+    @Test
+    void softCap_halvesLimitWhenYesterdayCostExceeded() {
+        // 昨日花费 ¥4（软顶 ¥3）→ 今日额度 30 打五折 = 15
+        when(ops.get(org.mockito.ArgumentMatchers.startsWith("quota:cost:"))).thenReturn("4000000");
+        when(ops.get(org.mockito.ArgumentMatchers.startsWith("quota:limit:"))).thenReturn(null);
+        when(ops.get(org.mockito.ArgumentMatchers.startsWith("quota:credits:"))).thenReturn("5");
+
+        QuotaResult result = quotaService.peek(1L);
+
+        assertEquals(15, result.limit());
+        assertEquals(10, result.remaining());
+        assertTrue(quotaService.softCapped(1L));
+    }
+
+    @Test
+    void softCap_notAppliedWhenYesterdayCheap() {
+        when(ops.get(org.mockito.ArgumentMatchers.startsWith("quota:cost:"))).thenReturn("1000000");
+        when(ops.get(org.mockito.ArgumentMatchers.startsWith("quota:limit:"))).thenReturn(null);
+        when(ops.get(org.mockito.ArgumentMatchers.startsWith("quota:credits:"))).thenReturn("5");
+
+        assertEquals(30, quotaService.peek(1L).limit());
+        assertFalse(quotaService.softCapped(1L));
+    }
+
+    @Test
+    void softCap_doesNotShrinkManualOverride() {
+        // 运营手动覆盖到 60 后，软顶不应让它变成 30（否则"调了没生效"）
+        when(entitlementService.get(anyLong())).thenReturn(proUser());
+        when(ops.get(org.mockito.ArgumentMatchers.startsWith("quota:cost:"))).thenReturn("9000000");
+        when(ops.get(org.mockito.ArgumentMatchers.startsWith("quota:limit:"))).thenReturn("60");
+
+        QuotaResult result = quotaService.peek(1L);
+
+        assertEquals(60, result.limit());
     }
 
     @Test

@@ -37,6 +37,7 @@ public class AiDocumentService {
     private final EmbeddingProducer embeddingProducer;
     private final ExecutorService asyncExecutor;
     private final String uploadDir;
+    private final com.edumerge.quota.QuotaService quotaService;
 
     @Autowired
     public AiDocumentService(AiDocumentGenerator generator,
@@ -45,7 +46,8 @@ public class AiDocumentService {
                              SessionService sessionService,
                              EmbeddingProducer embeddingProducer,
                              @Qualifier("asyncExecutor") ExecutorService asyncExecutor,
-                             @Value("${app.document.upload-dir:./uploads}") String uploadDir) {
+                             @Value("${app.document.upload-dir:./uploads}") String uploadDir,
+                             com.edumerge.quota.QuotaService quotaService) {
         this.generator = generator;
         this.documentService = documentService;
         this.documentMapper = documentMapper;
@@ -53,6 +55,7 @@ public class AiDocumentService {
         this.embeddingProducer = embeddingProducer;
         this.asyncExecutor = asyncExecutor;
         this.uploadDir = uploadDir;
+        this.quotaService = quotaService;
     }
 
     // ═══════ 每日配额已迁出本类 ═══════
@@ -99,7 +102,19 @@ public class AiDocumentService {
                 .sourceType("AI_GENERATED")
                 .visibility("PRIVATE")
                 .build();
-        documentService.create(doc); // 事务内自动挂默认空间
+        try {
+            documentService.create(doc); // 事务内自动挂默认空间
+        } catch (com.edumerge.quota.QuotaExceededException e) {
+            // 容量墙在扣费之后才可能被触发（配额在过滤器里扣）：用户什么都没生成，
+            // 必须把 DOC_GEN 的预扣退回去，否则容量上限变成"扣费陷阱"。
+            if (com.edumerge.quota.QuotaExceededException.REASON_DOC_LIMIT
+                    .equals(e.getDetail().get("reason"))) {
+                quotaService.refund(userId, com.edumerge.quota.QuotaKind.DOC_GEN,
+                        quotaService.weightOf(com.edumerge.quota.QuotaKind.DOC_GEN),
+                        java.time.LocalDate.now());
+            }
+            throw e;
+        }
         log.info("AI 生成任务已创建: docId={}, userId={}, topic={}", doc.getId(), userId, topic);
 
         final Long docId = doc.getId();

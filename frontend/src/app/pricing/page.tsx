@@ -193,13 +193,51 @@ export default function PricingPage() {
           </p>
         </div>
 
-        {/* 当前权益 */}
-        {me && !me.unlimited && me.planCode !== "FREE" && (
-          <div className="mx-auto mt-6 flex max-w-md items-center justify-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-700 dark:text-emerald-400">
-            <Check className="h-3.5 w-3.5" />
-            当前已是 Pro
-            {me.expireAt ? `，有效期至 ${me.expireAt.slice(0, 10)}` : ""}
-            {` · 每日 ${me.dailyCredits} 额度`}
+        {/* 当前权益与用量：让用户在决定是否升级前先看清"我现在还有多少" */}
+        {me && !me.unlimited && (
+          <div className="mx-auto mt-6 max-w-md rounded-xl border border-border bg-card p-4 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[12px] font-medium">
+                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-500" />
+                当前档位：{me.planCode === "FREE" ? "体验版" : "进阶 Pro"}
+              </span>
+              {me.expireAt && (
+                <span className="text-[11px] text-muted-foreground">
+                  有效期至 {me.expireAt.slice(0, 10)}
+                </span>
+              )}
+            </div>
+
+            {me.quota && me.quota.limit > 0 && (
+              <div className="mt-3">
+                <div className="flex items-baseline justify-between text-[11px] text-muted-foreground">
+                  <span>今日额度</span>
+                  <span className="tabular-nums">
+                    {me.quota.used} / {me.quota.limit}
+                    <span className="ml-1 text-foreground/70">（剩余 {me.quota.remaining}）</span>
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all"
+                    style={{
+                      width: `${Math.min(100, Math.round((me.quota.used / me.quota.limit) * 100))}%`,
+                    }}
+                  />
+                </div>
+                {me.quota.softCapApplied && (
+                  <p className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-500">
+                    昨日 AI 用量较高，今日额度已按公平使用规则减半。
+                  </p>
+                )}
+              </div>
+            )}
+
+            {me.docUsage && !me.docUsage.unlimited && (
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                讲义容量：{me.docUsage.used} / {me.docUsage.limit} 本（已归档不计入）
+              </p>
+            )}
           </div>
         )}
 

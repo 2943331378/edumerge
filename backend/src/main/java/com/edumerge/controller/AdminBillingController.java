@@ -2,6 +2,7 @@ package com.edumerge.controller;
 
 import com.edumerge.common.result.Result;
 import com.edumerge.dto.CreateRedeemCodesRequest;
+import com.edumerge.quota.EntitlementService;
 import com.edumerge.quota.RedeemService;
 import com.edumerge.security.SecurityUtils;
 import jakarta.validation.Valid;
@@ -25,9 +26,11 @@ import java.util.Map;
 public class AdminBillingController {
 
     private final RedeemService redeemService;
+    private final EntitlementService entitlementService;
 
-    public AdminBillingController(RedeemService redeemService) {
+    public AdminBillingController(RedeemService redeemService, EntitlementService entitlementService) {
         this.redeemService = redeemService;
+        this.entitlementService = entitlementService;
     }
 
     /** 兑换码列表 */
@@ -66,10 +69,32 @@ public class AdminBillingController {
         return Result.success(null);
     }
 
-    /** 兑换统计 */
+    /**
+     * 商业化概览：兑换码漏斗 + 付费用户 + 到期预警 + MRR。
+     *
+     * <p>「有多少人真在用付费档」和「有多少人快没了」是运营每天要盯的两个数；
+     * MRR 是折算值（按月卡 30 天口径），不是当月实收——真实收付要对账，等接支付再补。
+     */
     @GetMapping("/stats")
     public Result<Map<String, Object>> stats() {
-        return Result.success(redeemService.stats());
+        Map<String, Object> data = new LinkedHashMap<>(redeemService.stats());
+        long totalCodes = toLong(data.get("totalCodes"));
+        long redeemRecords = toLong(data.get("redeemRecords"));
+        data.put("redeemRate", totalCodes <= 0 ? 0d
+                : Math.round(redeemRecords * 1000.0 / totalCodes) / 1000.0);
+        data.put("activeProUsers", entitlementService.countActivePaid());
+        data.put("expiringWithin7d", entitlementService.countExpiringWithin(7));
+        data.put("expiringWithin30d", entitlementService.countExpiringWithin(30));
+        // 按标价折算（含赠送/兑换用户）——不是当月实收，实收要等支付与订单表
+        data.put("listPriceMrrYuan", entitlementService.monthlyRevenueCent() / 100.0);
+        return Result.success(data);
+    }
+
+    private static long toLong(Object value) {
+        if (value instanceof Number n) {
+            return n.longValue();
+        }
+        return 0L;
     }
 
     private LocalDateTime parseExpireAt(String raw) {

@@ -51,6 +51,8 @@ public class DocumentService {
     private final TransactionTemplate transactionTemplate;
     /** 文档下游数据清理（级联删除规则集中管理，见 DocumentDependencyRegistry） */
     private final DocumentDeletionService documentDeletionService;
+    /** 套餐容量闸门：活跃文档数上限 */
+    private final com.edumerge.quota.DocumentQuotaGuard documentQuotaGuard;
 
     @Autowired
     public DocumentService(DocumentMapper documentMapper, DocumentChunkMapper documentChunkMapper,
@@ -60,7 +62,8 @@ public class DocumentService {
                            ObjectMapper objectMapper,
                            @Value("${app.document.upload-dir:./uploads}") String uploadDir,
                            SubjectService subjectService, TransactionTemplate transactionTemplate,
-                           DocumentDeletionService documentDeletionService) {
+                           DocumentDeletionService documentDeletionService,
+                           com.edumerge.quota.DocumentQuotaGuard documentQuotaGuard) {
         this.documentMapper = documentMapper;
         this.documentChunkMapper = documentChunkMapper;
         this.sessionMapper = sessionMapper;
@@ -74,12 +77,15 @@ public class DocumentService {
         this.subjectService = subjectService;
         this.transactionTemplate = transactionTemplate;
         this.documentDeletionService = documentDeletionService;
+        this.documentQuotaGuard = documentQuotaGuard;
     }
 
     // ═══════ CRUD ═══════
 
     @Transactional
     public Document create(Document doc) {
+        // 容量墙必须落在 create 这一层：上传与 AI 生成最终都走这里，漏一处就等于开了后门
+        documentQuotaGuard.assertCanCreate(doc.getUserId());
         documentMapper.insert(doc);
         // 新文档自动挂载到用户默认空间（学科空间兼容层），失败不阻断主流程
         try {
@@ -409,6 +415,9 @@ public class DocumentService {
                     "status", recentDuplicate.getStatus()
             );
         }
+
+        // 容量墙提前校验：放在写文件之前，避免被拒时留下一份孤儿文件
+        documentQuotaGuard.assertCanCreate(userId);
 
         String uuid = UUID.randomUUID().toString().replace("-", "");
         Path uploadPath = Path.of(uploadDir).toAbsolutePath().normalize();

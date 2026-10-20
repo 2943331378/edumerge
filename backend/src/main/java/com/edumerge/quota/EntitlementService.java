@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -128,6 +129,67 @@ public class EntitlementService {
         log.info("[权益] 发放成功: userId={}, plan={}, days={}, until={}, source={}",
                 userId, planCode, days, until, source);
         return until;
+    }
+
+    /**
+     * 当前有效付费权益（不含 FREE / 已过期 / ADMIN）。
+     *
+     * <p>注意：这里不做 ADMIN 排除查询（role 不在本表），调用方统计"付费用户"时应以
+     * {@code source} 是否为空作为辅助判断——ADMIN 一般不会写权益行。
+     */
+    public List<UserEntitlement> listActivePaid() {
+        return entitlementMapper.selectList(new LambdaQueryWrapper<UserEntitlement>()
+                .ne(UserEntitlement::getPlanCode, "FREE")
+                .isNotNull(UserEntitlement::getExpireAt)
+                .gt(UserEntitlement::getExpireAt, LocalDateTime.now()));
+    }
+
+    /** 有效付费用户数 */
+    public long countActivePaid() {
+        Long count = entitlementMapper.selectCount(new LambdaQueryWrapper<UserEntitlement>()
+                .ne(UserEntitlement::getPlanCode, "FREE")
+                .isNotNull(UserEntitlement::getExpireAt)
+                .gt(UserEntitlement::getExpireAt, LocalDateTime.now()));
+        return count == null ? 0 : count;
+    }
+
+    /** 未来 N 天内到期的付费权益数（运营预警） */
+    public long countExpiringWithin(int days) {
+        LocalDateTime now = LocalDateTime.now();
+        Long count = entitlementMapper.selectCount(new LambdaQueryWrapper<UserEntitlement>()
+                .ne(UserEntitlement::getPlanCode, "FREE")
+                .isNotNull(UserEntitlement::getExpireAt)
+                .gt(UserEntitlement::getExpireAt, now)
+                .le(UserEntitlement::getExpireAt, now.plusDays(Math.max(1, days))));
+        return count == null ? 0 : count;
+    }
+
+    /** 指定区间内到期的付费权益（到期提醒任务用） */
+    public List<UserEntitlement> listExpiringBetween(LocalDateTime from, LocalDateTime to) {
+        return entitlementMapper.selectList(new LambdaQueryWrapper<UserEntitlement>()
+                .ne(UserEntitlement::getPlanCode, "FREE")
+                .isNotNull(UserEntitlement::getExpireAt)
+                .ge(UserEntitlement::getExpireAt, from)
+                .le(UserEntitlement::getExpireAt, to));
+    }
+
+    /**
+     * 月度经常性收入（分）。
+     *
+     * <p>按套餐原价折算到 30 天口径：季卡 ¥69 → ¥23/月。这是"如果用户持续续费"的
+     * 稳态收入估算，不是当月实收——当月实收需要订单表，等接真实支付再补。
+     */
+    public long monthlyRevenueCent() {
+        long total = 0;
+        for (UserEntitlement e : listActivePaid()) {
+            Plan plan = planOf(e.getPlanCode());
+            if (plan == null || plan.getPriceCent() == null || plan.getDurationDays() == null
+                    || plan.getDurationDays() <= 0) {
+                continue;
+            }
+            total += Math.round(plan.getPriceCent() * 30.0 / plan.getDurationDays());
+        }
+        return total;
     }
 
     /**

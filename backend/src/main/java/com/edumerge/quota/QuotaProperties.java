@@ -27,8 +27,14 @@ public class QuotaProperties {
     /** Pro 档每日 credits */
     private int proDailyCredits = 200;
 
-    /** 单人单日成本软顶（元）：超出后次日额度打 5 折，不即时阻断 */
+    /** 单人单日成本软顶（元）：触发后「次日额度」打折，不即时阻断 */
     private double softCapYuan = 3;
+
+    /** 软顶触发后次日额度的系数（0.5 = 打五折） */
+    private double softCapRatio = 0.5;
+
+    /** 1 credit 对应的目标成本（元），仅用于管理端「权重校准」把成本折算回额度 */
+    private double creditUnitYuan = 0.011;
 
     /** 单人单日成本硬顶（元）：超出后暂停生成至次日 */
     private double hardCapYuan = 10;

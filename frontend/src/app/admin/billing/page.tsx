@@ -5,13 +5,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import {
+  adminCalibration,
   adminCreateRedeemCodes,
   adminListRedeemCodes,
   adminRedeemStats,
   adminUpdateCodeStatus,
+  type CalibrationRow,
   type RedeemCodeRow,
 } from "@/lib/billing";
-import { Check, Copy, Loader2, Ticket, TicketX, TicketCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Loader2,
+  Ticket,
+  TicketX,
+  TicketCheck,
+} from "lucide-react";
 import { toast } from "sonner";
 
 /**
@@ -28,6 +38,16 @@ export default function AdminBillingPage() {
     totalCodes: number;
     disabledCodes: number;
     redeemRecords: number;
+    redeemRate?: number;
+    activeProUsers?: number;
+    expiringWithin7d?: number;
+    expiringWithin30d?: number;
+    listPriceMrrYuan?: number;
+  } | null>(null);
+  const [calibration, setCalibration] = useState<{
+    creditUnitYuan: number;
+    rows: CalibrationRow[];
+    failOpenCount: number;
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -45,9 +65,14 @@ export default function AdminBillingPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [list, s] = await Promise.all([adminListRedeemCodes({ limit: 300 }), adminRedeemStats()]);
+      const [list, s, cal] = await Promise.all([
+        adminListRedeemCodes({ limit: 300 }),
+        adminRedeemStats(),
+        adminCalibration(7).catch(() => null),
+      ]);
       setCodes(list);
       setStats(s);
+      setCalibration(cal);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "加载失败");
     } finally {
@@ -116,24 +141,99 @@ export default function AdminBillingPage() {
       <div>
         <h1 className="text-lg font-semibold">计费与激活码</h1>
         <p className="mt-1 text-[12px] text-muted-foreground">
-          内测阶段用激活码验证付费意愿，暂未接入在线支付。生成后把码发给用户体验 Pro。
+          内测阶段通过激活码开通 Pro，暂未接入在线支付。生成后把码发给用户，兑换即到账并自动顺延剩余天数。
+          用户到期前 3 天与 1 天会收到站内提醒。
         </p>
       </div>
 
       {/* 统计 */}
       {stats && (
-        <div className="grid grid-cols-3 gap-3">
-          <StatCard label="已生成码" value={stats.totalCodes} icon={<Ticket className="h-4 w-4" />} />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <StatCard label="有效 Pro 用户" value={stats.activeProUsers ?? 0} icon={<TicketCheck className="h-4 w-4" />} />
           <StatCard
-            label="已兑换"
-            value={stats.redeemRecords}
-            icon={<TicketCheck className="h-4 w-4" />}
+            label="7 天内到期"
+            value={stats.expiringWithin7d ?? 0}
+            icon={<Ticket className="h-4 w-4" />}
           />
           <StatCard
-            label="已停用"
-            value={stats.disabledCodes}
+            label="30 天内到期"
+            value={stats.expiringWithin30d ?? 0}
+            icon={<Ticket className="h-4 w-4" />}
+          />
+          <StatCard
+            label="已兑换 / 已发码"
+            value={`${stats.redeemRecords} / ${stats.totalCodes}`}
             icon={<TicketX className="h-4 w-4" />}
           />
+          <StatCard
+            label="标价折算 MRR"
+            value={`¥${(stats.listPriceMrrYuan ?? 0).toFixed(0)}`}
+            icon={<Ticket className="h-4 w-4" />}
+          />
+        </div>
+      )}
+
+      {/* 权重校准：定价的地基 */}
+      {calibration && calibration.rows.length > 0 && (
+        <div className="rounded-[10px] border border-border bg-card shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-5 py-4">
+            <div>
+              <h2 className="text-[13px] font-semibold">额度权重校准（近 7 天）</h2>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                1 credit 目标成本 ¥{calibration.creditUnitYuan}。收取倍数 &gt;1 表示对用户偏贵，&lt;1 表示在补贴。
+              </p>
+            </div>
+            {calibration.failOpenCount > 0 && (
+              <span className="flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-500">
+                <AlertTriangle className="h-3 w-3" />
+                计量降级放行 {calibration.failOpenCount} 次
+              </span>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px] tabular-nums">
+              <thead>
+                <tr className="bg-muted/50 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  <th className="px-4 py-2.5">能力</th>
+                  <th className="px-4 py-2.5">调用次数</th>
+                  <th className="px-4 py-2.5">实际成本</th>
+                  <th className="px-4 py-2.5">单次成本</th>
+                  <th className="px-4 py-2.5">已收 credits</th>
+                  <th className="px-4 py-2.5">收取倍数</th>
+                  <th className="px-4 py-2.5">当前权重</th>
+                  <th className="px-4 py-2.5">建议权重</th>
+                </tr>
+              </thead>
+              <tbody>
+                {calibration.rows.map((row) => (
+                  <tr key={row.action} className="border-b border-border/50 last:border-0">
+                    <td className="px-4 py-2.5 font-mono text-[11px]">{row.action}</td>
+                    <td className="px-4 py-2.5">{row.calls}</td>
+                    <td className="px-4 py-2.5">¥{row.costYuan.toFixed(4)}</td>
+                    <td className="px-4 py-2.5">¥{row.costPerCallYuan.toFixed(4)}</td>
+                    <td className="px-4 py-2.5">{row.chargedCredits}</td>
+                    <td className="px-4 py-2.5">
+                      {row.chargedRatio == null ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        <span
+                          className={
+                            row.chargedRatio > 1.5 || row.chargedRatio < 0.5
+                              ? "text-amber-600 dark:text-amber-500"
+                              : "text-muted-foreground"
+                          }
+                        >
+                          {row.chargedRatio.toFixed(2)}×
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5">{row.configuredWeight ?? "—"}</td>
+                    <td className="px-4 py-2.5 font-medium">{row.suggestedWeight}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -201,7 +301,7 @@ export default function AdminBillingPage() {
             生成兑换码
           </Button>
           <span className="text-[11px] text-muted-foreground">
-            单码 ¥0 · 仅用于内测发放，不产生收入
+            备注建议填渠道/批次，便于日后与收款流水对账
           </span>
         </div>
 
@@ -301,7 +401,15 @@ export default function AdminBillingPage() {
   );
 }
 
-function StatCard({ label, value, icon }: { label: string; value: number; icon: React.ReactNode }) {
+function StatCard({
+  label,
+  value,
+  icon,
+}: {
+  label: string;
+  value: number | string;
+  icon: React.ReactNode;
+}) {
   return (
     <div className="rounded-[10px] border border-border bg-card px-4 py-3 shadow-sm">
       <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">

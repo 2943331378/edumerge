@@ -29,6 +29,18 @@ export interface BillingMe {
   features: string[];
   /** ADMIN 恒为 true */
   unlimited: boolean;
+  /** 今日额度（与 /quota/me 同源，避免一张卡片发多个请求） */
+  quota?: {
+    used: number;
+    /** ADMIN 为 -1 */
+    limit: number;
+    remaining: number;
+    resetAt?: string | null;
+    /** 昨日成本超过软顶时今日额度已打折 */
+    softCapApplied?: boolean;
+  };
+  /** 讲义容量（活跃文档，不含已归档） */
+  docUsage?: { used: number; limit: number; unlimited: boolean };
 }
 
 export interface RedeemResult {
@@ -114,10 +126,43 @@ export async function adminUpdateCodeStatus(
   });
 }
 
-export async function adminRedeemStats(): Promise<{
+export interface RedeemStats {
   totalCodes: number;
   disabledCodes: number;
   redeemRecords: number;
-}> {
+  /** 兑换记录 / 码总数（含多次可用码，仅作漏斗参考） */
+  redeemRate: number;
+  /** 有效 Pro 用户数（含赠送/兑换，不是"已付款"） */
+  activeProUsers: number;
+  expiringWithin7d: number;
+  expiringWithin30d: number;
+  /** 按套餐标价折算的经常性收入（元），含赠送用户，非当月实收 */
+  listPriceMrrYuan: number;
+}
+
+export interface CalibrationRow {
+  action: string;
+  calls: number;
+  costYuan: number;
+  costPerCallYuan: number;
+  chargedCredits: number;
+  chargedYuan: number;
+  /** 收取倍数：>1 收得比实际贵，<1 在补贴用户 */
+  chargedRatio: number | null;
+  configuredWeight: number | null;
+  suggestedWeight: number;
+}
+
+export async function adminRedeemStats(): Promise<RedeemStats> {
   return request("/admin/billing/stats");
+}
+
+/** 权重校准：预扣 credits vs 真实 token 成本 */
+export async function adminCalibration(days = 7): Promise<{
+  days: number;
+  creditUnitYuan: number;
+  rows: CalibrationRow[];
+  failOpenCount: number;
+}> {
+  return request(`/admin/usage/calibration?days=${days}`);
 }

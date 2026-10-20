@@ -34,17 +34,20 @@ public class QuotaAdminService {
     private final EntitlementService entitlementService;
     private final UsageEventMapper usageEventMapper;
     private final UsageMeter usageMeter;
+    private final QuotaProperties props;
 
     public QuotaAdminService(UserMapper userMapper,
                              QuotaService quotaService,
                              EntitlementService entitlementService,
                              UsageEventMapper usageEventMapper,
-                             UsageMeter usageMeter) {
+                             UsageMeter usageMeter,
+                             QuotaProperties props) {
         this.userMapper = userMapper;
         this.quotaService = quotaService;
         this.entitlementService = entitlementService;
         this.usageEventMapper = usageEventMapper;
         this.usageMeter = usageMeter;
+        this.props = props;
     }
 
     /** 用户列表 + 今日额度消耗（credits 口径，不再是「讲解次数」） */
@@ -137,7 +140,78 @@ public class QuotaAdminService {
 
         // 埋点自身健康度：落库失败/队列丢弃会让成本数据失真，必须可见
         data.put("meter", usageMeter.stats());
+        // fail-open 次数：Redis 故障期间"没算账"的请求量，事后追账时要知道漏了多少
+        data.put("failOpenCount", quotaService.failOpenCount());
         return data;
+    }
+
+    /**
+     * 权重校准：把「预扣的 credits」与「真实 token 成本」按动作摆在一起。
+     *
+     * <p>这是定价的地基。权重是拍出来的相对单位，模型一降价/一涨价就会失真；
+     * 只有看到「某动作平均每次调用成本 ¥X，而收取的 credits 折合 ¥Y」，才能判断
+     * 该调权重还是调价格。生产实测曾出现 CARD_GEN 权重虚高约 5 倍的情况，
+     * 这类偏差不会自己暴露，必须有一张固定的对账表。
+     *
+     * @param days 回溯天数（1~30，按天粒度读 Redis 的按动作扣减累计）
+     */
+    public Map<String, Object> calibration(int days) {
+        int span = Math.max(1, Math.min(days, 30));
+        LocalDate today = LocalDate.now();
+        LocalDateTime from = today.minusDays(span - 1L).atStartOfDay();
+
+        // 预扣 credits：Redis 按天按动作累计（见 QuotaService#recordCharge）
+        Map<String, Long> charged = new java.util.HashMap<>();
+        for (int i = 0; i < span; i++) {
+            quotaService.chargedCreditsByAction(today.minusDays(i))
+                    .forEach((action, credits) -> charged.merge(action, credits, Long::sum));
+        }
+
+        double creditUnit = props.getCreditUnitYuan() > 0 ? props.getCreditUnitYuan() : 0.011;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map<String, Object> row : usageEventMapper.sumByAction(from)) {
+            String action = String.valueOf(row.get("action"));
+            long calls = toLong(row.get("calls"));
+            long costMicros = toLong(row.get("costMicros"));
+            long chargedCredits = charged.getOrDefault(action, 0L);
+
+            double costYuan = yuan(costMicros);
+            double costPerCall = calls <= 0 ? 0 : costYuan / calls;
+            long suggestedWeight = calls <= 0 ? 0
+                    : Math.max(1, Math.round(costPerCall / creditUnit));
+            double chargedYuan = chargedCredits * creditUnit;
+            // 收取倍数：>1 表示收得比实际贵（对毛利友好，对用户不友好），<1 表示在补贴用户
+            Double chargedRatio = costYuan <= 0 ? null
+                    : Math.round(chargedYuan / costYuan * 100) / 100.0;
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("action", action);
+            item.put("calls", calls);
+            item.put("costYuan", costYuan);
+            item.put("costPerCallYuan", Math.round(costPerCall * 10000) / 10000.0);
+            item.put("chargedCredits", chargedCredits);
+            item.put("chargedYuan", Math.round(chargedYuan * 10000) / 10000.0);
+            item.put("chargedRatio", chargedRatio);
+            item.put("configuredWeight", configuredWeight(action));
+            item.put("suggestedWeight", suggestedWeight);
+            rows.add(item);
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("days", span);
+        data.put("from", from.toString());
+        data.put("creditUnitYuan", creditUnit);
+        data.put("rows", rows);
+        data.put("failOpenCount", quotaService.failOpenCount());
+        return data;
+    }
+
+    private Integer configuredWeight(String action) {
+        try {
+            return props.weightOf(QuotaKind.valueOf(action));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static long toLong(Object value) {

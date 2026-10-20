@@ -4,8 +4,11 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.common.result.Result;
 import com.edumerge.entity.Plan;
 import com.edumerge.mapper.PlanMapper;
+import com.edumerge.quota.DocumentQuotaGuard;
 import com.edumerge.quota.EntitlementService;
 import com.edumerge.quota.PlanSnapshot;
+import com.edumerge.quota.QuotaResult;
+import com.edumerge.quota.QuotaService;
 import com.edumerge.quota.RedeemService;
 import com.edumerge.security.SecurityUtils;
 import org.springframework.web.bind.annotation.*;
@@ -28,13 +31,19 @@ public class BillingController {
     private final PlanMapper planMapper;
     private final EntitlementService entitlementService;
     private final RedeemService redeemService;
+    private final QuotaService quotaService;
+    private final DocumentQuotaGuard documentQuotaGuard;
 
     public BillingController(PlanMapper planMapper,
                              EntitlementService entitlementService,
-                             RedeemService redeemService) {
+                             RedeemService redeemService,
+                             QuotaService quotaService,
+                             DocumentQuotaGuard documentQuotaGuard) {
         this.planMapper = planMapper;
         this.entitlementService = entitlementService;
         this.redeemService = redeemService;
+        this.quotaService = quotaService;
+        this.documentQuotaGuard = documentQuotaGuard;
     }
 
     /** 套餐列表（定价页用，公开可读） */
@@ -58,7 +67,12 @@ public class BillingController {
         return Result.success(result);
     }
 
-    /** 我的权益（档位 + 到期日 + 能力 + 今日额度） */
+    /**
+     * 我的权益（档位 + 到期日 + 能力 + 今日额度 + 容量用量）。
+     *
+     * <p>额度与容量一次返回，避免前端为了一张"当前用量"卡片发三个请求；
+     * 定价页、个人中心、付费墙都读这一个接口。
+     */
     @GetMapping("/me")
     public Result<Map<String, Object>> me() {
         Long userId = SecurityUtils.getCurrentUserId();
@@ -70,6 +84,23 @@ public class BillingController {
         data.put("maxDocs", plan.maxDocs());
         data.put("features", plan.features());
         data.put("unlimited", plan.unlimited());
+
+        QuotaResult quota = quotaService.peek(userId);
+        Map<String, Object> quotaView = new LinkedHashMap<>();
+        quotaView.put("used", quota.used());
+        quotaView.put("limit", quota.limit());
+        quotaView.put("remaining", quota.remaining());
+        quotaView.put("resetAt", quota.resetAt() == null ? null : quota.resetAt().toString());
+        quotaView.put("softCapApplied", quotaService.softCapped(userId));
+        data.put("quota", quotaView);
+
+        DocumentQuotaGuard.Capacity capacity = documentQuotaGuard.capacityOf(userId);
+        Map<String, Object> docView = new LinkedHashMap<>();
+        docView.put("used", capacity.used());
+        docView.put("limit", capacity.limit());
+        docView.put("unlimited", capacity.unlimited());
+        data.put("docUsage", docView);
+
         return Result.success(data);
     }
 

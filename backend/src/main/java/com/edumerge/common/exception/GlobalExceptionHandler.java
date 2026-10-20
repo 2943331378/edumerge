@@ -61,6 +61,21 @@ public class GlobalExceptionHandler {
      * 前端据此渲染付费墙而不是"操作失败"提示。HTTP 状态固定 402，绝不用 429——
      * 429 会被前端、网关、监控统一当技术故障重试。
      */
+    /**
+     * 处理计量设施不可用 (QuotaUnavailableException)。
+     *
+     * <p>必须排在 {@link BusinessException} 之前由 Spring 按最具体类型匹配（无需手工排序，
+     * 但语义上要清楚）：这是 5xx 技术故障，绝不能复用 402，否则 Redis 抖一下用户就看到
+     * "去升级 Pro"的付费墙，把基础设施问题说成收费问题。
+     */
+    @ExceptionHandler(com.edumerge.quota.QuotaUnavailableException.class)
+    public ResponseEntity<Result<?>> handleQuotaUnavailable(com.edumerge.quota.QuotaUnavailableException e) {
+        log.error("配额服务不可用: reason={}", e.getDetail().get("reason"));
+        return ResponseEntity
+                .status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Result.fail(e.getCode(), e.getMessage(), e.getDetail()));
+    }
+
     @ExceptionHandler(com.edumerge.quota.QuotaExceededException.class)
     public ResponseEntity<Result<?>> handleQuotaExceeded(com.edumerge.quota.QuotaExceededException e) {
         log.info("配额拒绝: code={}, reason={}, message={}",
