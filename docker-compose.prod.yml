@@ -9,9 +9,13 @@ services:
     container_name: edumerge-backend
     restart: unless-stopped
     network_mode: host
+    # 2GB 单机预算：限制应用而不是让 JVM 与 MySQL/Milvus 争抢整机内存。
+    mem_limit: 768m
+    memswap_limit: 1280m
     environment:
       - SLIDES_ENABLED=${SLIDES_ENABLED:-false}
       - SPRING_PROFILES_ACTIVE=prod
+      - TZ=Asia/Shanghai
       - SERVER_PORT=8085
       - MYSQL_HOST=127.0.0.1
       - MYSQL_PORT=3306
@@ -25,6 +29,10 @@ services:
       - RABBITMQ_PORT=5672
       - RABBITMQ_USERNAME=rabbitmq
       - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      # 大文件处理与 OCR 也需遵守小内存预算，不只限制 HTTP 生成请求。
+      - SPRING_RABBITMQ_LISTENER_SIMPLE_CONCURRENCY=1
+      - SPRING_RABBITMQ_LISTENER_SIMPLE_MAX_CONCURRENCY=1
+      - APP_AI_VISION_OCR_CONCURRENCY=2
       - MILVUS_HOST=127.0.0.1
       - MILVUS_DATABASE=${MILVUS_DATABASE:-default}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
@@ -41,7 +49,8 @@ services:
       - MAIL_PASSWORD=${MAIL_PASSWORD}
       - MAIL_FROM=${MAIL_FROM}
       - MAIL_FROM_NAME=${MAIL_FROM_NAME:-EduMerge}
-      - JAVA_OPTS=-Xms256m -Xmx1024m -XX:+UseG1GC
+      - AI_MAX_CONCURRENT_REQUESTS=${AI_MAX_CONCURRENT_REQUESTS:-2}
+      - JAVA_OPTS=-Xms128m -Xmx512m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError -Duser.timezone=Asia/Shanghai
     volumes:
       - uploads:/data/uploads
       - /www/wwwroot/edumerge/backend/logs:/var/log/edumerge
@@ -62,10 +71,13 @@ services:
     image: crpi-9i6kdfwy4xjfjwa4.cn-beijing.personal.cr.aliyuncs.com/edumerge/edumerge-frontend:latest
     container_name: edumerge-frontend
     restart: unless-stopped
+    mem_limit: 256m
+    memswap_limit: 512m
     ports:
       - "3000:3000"
     environment:
       - NODE_ENV=production
+      - TZ=Asia/Shanghai
       - HOSTNAME=0.0.0.0
       - PORT=3000
     healthcheck:

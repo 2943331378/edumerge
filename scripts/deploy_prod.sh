@@ -21,6 +21,8 @@
 #   ALLOW_JWT_ROTATION=1    允许更换 JWT 密钥（会导致所有用户登出）
 # ============================================================
 set -Eeuo pipefail
+# 临时/备份文件（含数据库备份）仅属主可读写
+umask 077
 
 DEPLOY_PATH="${DEPLOY_PATH:-/opt/edumerge}"
 REGISTRY="${REGISTRY:?REGISTRY 未设置}"

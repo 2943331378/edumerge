@@ -1,4 +1,4 @@
-# EduMerge 生产运维手册（Week 1 版）
+# EduMerge 生产运维手册
 
 > 适用：`work-tong.cn` 单机生产环境（ECS 约 2GB，MySQL/Redis/RabbitMQ/Milvus/Nginx 由宝塔管理，backend/frontend 由 Docker Compose 管理）。
 > 目标：把“能跑的演示”收口成“可发布、可回滚、可排障”的生产环境。
@@ -21,7 +21,7 @@
 
 - `nginx-baota.conf`：宝塔站点配置（线上实际使用）
 - `nginx.conf`：Docker 全栈/本地 Nginx 配置
-- `docker-compose.prod.yml`：生产 backend + frontend
+- `docker-compose.prod.yml`：生产 backend + frontend 的仓库模板；服务器实际文件为 `/opt/edumerge/docker-compose.yml`
 - `scripts/deploy_prod.sh`：部署脚本（CI 调用，也可手工）
 - `scripts/check_migration_status.sh`：迁移核对
 - `scripts/check_capacity.sh`：容量巡检
@@ -248,9 +248,9 @@ DEPLOY_PATH=/opt/edumerge bash scripts/check_capacity.sh
 | 磁盘使用率 | ≥ 75% | ≥ 85% | 清日志/镜像/上传；备份转 OSS |
 | 后端健康 | — | 非 UP | 看日志，必要时回滚 |
 
-建议动作：
+当前容量策略（2026-10-20 收口）：保留 Milvus `default` 库，不引入付费迁移或临时改库名；通过应用预算、低并发和既有 3GB Swap 保护同机 MySQL。单机容量边界不等于高可用承诺。
 
-1. **Milvus 是最大变量**：2GB 机器上同时跑 Milvus + JVM 1GB + Next + MySQL/Redis/RabbitMQ 必然紧张。优先迁出或换托管向量库。
+1. **固定应用预算**：backend `mem_limit=768m` / `memswap_limit=1280m`，JVM `-Xms128m -Xmx512m`；frontend `256m` / `512m`。HTTP AI 请求全实例最多 2 个，SSE 持有槽直到完成/错误/超时；超限返回 429 + `Retry-After: 5`，不扣日配额。文档 MQ 消费并发固定 1，OCR 并发 2。
 2. **加 swap**（临时缓冲，不替代扩容）：
 
    ```bash
@@ -262,11 +262,11 @@ DEPLOY_PATH=/opt/edumerge bash scripts/check_capacity.sh
 3. **容器内存上限**（按实测调整，不要照抄）：
 
    ```bash
-   docker update --memory 1536m --memory-swap 2048m edumerge-backend
-   docker update --memory 640m  --memory-swap 1024m edumerge-frontend
+   docker update --memory 768m --memory-swap 1280m edumerge-backend
+   docker update --memory 256m --memory-swap 512m edumerge-frontend
    ```
 
-4. **全局 LLM 并发/限流**：代码层后续补（Week 2）；当前先用配额与 Nginx 限流兜底。
+4. **并发与日配额**：`AI_MAX_CONCURRENT_REQUESTS` 默认 2，`AI_DAILY_QUOTA` 默认 300。真实 SSE 路由（包括 `/chat/v2/stream`、`/notes/stream`、确认执行与失败页重试）均登记到 `RateLimitFilter`。异步文档工作另由 MQ/OCR 并发控制，不把 HTTP 门闸冒称为所有后台模型调用的统一限额。容器和 JVM 固定 `Asia/Shanghai`，自然日口径按北京时间。
 
 ---
 
@@ -317,16 +317,16 @@ docker image prune -f        # 只清 dangling；不要手删 :previous
 
 ---
 
-## 8. 已知限制（Week 1 后仍待办）
+## 8. 运行边界与资产保留策略
 
-- 单机无 HA；MySQL/Milvus 与后端同机。
-- 备份同盘；必须补 OSS/异地复制与恢复演练。
-- 迁移仍是手工执行；部署门禁只能“阻止缺表上线”，不能自动修。
-- 可观测性只有 Actuator + 本地日志；没有集中日志、错误追踪、告警。
-- `latest` 镜像 + `:previous` 回滚；后续可改为按 SHA 固定部署。
-- CI 默认只跑单元测试；集成测试需 `mvn test -Pintegration` 且有 MySQL/Milvus/Redis 的环境。
-- 讲解文稿配额是 Redis 自然日计数器；服务器时区需确认（容器默认 UTC 时，配额会在北京时间 08:00 重置）。
-- `SLIDES_ENABLED` 默认 false；演示文稿前端入口已移除，后端与表仍在，属于待清理的技术债。
+- 当前为低并发单机部署，不承诺 HA；MySQL/Milvus 与后端同机。应用限额和 Swap 是隔离保护，不是物理扩容。
+- 发布前全库备份仍存本机；2026-10-20 验收另外保存了一份离机副本并校验 SHA-256。尚无长期自动跨地域灾备，不把一次复制视为完整灾备体系。
+- 迁移由运维执行，部署门禁只负责拒绝缺失迁移；本轮学习闭环改动不新增迁移。
+- 可观测性为 Actuator、健康检查与轮转日志；没有集中式监控平台的可用性承诺。
+- 镜像使用 `latest` + `:previous` 回滚；每次构建同时保留 SHA 标签。
+- CI 默认运行不依赖真实基础设施的单元测试；真实集成测试用 `mvn test -Pintegration`。
+- backend/frontend 容器及 JVM 固定 `Asia/Shanghai`，日配额按北京时间零点重置。
+- **Slides 冻结保留**：生产 `SLIDES_ENABLED=false`，关闭新增生成与失败重试；有效历史资产保留，归属校验下仍可读取，不删表、不清空。2026-10-20 盘点共 14 条文稿记录（6 条有效）、33 条有效页面，无真正孤儿记录。它们不作为本轮新增产品入口。
 
 ---
 

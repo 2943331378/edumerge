@@ -136,7 +136,6 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
           command_timeout: 45m
-          script_stop: true
           envs: DEPLOY_PATH,REGISTRY,BACKEND_IMAGE,FRONTEND_IMAGE,ACR_USERNAME,ACR_PASSWORD
           script: |
             set -Eeuo pipefail

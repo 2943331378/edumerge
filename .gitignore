@@ -21,6 +21,8 @@ frontend/.env* # 忽略所有环境变量文件！
 
 # 本地运行日志/调试产物
 logs/
+__pycache__/
+*.pyc
 
 # Claude Code / IDE 本地配置
 .claude/settings.local.json
