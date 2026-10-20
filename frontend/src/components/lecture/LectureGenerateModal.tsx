@@ -642,6 +642,10 @@ export function LectureGenerateModal({
                 <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-700 dark:text-amber-400">
                   讲解文稿是 Pro 功能 · 免费版仍可用刷题、闪卡与导师答疑
                 </p>
+              ) : quotaMe?.unlimited ? (
+                <p className="text-center text-[11px] text-muted-foreground">
+                  管理员账号 · 不限额
+                </p>
               ) : quota && (
                 <p className="text-center text-[11px] text-muted-foreground">
                   今日剩余 {quota.remaining} 额度 · 本次消耗约 40
