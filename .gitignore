@@ -111,3 +111,6 @@ scripts/eval_report.md
 # Playwright 产物（每次 npm run e2e 生成，不入库）
 frontend/playwright-report/
 frontend/test-results/
+
+# Codely CLI 记忆文件（本地工具产物，含敏感信息，不入库）
+CODELY.md

@@ -139,6 +139,7 @@ password: test123
 - Maven 编译大量源码时可能 OOM；失败时设置 `MAVEN_OPTS=-Xmx2G`。
 - Next.js 16 的 API 与 14/15 有差异，遇到行为异常先查阅 `node_modules/next/dist/docs/`。`middleware.ts` 已废弃，路由拦截统一用 `src/proxy.ts` + `proxy` 导出，不要再新增 `middleware.ts`。
 - Mermaid 渲染必须使用 `securityLevel: "strict"`，渲染完成后清理临时 DOM 节点。
+- `innerHTML` 写入的目标容器内绝不能有 React 管理的子节点（loading 占位、条件子元素都不行）：innerHTML 会摧毁容器全部子节点，React 后续 removeChild 即抛 DOMException 使整树崩溃（2026-10-07 MermaidDiagram 生产事故）。占位元素必须放在 ref 容器外的兄弟节点（包裹层 relative）。
 - Vitest 4 默认以 `NODE_ENV=production` 跑测试，会让 React 加载无 `act` 的生产构建导致 RTL 全挂；已在 `vitest.config.ts` 用 `test.env.NODE_ENV=test` 修正，勿移除。
 - `JWT_SECRET` 生产必须强随机注入（compose 已用 `:?` 强制，缺失拒绝启动）；`application-dev.yml` 的固定本地密钥仅供开发，不要带进生产。密钥不足 32 字节会直接拒启（HS256 要求），`JwtUtils` 在 prod 下 secret 为空同样拒启，**不要**改回"空则随机生成"。
 

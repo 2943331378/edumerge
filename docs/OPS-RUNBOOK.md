@@ -284,6 +284,7 @@ tail -200 /www/wwwlogs/work-tong.cn.error.log
 ```
 
 - 502：后端没起来 / 端口不一致 / Nginx upstream 错。
+  - 已知根因：`MILVUS_DATABASE` 指向不存在的库（2026-10-07 事故，崩溃循环 18h 后表现为 502）。生产 Milvus 集合全在 `default` 库，改该默认值前必须先核实生产真实状态；`MilvusConfig` 启动即连，连不上 = 整个应用起不来（后续可改懒加载）。
 - 504：SSE 或同步 AI 接口超时；先核对第 3 节配置，再看后端线程池与 LLM 超时。
 
 ### 生成卡住
