@@ -83,7 +83,10 @@ public final class DocumentDependencyRegistry {
             Dependency.soft("study_plan_items"),
             // ===== 刻意保留 =====
             new Dependency("auto_prepare_logs", Kind.RETAINED,
-                    "自动准备审计日志：doc_id 仅作追溯线索（无外键），删除文档后仍应保留")
+                    "自动准备审计日志：doc_id 仅作追溯线索（无外键），删除文档后仍应保留"),
+            new Dependency("usage_events", Kind.RETAINED,
+                    "AI 成本流水：doc_id 仅作归因线索（无外键），属财务审计数据，"
+                            + "删除文档后必须保留——否则历史成本账单会出现缺口")
     );
 
     /** 需要在删除文档时清理的表（不含 RETAINED） */
