@@ -120,6 +120,9 @@ public class UsageMeter {
                 .costMicros(costMicros)
                 .credits(0)   // Phase B 由预扣路径回填，用于「权重 vs 实算成本」对账
                 .status(status == null ? "OK" : status)
+                // 显式给事件时间：异步落库可能跨零点，若用落库时刻的日期归集，
+                // 23:59 发生的成本会被算进第二天，日成本统计出现错位。
+                .createdAt(java.time.LocalDateTime.now())
                 .build();
 
         if (!queue.offer(event)) {
@@ -184,7 +187,9 @@ public class UsageMeter {
             return;
         }
         try {
-            String key = COST_KEY + event.getUserId() + ":" + LocalDate.now();
+            java.time.LocalDate day = event.getCreatedAt() == null
+                    ? LocalDate.now() : event.getCreatedAt().toLocalDate();
+            String key = COST_KEY + event.getUserId() + ":" + day;
             Long total = redisTemplate.opsForValue().increment(key, event.getCostMicros());
             if (total != null && total.equals(event.getCostMicros())) {
                 redisTemplate.expire(key, java.time.Duration.ofHours(26));

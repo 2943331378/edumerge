@@ -72,9 +72,4 @@ public enum QuotaKind {
     public int defaultWeight() {
         return defaultWeight;
     }
-
-    /** 是否属于「重成本能力」——Free 层可单独锁掉（能力墙，而非数量墙） */
-    public boolean isPremiumFeature() {
-        return this == LECTURE_GEN || this == SLIDE_GEN;
-    }
 }

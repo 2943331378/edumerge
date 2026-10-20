@@ -50,6 +50,13 @@ public class TutorAgentLoop {
     @Value("${app.tutor.agent.tool-choice:auto}")
     private String toolChoiceConfig;
 
+    /**
+     * 成本计量器（电表）。Agent 一轮任务可能发起 1 次规划 + N 轮工具调用 + 1 次流式收尾，
+     * 是所有动作里最贵的（权重 25），不计量就等于成本盲区。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.edumerge.quota.UsageMeter usageMeter;
+
     public TutorAgentLoop(@Qualifier("agentChatModel") ChatModel chatModel,
                           @Qualifier("agentStreamingChatModel") StreamingChatModel streamingChatModel,
                           ToolRegistry toolRegistry, PendingActionStore pendingActionStore,
@@ -114,6 +121,7 @@ public class TutorAgentLoop {
                 return null;
             }
             long llmMs = System.currentTimeMillis() - iterStart;
+            meterAgent(response, "OK");
 
             AiMessage aiMessage = response.aiMessage();
             messages.add(aiMessage);
@@ -187,6 +195,7 @@ public class TutorAgentLoop {
 
             @Override
             public void onCompleteResponse(ChatResponse completeResponse) {
+                meterAgent(completeResponse, "OK");
                 latch.countDown();
             }
 
@@ -287,6 +296,41 @@ public class TutorAgentLoop {
             case "none" -> ToolChoice.NONE;
             default -> ToolChoice.AUTO;
         };
+    }
+
+    /**
+     * 记录 Agent 单次模型调用的成本。
+     *
+     * <p>注意这里记的是「每次调用一条」，不是「一轮任务一条」——Agent 的成本正是由
+     * 多轮工具调用堆出来的，按任务聚合反而看不出钱花在哪一轮。
+     */
+    private void meterAgent(ChatResponse response, String status) {
+        var meter = this.usageMeter;
+        if (meter == null) {
+            return;
+        }
+        try {
+            Long userId = com.edumerge.security.SecurityUtils.getCurrentUserId();
+            if (userId == null) {
+                return;
+            }
+            String modelName = null;
+            Integer inputTokens = null;
+            Integer outputTokens = null;
+            if (response != null && response.metadata() != null) {
+                modelName = response.metadata().modelName();
+                var usage = response.metadata().tokenUsage();
+                if (usage != null) {
+                    inputTokens = usage.inputTokenCount();
+                    outputTokens = usage.outputTokenCount();
+                }
+            }
+            meter.record(userId, com.edumerge.quota.QuotaKind.AGENT_RUN, modelName,
+                    inputTokens, outputTokens, status);
+        } catch (Exception e) {
+            // 埋点失败绝不能影响用户的对话
+            log.debug("Agent 成本埋点失败: {}", e.getMessage());
+        }
     }
 
 }

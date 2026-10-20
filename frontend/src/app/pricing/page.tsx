@@ -25,7 +25,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-/** 每档的核心卖点（能力差异，而不是数量差异） */
+/**
+ * 能力展示文案。
+ *
+ * <p>「有没有这项能力」由后端 `plans.entitlements_json` 决定（见 {@link capabilityOf}），
+ * 这里只负责把能力翻译成人话。这样后端调整套餐能力时前端不会说谎——
+ * 最多是文案过时，不会出现「说锁了其实开着」或反之。
+ */
 const FEATURES: Record<string, { included: string[]; excluded: string[] }> = {
   FREE: {
     included: [
@@ -34,20 +40,34 @@ const FEATURES: Record<string, { included: string[]; excluded: string[] }> = {
       "导师答疑（按额度消耗）",
       "错题本、间隔复习不限次",
     ],
-    excluded: ["讲解文稿", "演示文稿"],
+    excluded: [],
   },
   PRO: {
     included: [
       "50 本讲义同时管理",
       "每日 200 额度：全部生成能力",
-      "讲解文稿（逐场景流式生成）",
-      "演示文稿（多页幻灯片）",
       "组卷 / 作文批改 / 知识图谱",
       "错题本、间隔复习不限次",
     ],
     excluded: [],
   },
 };
+
+/** 重能力文案：锁不锁由 entitlementsJson 决定 */
+const HEAVY_FEATURES: Array<{ key: string; label: string }> = [
+  { key: "lecture", label: "讲解文稿（逐场景流式生成）" },
+  { key: "slides", label: "演示文稿（多页幻灯片）" },
+];
+
+/** 解析后端能力开关；解析失败按「无此能力」处理，宁可少承诺 */
+function capabilityOf(plan: BillingPlan, key: string): boolean {
+  try {
+    const parsed = JSON.parse(plan.entitlementsJson ?? "{}") as Record<string, unknown>;
+    return parsed[key] === true;
+  } catch {
+    return false;
+  }
+}
 
 /** 把套餐映射成展示用的一个价格选项 */
 function priceOf(plan: BillingPlan): string {
@@ -207,7 +227,7 @@ export default function PricingPage() {
                 price="¥0"
                 sub="永久免费"
                 features={FEATURES.FREE.included}
-                excluded={FEATURES.FREE.excluded}
+                excluded={HEAVY_FEATURES.filter((f) => !capabilityOf(freePlan, f.key)).map((f) => f.label)}
                 quota={`每日 ${freePlan.dailyCredits} 额度 · ${freePlan.maxDocs} 本讲义`}
               />
             )}
@@ -215,6 +235,8 @@ export default function PricingPage() {
             {/* Pro 各周期 */}
             {proPlans.map((plan) => {
               const isRecommended = plan.code === recommendedCode;
+              const unlocked = HEAVY_FEATURES.filter((f) => capabilityOf(plan, f.key)).map((f) => f.label);
+              const locked = HEAVY_FEATURES.filter((f) => !capabilityOf(plan, f.key)).map((f) => f.label);
               return (
                 <PriceCard
                   key={plan.code}
@@ -225,8 +247,8 @@ export default function PricingPage() {
                       ? `≈ ¥${(plan.priceCent / 100 / 365).toFixed(1)}/天`
                       : `${plan.durationDays} 天${monthlyLabel(plan) ? ` · ${monthlyLabel(plan)}` : ""}`
                   }
-                  features={FEATURES.PRO.included}
-                  excluded={[]}
+                  features={[...FEATURES.PRO.included, ...unlocked]}
+                  excluded={locked}
                   quota={`每日 ${plan.dailyCredits} 额度 · ${plan.maxDocs} 本讲义`}
                   recommended={isRecommended}
                   cta={

@@ -78,6 +78,16 @@ public class AiRagService {
     private final ObjectMapper objectMapper;
     private final ExecutorService documentTaskExecutor;
     private final PedagogyPolicy pedagogyPolicy;
+
+    /**
+     * 成本计量器（电表）。
+     *
+     * <p>本类不继承 {@code AiGeneratorBase}（延迟敏感、已有降级分支），所以基类那套
+     * 自动埋点覆盖不到这里——而对话恰恰是调用频次最高的动作。不在这里手动补，
+     * 成本看板就会漏掉绝大部分真实花费：AI 端点照扣 credits，账上却看不到消耗。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.edumerge.quota.UsageMeter usageMeter;
     private final SectionCoverageService sectionCoverageService;
     private final RedisConfig.RedisCache redisCache;
 
@@ -195,6 +205,7 @@ public class AiRagService {
 
             log.info("调用大模型生成回答 (记忆条数={})...", memory.messages().size());
             ChatResponse response = AiGeneratorBase.AI_CIRCUIT_BREAKER.execute(() -> chatLanguageModel.chat(messages));
+            meterChat(response, currentUserIdQuietly(), "OK");
             String answer = response.aiMessage().text();
 
             // 提取 token 用量
@@ -339,6 +350,8 @@ public class AiRagService {
                 try {
                     log.info("流式生成完成, 持久化: sessionId={}, answerLen={}", sessionId, fullAnswer.length());
                     handler.onCompleteResponse(response);
+                    // 成本埋点：SecurityContext 已在上方恢复，故此处能取到当前用户
+                    meterChat(response, currentUserIdQuietly(), "OK");
                     Integer tokensUsed = null;
                     if (response != null && response.metadata() != null && response.metadata().tokenUsage() != null) {
                         tokensUsed = (int) response.metadata().tokenUsage().totalTokenCount();
@@ -904,5 +917,45 @@ public class AiRagService {
         public String getContent() { return content; }
         public double getScore() { return score; }
         public String getRetrievalMode() { return retrievalMode; }
+    }
+
+    // ===== 成本计量 =====
+
+    /**
+     * 记录一次对话的 token 成本。
+     *
+     * <p>失败不影响主链路：埋点是"事后核算"数据，绝不能因为计量异常让用户拿不到回答。
+     */
+    private void meterChat(ChatResponse response, Long userId, String status) {
+        var meter = this.usageMeter;
+        if (meter == null || userId == null) {
+            return;
+        }
+        try {
+            String modelName = null;
+            Integer inputTokens = null;
+            Integer outputTokens = null;
+            if (response != null && response.metadata() != null) {
+                modelName = response.metadata().modelName();
+                var usage = response.metadata().tokenUsage();
+                if (usage != null) {
+                    inputTokens = usage.inputTokenCount();
+                    outputTokens = usage.outputTokenCount();
+                }
+            }
+            meter.record(userId, com.edumerge.quota.QuotaKind.CHAT, modelName,
+                    inputTokens, outputTokens, status);
+        } catch (Exception e) {
+            log.debug("对话成本埋点失败（不影响回答）: {}", e.getMessage());
+        }
+    }
+
+    /** 无登录态（后台任务/匿名）时不计量，返回 null */
+    private Long currentUserIdQuietly() {
+        try {
+            return com.edumerge.security.SecurityUtils.getCurrentUserId();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 }

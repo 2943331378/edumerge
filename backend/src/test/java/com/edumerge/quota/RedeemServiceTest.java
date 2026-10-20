@@ -40,6 +40,7 @@ class RedeemServiceTest {
     private RedeemCodeMapper codeMapper;
     private RedeemRecordMapper recordMapper;
     private EntitlementService entitlementService;
+    private com.edumerge.mapper.PlanMapper planMapper;
     private RedeemService service;
 
     @BeforeEach
@@ -47,7 +48,20 @@ class RedeemServiceTest {
         codeMapper = mock(RedeemCodeMapper.class);
         recordMapper = mock(RedeemRecordMapper.class);
         entitlementService = mock(EntitlementService.class);
-        service = new RedeemService(codeMapper, recordMapper, entitlementService);
+        planMapper = mock(com.edumerge.mapper.PlanMapper.class);
+        service = new RedeemService(codeMapper, recordMapper, entitlementService, planMapper);
+    }
+
+    private com.edumerge.entity.Plan plan(String code) {
+        return com.edumerge.entity.Plan.builder()
+                .code(code)
+                .name("进阶 Pro")
+                .priceCent(6900)
+                .durationDays(90)
+                .dailyCredits(200)
+                .maxDocs(50)
+                .status("ACTIVE")
+                .build();
     }
 
     private RedeemCode activeCode(int used, int max) {
@@ -66,6 +80,7 @@ class RedeemServiceTest {
 
     @Test
     void generate_producesRequestedCountWithReadableFormat() {
+        when(planMapper.selectOne(any())).thenReturn(plan("PRO_QUARTER"));
         when(codeMapper.insert(any(RedeemCode.class))).thenReturn(1);
 
         List<String> codes = service.generate(5, "PRO_QUARTER", 60, 1, null, "内测群", 1L);
@@ -90,6 +105,28 @@ class RedeemServiceTest {
     void generate_rejectsNonPositiveDays() {
         assertThrows(BusinessException.class,
                 () -> service.generate(1, "PRO_QUARTER", 0, 1, null, null, 1L));
+    }
+
+    @Test
+    void generate_rejectsUnknownPlan() {
+        when(planMapper.selectOne(any())).thenReturn(null);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.generate(1, "PRO_NOT_EXIST", 60, 1, null, null, 1L));
+
+        assertTrue(ex.getMessage().contains("套餐不存在"));
+        verify(codeMapper, never()).insert(any(RedeemCode.class));
+    }
+
+    @Test
+    void generate_rejectsFreePlan() {
+        when(planMapper.selectOne(any())).thenReturn(plan("FREE"));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.generate(1, "FREE", 60, 1, null, null, 1L));
+
+        assertTrue(ex.getMessage().contains("免费档"));
+        verify(codeMapper, never()).insert(any(RedeemCode.class));
     }
 
     // ===== 兑换 =====

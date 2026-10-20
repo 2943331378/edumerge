@@ -35,7 +35,7 @@ public class AdminBillingController {
     public Result<List<Map<String, Object>>> list(@RequestParam(required = false) String status,
                                                   @RequestParam(required = false) String batchNo,
                                                   @RequestParam(defaultValue = "200") int limit) {
-        return Result.success(redeemService.list(status, batchNo, null, limit));
+        return Result.success(redeemService.list(status, batchNo, limit));
     }
 
     /** 批量生成兑换码，返回本批码值（前端一次性展示给运营复制） */

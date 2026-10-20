@@ -45,13 +45,16 @@ public class RedeemService {
     private final RedeemCodeMapper codeMapper;
     private final RedeemRecordMapper recordMapper;
     private final EntitlementService entitlementService;
+    private final com.edumerge.mapper.PlanMapper planMapper;
 
     public RedeemService(RedeemCodeMapper codeMapper,
                          RedeemRecordMapper recordMapper,
-                         EntitlementService entitlementService) {
+                         EntitlementService entitlementService,
+                         com.edumerge.mapper.PlanMapper planMapper) {
         this.codeMapper = codeMapper;
         this.recordMapper = recordMapper;
         this.entitlementService = entitlementService;
+        this.planMapper = planMapper;
     }
 
     /**
@@ -76,6 +79,17 @@ public class RedeemService {
         }
         if (maxUses < 1 || maxUses > 1000) {
             throw new BusinessException(400, "每码可用次数需在 1~1000 之间");
+        }
+        // 必须校验套餐真实存在：否则生成出的码兑换时会静默回落 FREE——
+        // 用户看到"兑换成功"却什么都没有，码还被消耗掉了。
+        com.edumerge.entity.Plan plan = planMapper.selectOne(
+                new LambdaQueryWrapper<com.edumerge.entity.Plan>()
+                        .eq(com.edumerge.entity.Plan::getCode, planCode));
+        if (plan == null) {
+            throw new BusinessException(400, "套餐不存在：" + planCode);
+        }
+        if ("FREE".equalsIgnoreCase(planCode)) {
+            throw new BusinessException(400, "免费档无需激活码");
         }
         String batchNo = "B" + LocalDateTime.now().format(BATCH_FMT);
         List<String> created = new ArrayList<>(count);
@@ -191,7 +205,7 @@ public class RedeemService {
     }
 
     /** 管理端列表（按创建时间倒序） */
-    public List<Map<String, Object>> list(String status, String batchNo, Long userId, int limit) {
+    public List<Map<String, Object>> list(String status, String batchNo, int limit) {
         LambdaQueryWrapper<RedeemCode> qw = new LambdaQueryWrapper<RedeemCode>()
                 .orderByDesc(RedeemCode::getCreatedAt);
         if (status != null && !status.isBlank()) {

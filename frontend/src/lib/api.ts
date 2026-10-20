@@ -125,6 +125,13 @@ async function streamError(res: Response): Promise<Error> {
   try {
     const json = JSON.parse(await res.text());
     if (json?.message) message = json.message;
+    // 流式接口走裸 fetch，不经过 request()——配额墙事件必须在这里补发，
+    // 否则讲解/笔记/幻灯片/对话这些 SSE 入口撞额度只会弹一句 toast，没有升级出口
+    if (json?.code != null && Number(json.code) === 40201) {
+      const err = new ApiError(message, 40201, json.data ?? undefined);
+      notifyQuotaExceeded(err);
+      return err;
+    }
   } catch {
     // 非 JSON 响应（如网关错误页）保持状态码提示
   }

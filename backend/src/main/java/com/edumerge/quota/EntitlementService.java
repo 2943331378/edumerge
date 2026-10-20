@@ -105,30 +105,26 @@ public class EntitlementService {
         if (days <= 0) {
             throw new IllegalArgumentException("赠送天数必须大于 0");
         }
-        LocalDateTime now = LocalDateTime.now();
-        UserEntitlement existing = entitlementMapper.selectById(userId);
-
-        LocalDateTime base = now;
-        if (existing != null
-                && existing.getExpireAt() != null
-                && existing.getExpireAt().isAfter(now)
-                && !"FREE".equalsIgnoreCase(existing.getPlanCode())) {
-            base = existing.getExpireAt();
-        }
-        LocalDateTime until = base.plusDays(days);
-
-        UserEntitlement next = UserEntitlement.builder()
-                .userId(userId)
-                .planCode(planCode)
-                .expireAt(until)
-                .source(source)
-                .build();
-        if (existing == null) {
-            entitlementMapper.insert(next);
-        } else {
-            entitlementMapper.updateById(next);
+        // 原子续期：并发兑换两个码也不会丢掉一次（见 Mapper 上的说明）
+        int affected = entitlementMapper.extendExisting(userId, planCode, days, source);
+        if (affected == 0) {
+            UserEntitlement created = UserEntitlement.builder()
+                    .userId(userId)
+                    .planCode(planCode)
+                    .expireAt(LocalDateTime.now().plusDays(days))
+                    .source(source)
+                    .build();
+            try {
+                entitlementMapper.insert(created);
+            } catch (org.springframework.dao.DuplicateKeyException e) {
+                // 并发首次发放：另一个事务已插入，改为续期即可
+                entitlementMapper.extendExisting(userId, planCode, days, source);
+            }
         }
         invalidate(userId);
+
+        UserEntitlement after = entitlementMapper.selectById(userId);
+        LocalDateTime until = after != null ? after.getExpireAt() : LocalDateTime.now().plusDays(days);
         log.info("[权益] 发放成功: userId={}, plan={}, days={}, until={}, source={}",
                 userId, planCode, days, until, source);
         return until;

@@ -27,8 +27,4 @@ public interface RedeemCodeMapper extends BaseMapper<RedeemCode> {
                AND (expire_at IS NULL OR expire_at > #{now})
             """)
     int tryConsume(@Param("code") String code, @Param("now") LocalDateTime now);
-
-    /** 兑换失败时回补次数（仅在同一事务内、尚未提交前使用） */
-    @Update("UPDATE redeem_codes SET used_count = GREATEST(used_count - 1, 0) WHERE code = #{code}")
-    int rollbackConsume(@Param("code") String code);
 }

@@ -157,6 +157,7 @@ password: test123
 - **检索降级必须可识别**：MySQL 词法兜底走 `RetrievalMeta.markLexicalFallback(...)`，其 `score` 是排序占位值，<b>不得</b>用作相关度展示/阈值判断。新增兜底路径同样要标记。
 - **AI 调用统一走基类**：`chatContent`（文本/Markdown/HTML）与 `chatJson`（要求 JSON 输出）自带熔断 + 指数退避重试（仅 429/5xx/超时/空响应）；禁止在生成器里直接 `model.chat(...)` 绕过重试。输出 JSON 的生成器用 `chatJson`，不要新增“靠 `extractJsonObject` 从自然语言里抠 JSON”的路径。
   - 已知例外（不继承 `AiGeneratorBase`）及为什么保留：`AiRagService` 的流式对话与查询改写/相关性过滤（延迟敏感、已有降级分支）、`SubjectClassifier`（失败即回退 DEFAULT 分类）。若给它们加重试，先抽共享的重试工具，不要各写一份。
+  - **例外路径必须手动补成本埋点**：基类那套自动埋点覆盖不到它们。`AiRagService`（同步 `chat` + 流式 `chatStreamInternal`）与 `TutorAgentLoop`（多轮 tool-calling + 流式收尾）已各自调用 `UsageMeter.record`。对话是频次最高的动作，漏掉它会让成本看板只剩生成类支出——账面上"几乎不花钱"，实际账单照旧。
   - 供应商不认 `response_format` 时 `chatJson` 会自动回退普通调用；如需全局关闭：`app.ai.json-mode.enabled=false`。
 - **成本埋点只在基类做**：`chatContent` / `chatJson` 会采集 `ChatResponse.metadata().tokenUsage()` 异步落 `usage_events`（`UsageMeter`，有界队列、满了丢弃并计数）。新增生成器只需覆写 `usageKind()` 返回自己的 `QuotaKind`——不覆写会记成 `UNKNOWN`，成本看板就答不出"钱花在哪个功能上"。
 - **新增 AI 端点必须在 `RateLimitFilter.AI_ENDPOINTS` 声明配额归类**：加一条 `new AiEndpoint(正则, QuotaKind)`，**具体规则在前**（否则 `/documents/ai-generate/outline` 会被 `DOC_GEN` 吞掉，按 15 而非 4 扣）。漏声明的端点不扣配额（等于免费），是成本失控的第一来源；仅过并发闸门不扣额度的端点（取消类）用 `kind = null`。`RateLimitFilterTest` 会校验真实路由能被命中。
