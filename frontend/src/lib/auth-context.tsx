@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { logoutApi, request } from "./api";
+import { PUBLIC_PATHS } from "./public-paths";
 
 interface UserInfo {
   id: number;
@@ -31,7 +32,6 @@ const LEGACY_TOKEN_KEY = "edumerge_token";
 const LEGACY_REFRESH_KEY = "edumerge_refresh_token";
 const USER_KEY = "edumerge_user";
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
-const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/landing", "/demo"];
 
 /** 浏览器主路径用 HttpOnly Cookie 认证；localStorage 只保存非敏感的用户展示信息。 */
 function clearLegacyTokens() {

@@ -950,4 +950,41 @@ ON DUPLICATE KEY UPDATE
     entitlements_json = VALUES(entitlements_json),
     sort_order = VALUES(sort_order);
 
+-- ═══════════════════════════════════════════════════════════
+-- 商业化 Phase B：兑换码 (migration_027)
+-- 零资质验证付费意愿：used_count 条件自增防超发，(code,user_id) 唯一索引保幂等
+-- ═══════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS redeem_codes (
+    id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    code          VARCHAR(32)  NOT NULL COMMENT '兑换码（大写，已剔除 0/O/1/I/L 等易混淆字符）',
+    plan_code     VARCHAR(32)  NOT NULL COMMENT '兑换后授予的套餐',
+    duration_days INT          NOT NULL COMMENT '赠送天数（与 plans.duration_days 解耦）',
+    max_uses      INT          NOT NULL DEFAULT 1 COMMENT '可兑换总次数',
+    used_count    INT          NOT NULL DEFAULT 0 COMMENT '已兑换次数',
+    expire_at     DATETIME     NULL COMMENT '码自身失效时间；NULL = 永久',
+    status        VARCHAR(16)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / DISABLED',
+    batch_no      VARCHAR(32)  NULL COMMENT '批次号',
+    note          VARCHAR(200) NULL COMMENT '备注',
+    created_by    BIGINT       NULL COMMENT '生成人 userId',
+    created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_redeem_code (code),
+    INDEX idx_redeem_status (status, created_at),
+    INDEX idx_redeem_batch (batch_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='兑换码（Phase B 付费验证通道）';
+
+CREATE TABLE IF NOT EXISTS redeem_records (
+    id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    code          VARCHAR(32) NOT NULL,
+    user_id       BIGINT      NOT NULL,
+    plan_code     VARCHAR(32) NOT NULL,
+    granted_days  INT         NOT NULL,
+    granted_until DATETIME    NOT NULL,
+    created_at    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_redeem_user (code, user_id),
+    INDEX idx_redeem_rec_user (user_id, created_at),
+    INDEX idx_redeem_rec_time (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='兑换流水（财务对账数据，不随用户注销删除）';
+
 COMMIT;

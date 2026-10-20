@@ -91,6 +91,83 @@ public class EntitlementService {
         }
     }
 
+    /**
+     * 发放/续期权益。
+     *
+     * <p><b>叠加规则</b>：若用户当前权益仍在有效期内，从原到期日往后顺延（不吞掉剩余天数）；
+     * 否则从当前时间起算。这条规则决定了「续费不亏」的用户体验——如果每次都从今天重算，
+     * 用户提前续费就等于白扔剩余天数，会被投诉。
+     *
+     * @return 发放后的到期时间
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public LocalDateTime grant(Long userId, String planCode, int days, String source) {
+        if (days <= 0) {
+            throw new IllegalArgumentException("赠送天数必须大于 0");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        UserEntitlement existing = entitlementMapper.selectById(userId);
+
+        LocalDateTime base = now;
+        if (existing != null
+                && existing.getExpireAt() != null
+                && existing.getExpireAt().isAfter(now)
+                && !"FREE".equalsIgnoreCase(existing.getPlanCode())) {
+            base = existing.getExpireAt();
+        }
+        LocalDateTime until = base.plusDays(days);
+
+        UserEntitlement next = UserEntitlement.builder()
+                .userId(userId)
+                .planCode(planCode)
+                .expireAt(until)
+                .source(source)
+                .build();
+        if (existing == null) {
+            entitlementMapper.insert(next);
+        } else {
+            entitlementMapper.updateById(next);
+        }
+        invalidate(userId);
+        log.info("[权益] 发放成功: userId={}, plan={}, days={}, until={}, source={}",
+                userId, planCode, days, until, source);
+        return until;
+    }
+
+    /**
+     * 扫描并降级已过期权益（定时任务调用）。
+     *
+     * <p>注意：{@link #get(Long)} 在读取时已经会把过期权益当 FREE 处理，所以这里是
+     * <b>数据规整</b>而非兜底——不跑任务功能也不会错，只是管理端的档位统计会显示过期用户。
+     *
+     * @return 降级人数
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public int downgradeExpired() {
+        LocalDateTime now = LocalDateTime.now();
+        var expired = entitlementMapper.selectList(new LambdaQueryWrapper<UserEntitlement>()
+                .ne(UserEntitlement::getPlanCode, "FREE")
+                .isNotNull(UserEntitlement::getExpireAt)
+                .lt(UserEntitlement::getExpireAt, now));
+        if (expired.isEmpty()) {
+            return 0;
+        }
+        for (UserEntitlement e : expired) {
+            // 必须用 UpdateWrapper 显式 set null：MyBatis-Plus 默认忽略 null 字段，
+            // 若用 updateById 传 expireAt=null，生成的 SQL 里根本不会有 SET expire_at = NULL。
+            entitlementMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<UserEntitlement>()
+                    .eq(UserEntitlement::getUserId, e.getUserId())
+                    .set(UserEntitlement::getPlanCode, "FREE")
+                    .set(UserEntitlement::getExpireAt, null)
+                    .set(UserEntitlement::getSource, "EXPIRED"));
+            invalidate(e.getUserId());
+            log.info("[权益] 已过期降级: userId={}, 原套餐={}, 到期={}",
+                    e.getUserId(), e.getPlanCode(), e.getExpireAt());
+        }
+        return expired.size();
+    }
+
+
     private PlanSnapshot loadFromDb(Long userId) {
         // 1. ADMIN 豁免（红线：管理员不受 C 端配额影响）
         User user = userMapper.selectById(userId);

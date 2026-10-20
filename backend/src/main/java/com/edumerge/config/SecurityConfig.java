@@ -79,6 +79,9 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/auth/**", "/health/**", "/error", "/actuator/health", "/actuator/prometheus").permitAll()
+                // 定价页需未登录可达（获客页），但只开放只读的套餐列表——
+                // /billing/me、/billing/redeem 仍要求登录
+                .requestMatchers(HttpMethod.GET, "/billing/plans").permitAll()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()
             )

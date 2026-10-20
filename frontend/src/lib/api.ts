@@ -109,6 +109,16 @@ export class ApiError extends Error {
   }
 }
 
+/** 配额墙事件：由 QuotaPaywall 监听，让任意入口撞墙都弹同一个升级引导 */
+export const QUOTA_EXCEEDED_EVENT = "edumerge:quota-exceeded";
+
+function notifyQuotaExceeded(err: ApiError) {
+  if (!err.isQuotaExceeded || typeof window === "undefined") {
+    return;
+  }
+  window.dispatchEvent(new CustomEvent(QUOTA_EXCEEDED_EVENT, { detail: err.data ?? {} }));
+}
+
 /** 流式接口非 2xx 时解析后端 message（业务异常已改为 4xx 且 body 仍为 {code,message,data}） */
 async function streamError(res: Response): Promise<Error> {
   let message = `HTTP ${res.status}`;
@@ -169,7 +179,10 @@ export async function request<T>(url: string, options?: RequestInit, timeoutMs =
       const msg = json?.message ?? `HTTP ${res.status}`;
       // 402/40201 等业务错误保留 code 与 data，供上层渲染付费墙而非"操作失败"
       if (json?.code != null) {
-        throw new ApiError(msg, Number(json.code), json.data ?? undefined);
+        const err = new ApiError(msg, Number(json.code), json.data ?? undefined);
+        // 全局事件：任何调用点撞到配额墙都会自动弹付费墙，无需逐个 catch 处接入
+        notifyQuotaExceeded(err);
+        throw err;
       }
       throw new Error(msg);
     }

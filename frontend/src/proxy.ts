@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-
-const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/landing", "/demo"];
+import { PUBLIC_PATHS } from "@/lib/public-paths";
 
 /** 只校验 JWT 的 exp（Edge 运行时无法验签）；refresh 有效也视为已登录，交给 API 层刷新。 */
 function isTokenFresh(token: string | undefined): boolean {
