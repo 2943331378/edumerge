@@ -18,6 +18,7 @@
 # 可选逃生开关（仅限人工应急，CI 不设置）：
 #   SKIP_DB_BACKUP=1        跳过数据库备份
 #   SKIP_MIGRATION_CHECK=1  跳过迁移状态检查
+#   SKIP_COMPOSE_SYNC=1     沿用服务器现有 compose（不推荐）
 #   ALLOW_JWT_ROTATION=1    允许更换 JWT 密钥（会导致所有用户登出）
 # ============================================================
 set -Eeuo pipefail
@@ -54,6 +55,7 @@ fi
 BACKEND_PREV_SAVED=0
 FRONTEND_PREV_SAVED=0
 DEPLOY_STARTED=0
+COMPOSE_BACKUP=""
 
 log() { printf '\n[%s] %s\n' "$(date '+%F %T')" "$*"; }
 fail() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
@@ -62,6 +64,12 @@ rollback() {
     local exit_code="${1:-1}"
     trap - ERR
     set +e
+
+    # compose 模板若已替换，无论是否已启动都先还原，避免留下未验证的配置
+    if [ -n "$COMPOSE_BACKUP" ] && [ -f "$COMPOSE_BACKUP" ]; then
+        cp -p "$COMPOSE_BACKUP" "$DEPLOY_PATH/$COMPOSE_FILE"
+        echo "已还原部署配置: $COMPOSE_BACKUP"
+    fi
 
     if [ "$DEPLOY_STARTED" -ne 1 ]; then
         echo "部署未进入启动阶段，无需回滚（exit=$exit_code）"
@@ -109,6 +117,30 @@ fi
 COMPOSE=(docker compose -f "$COMPOSE_FILE")
 log "部署目录: $DEPLOY_PATH"
 log "Compose:  $COMPOSE_FILE"
+
+# 仓库中的 compose 是唯一事实源：服务器实际文件为 docker-compose.yml，
+# 不再依赖手工维护（历史多次因两边漂移导致环境变量静默不生效）。
+# 替换前先备份并校验；配置不合法立即中止且不触碰容器。
+REPO_COMPOSE="$(find /tmp/edumerge-deploy -maxdepth 2 -type f -name docker-compose.prod.yml 2>/dev/null | head -1 || true)"
+if [ -n "$REPO_COMPOSE" ] && [ -f "$REPO_COMPOSE" ]; then
+    if [ "${SKIP_COMPOSE_SYNC:-0}" = "1" ]; then
+        echo "WARN: SKIP_COMPOSE_SYNC=1，沿用服务器现有 compose"
+    elif cmp -s "$REPO_COMPOSE" "$COMPOSE_FILE"; then
+        log "Compose 与仓库模板一致，跳过替换"
+    else
+        COMPOSE_BACKUP="$DEPLOY_PATH/$COMPOSE_FILE.bak-$(date +%Y%m%d%H%M%S)"
+        cp -p "$COMPOSE_FILE" "$COMPOSE_BACKUP"
+        cp "$REPO_COMPOSE" "$COMPOSE_FILE"
+        if ! "${COMPOSE[@]}" config -q; then
+            cp -p "$COMPOSE_BACKUP" "$COMPOSE_FILE"
+            COMPOSE_BACKUP=""
+            fail "仓库 compose 模板解析失败（已还原服务器原文件），部署中止"
+        fi
+        log "已同步 compose 模板（备份: $COMPOSE_BACKUP）"
+    fi
+else
+    echo "WARN: 部署包内未找到 docker-compose.prod.yml，沿用服务器现有 compose"
+fi
 
 # JWT_SECRET 一致性保护：compose 解析值与运行中容器不一致时，重建容器会换密钥，所有用户被登出。
 # 注意：compose 的 ${JWT_SECRET} 可能来自 .env，也可能来自 shell 环境（/root/.bashrc），必须看解析后的值。

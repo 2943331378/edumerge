@@ -38,10 +38,11 @@
 2. **CI 成功后才触发** `deploy.yml`（`workflow_run`）；CI 失败/取消不会构建、不会上线。手动 `workflow_dispatch` 是应急通道。
 3. `deploy.yml`：checkout 触发 CI 的 `head_sha`，构建并推送 `latest` + `head_sha` 镜像。
 4. 部署 job：
-   - `scp` 当前 commit 的 `scripts/deploy_prod.sh`、`check_migration_status.sh`、`backend/src/main/resources/db` 到 `/tmp/edumerge-deploy`；
+   - `scp` 当前 commit 的 `scripts/deploy_prod.sh`、`check_migration_status.sh`、`backend/src/main/resources/db` 与 `docker-compose.prod.yml` 到 `/tmp/edumerge-deploy`；
    - SSH 执行 `scripts/deploy_prod.sh`；
-   - 脚本依次做：DB 备份 → 迁移门禁 → 保留 `:previous` 镜像 → `docker compose pull` → 启动 → 健康检查；
-   - 任一步失败：拉取前失败直接中止；启动后失败自动回滚 `:previous`。
+   - 脚本依次做：**同步 compose 模板（备份 + `config -q` 校验，失败还原并中止）** → DB 备份 → 迁移门禁 → 保留 `:previous` 镜像 → `docker compose pull` → 启动 → 健康检查；
+   - 任一步失败：拉取前失败直接中止；启动后失败自动回滚 `:previous`，并还原替换前的 compose。
+   - 紧急情况下可用 `SKIP_COMPOSE_SYNC=1` 沿用服务器现有 compose（不推荐，仅用于模板与服务器特殊定制冲突时）。
 
 ### 2.2 手工部署（应急）
 

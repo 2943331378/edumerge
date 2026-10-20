@@ -25,6 +25,22 @@ class DeployHardeningTest(unittest.TestCase):
         before = lines[strict_idx + 1:umask_idx]
         self.assertFalse(any(l.startswith(("mkdir", "mktemp", "gzip", "mysqldump")) for l in before))
 
+    def test_workflow_ships_repo_compose_template(self):
+        # 服务器 compose 与实际模板漂移曾导致 TZ / 并发等变量静默不生效
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("docker-compose.prod.yml", text)
+
+    def test_deploy_script_syncs_compose_with_backup_and_validation(self):
+        text = DEPLOY_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("docker-compose.prod.yml", text)
+        self.assertIn("SKIP_COMPOSE_SYNC", text)
+        # 必须先备份再替换，配置校验失败要还原
+        backup_idx = text.index('COMPOSE_BACKUP="$DEPLOY_PATH')
+        copy_idx = text.index('cp "$REPO_COMPOSE" "$COMPOSE_FILE"')
+        self.assertLess(backup_idx, copy_idx)
+        self.assertIn('config -q', text)
+        self.assertIn('cp -p "$COMPOSE_BACKUP" "$DEPLOY_PATH/$COMPOSE_FILE"', text)
+
     def test_workflow_has_no_script_stop_option(self):
         # appleboy/ssh-action 不支持 script_stop，出现会导致 CI 参数报错
         text = WORKFLOW.read_text(encoding="utf-8")

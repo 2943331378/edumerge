@@ -117,7 +117,7 @@ jobs:
           username: ${{ vars.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
-          source: "scripts/deploy_prod.sh,scripts/check_migration_status.sh,backend/src/main/resources/db"
+          source: "scripts/deploy_prod.sh,scripts/check_migration_status.sh,backend/src/main/resources/db,docker-compose.prod.yml"
           target: "/tmp/edumerge-deploy"
           overwrite: true
 
