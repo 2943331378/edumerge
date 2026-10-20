@@ -15,6 +15,8 @@ interface QuotaDetail {
   remaining?: number;
   resetAt?: string | null;
   upgradeUrl?: string;
+  docCount?: number;
+  maxDocs?: number;
 }
 
 /**
@@ -54,19 +56,33 @@ export function QuotaPaywall() {
   const reason = detail.reason ?? "QUOTA_EXHAUSTED";
   const isFeature = reason === "FEATURE_LOCKED";
   const isCostCap = reason === "COST_CAP";
+  const isDocLimit = reason === "DOC_LIMIT";
 
-  const title = isFeature ? "该能力需升级 Pro" : isCostCap ? "今日用量已达公平上限" : "今日额度已用完";
+  const title = isFeature
+    ? "该能力需升级 Pro"
+    : isCostCap
+      ? "今日用量已达公平上限"
+      : isDocLimit
+        ? "讲义数量已达上限"
+        : "今日额度已用完";
   const description = isFeature
     ? "讲解文稿与演示文稿是 Pro 能力。免费版仍可正常刷题、做闪卡、记笔记和向导师提问。"
     : isCostCap
       ? "检测到今日 AI 用量异常偏高，已自动暂停生成以保护账号。明日自动恢复。"
-      : "已生成的题目、卡片和笔记仍可继续刷，复习不限次。额度每天 00:00 重置。";
+      : isDocLimit
+        ? `当前 ${detail.docCount ?? detail.used ?? 0}/${detail.maxDocs ?? detail.limit ?? 0} 本。归档或删除旧讲义可立即腾出名额（已归档不计入上限），已生成的内容不会丢失。`
+        : "已生成的题目、卡片和笔记仍可继续刷，复习不限次。额度每天 00:00 重置。";
 
   const Icon = isFeature ? Lock : isCostCap ? ShieldAlert : AlertCircle;
 
   const goUpgrade = () => {
     setOpen(false);
     router.push(detail.upgradeUrl ?? "/pricing");
+  };
+
+  const goManageDocs = () => {
+    setOpen(false);
+    router.push("/hub");
   };
 
   return (
@@ -83,7 +99,7 @@ export function QuotaPaywall() {
         <div className="min-w-0">
           <h2 className="text-[14px] font-semibold">{title}</h2>
           <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{description}</p>
-          {!isFeature && typeof detail.limit === "number" && detail.limit > 0 && (
+          {!isFeature && !isDocLimit && typeof detail.limit === "number" && detail.limit > 0 && (
             <p className="mt-2 text-[11px] tabular-nums text-muted-foreground/80">
               今日已用 {detail.used ?? 0} / {detail.limit} 额度
               {detail.resetAt ? ` · ${detail.resetAt.slice(5, 16).replace("T", " ")} 重置` : ""}
@@ -93,11 +109,15 @@ export function QuotaPaywall() {
       </div>
 
       <div className="mt-4 flex gap-2">
-        <Button variant="outline" className="flex-1" onClick={() => setOpen(false)}>
-          {isFeature ? "先用其他功能" : "明天再来"}
+        <Button
+          variant="outline"
+          className="flex-1"
+          onClick={isDocLimit ? goManageDocs : () => setOpen(false)}
+        >
+          {isFeature ? "先用其他功能" : isDocLimit ? "管理讲义" : "明天再来"}
         </Button>
         <Button className="flex-1" onClick={goUpgrade}>
-          {isFeature ? "查看 Pro 权益" : "了解 Pro"}
+          {isFeature ? "查看 Pro 权益" : isDocLimit ? "升级扩容" : "了解 Pro"}
           <ArrowRight className="ml-1 h-3.5 w-3.5" />
         </Button>
       </div>
