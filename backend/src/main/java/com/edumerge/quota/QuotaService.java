@@ -128,9 +128,10 @@ public class QuotaService {
             }
             if (ret < 0) {
                 int used = (int) (-ret - 1);
-                // 软顶只告警不阻断（次日降额属于运营策略，Phase B 再做）
+                // 软顶已经在 effectiveLimit 里把今日额度打折；这里仍留一条 WARN 便于
+                // 追踪"用户连续两日高消耗"的模式（次日仍有该用户日志 = 要升级硬顶还是套餐）
                 if (props.getSoftCapYuan() > 0 && spentMicros >= (long) (props.getSoftCapYuan() * 1_000_000L)) {
-                    log.warn("[配额] 用户触及成本软顶: userId={}, spentYuan={}", userId, spentMicros / 1_000_000.0);
+                    log.warn("[配额] 用户当日成本已超软顶: userId={}, spentYuan={}", userId, spentMicros / 1_000_000.0);
                 }
                 log.info("[配额] 额度不足: userId={}, kind={}, used={}, limit={}, cost={}, softCapped={}",
                         userId, kind, used, limit, cost, softCapped);
@@ -168,6 +169,9 @@ public class QuotaService {
                     String.valueOf(credits));
             if (refunded != null && refunded > 0) {
                 redisTemplate.opsForHash().increment(CHARGED_KEY + date, kind.name(), -refunded);
+                // refund 可能是该 key 的第一次写入（如当日尚无成功扣费），
+                // 不设 TTL 会留下一个永不过期的负值 hash——31 天后自然消失即可
+                redisTemplate.expire(CHARGED_KEY + date, CHARGED_TTL);
                 log.info("[配额] 已退还业务失败预扣: userId={}, kind={}, credits={}", userId, kind, refunded);
             }
         } catch (Exception e) {

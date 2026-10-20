@@ -197,6 +197,27 @@ public class QuotaAdminService {
             rows.add(item);
         }
 
+        // 对账必须取两源的并集：扣费发生在过滤器层、成本埋点在生成器层，
+        // 「扣了费但模型调用没发生」（如请求在生成前抛错）只有 charged 没有 cost，
+        // 只按 usage_events 出表会漏掉这类"多收的钱"——它正是对账要抓的偏差。
+        for (Map.Entry<String, Long> entry : charged.entrySet()) {
+            boolean already = rows.stream().anyMatch(r -> entry.getKey().equals(r.get("action")));
+            if (already || entry.getValue() == null || entry.getValue() <= 0) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("action", entry.getKey());
+            item.put("calls", 0L);
+            item.put("costYuan", 0.0);
+            item.put("costPerCallYuan", 0.0);
+            item.put("chargedCredits", entry.getValue());
+            item.put("chargedYuan", Math.round(entry.getValue() * creditUnit * 10000) / 10000.0);
+            item.put("chargedRatio", null);
+            item.put("configuredWeight", configuredWeight(entry.getKey()));
+            item.put("suggestedWeight", 0L);
+            rows.add(item);
+        }
+
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("days", span);
         data.put("from", from.toString());
