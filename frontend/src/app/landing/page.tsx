@@ -8,7 +8,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import {
   FileText, NotebookText, GitFork, Layers, HelpCircle, BookOpen,
   ArrowRight, Shield, Zap, Play, ChevronRight,
-  Menu, X, Brain, LogIn,
+  Menu, X, Brain, LogIn, Tag,
 } from "lucide-react";
 
 /* ─── 动态打字效果 ─── */
@@ -115,6 +115,13 @@ export default function LandingPage() {
           >
             体验演示
           </Link>
+          {/* 价格页是公开的，访客在注册前就该能看——否则只有已登录用户才知道有套餐 */}
+          <Link
+            href="/pricing"
+            className="text-sm text-muted-foreground hover:text-foreground transition-colors px-3 py-2"
+          >
+            价格
+          </Link>
           {/* 登录/注册 — 同高按钮对（描边 + 实心），视觉平衡 */}
           <Link
             href="/login"
@@ -163,6 +170,7 @@ export default function LandingPage() {
           <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-2 px-8">
             {[
               { href: "/demo", label: "体验演示", icon: Play },
+              { href: "/pricing", label: "价格", icon: Tag },
             ].map((item) => (
               <Link
                 key={item.href}

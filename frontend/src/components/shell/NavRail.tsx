@@ -12,6 +12,7 @@ import {
   BarChart3,
   PanelLeftClose,
   PanelLeft,
+  Sparkles,
   UserRound,
 } from "lucide-react";
 
@@ -36,6 +37,9 @@ const NAV_ITEMS = [
   { href: "/subjects", label: "学科空间", icon: GraduationCap, match: (p: string) => p.startsWith("/subjects") },
   { href: "/hub", label: "资料广场", icon: Globe, match: (p: string) => p.startsWith("/hub") },
   { href: "/dashboard", label: "数据看板", icon: BarChart3, match: (p: string) => p.startsWith("/dashboard") },
+  // 商业化的唯一常驻入口：用户必须先能「看见」套餐页，才有可能主动升级。
+  // 标签用中性表述而非「升级 Pro」——Pro 用户点进来是查有效期，不该被当成待转化对象。
+  { href: "/pricing", label: "套餐与额度", icon: Sparkles, match: (p: string) => p.startsWith("/pricing") },
 ] as const;
 
 /**

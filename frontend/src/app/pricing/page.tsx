@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { BrandMark } from "@/components/BrandMark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -84,6 +84,7 @@ function monthlyLabel(plan: BillingPlan): string | null {
 
 export default function PricingPage() {
   const { user, loading: authLoading } = useAuth();
+  const router = useRouter();
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [me, setMe] = useState<BillingMe | null>(null);
   const [loadingPlans, setLoadingPlans] = useState(true);
@@ -152,13 +153,19 @@ export default function PricingPage() {
       <header className="sticky top-0 z-20 border-b border-border/40 bg-background/80 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
           <div className="flex items-center gap-3">
-            <Link
-              href={user ? "/hub" : "/landing"}
+            <button
+              type="button"
+              onClick={() => {
+                // 从侧栏进来的用户应回到原页面。固定跳 /hub 会让「学习页 → 套餐 → 返回」
+                // 落到另一个地方，用户会以为自己走丢了。
+                if (typeof window !== "undefined" && window.history.length > 1) router.back();
+                else router.push(user ? "/" : "/landing");
+              }}
               className="flex items-center gap-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               返回
-            </Link>
+            </button>
             <span className="text-border">|</span>
             <BrandMark variant="navbar" logoSize={20} />
           </div>

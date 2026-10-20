@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
@@ -10,19 +10,45 @@ import { AppShell } from "@/components/shell/AppShell";
 import { DashboardSidebarContent } from "@/components/shell/view-panels";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { useAuth } from "@/lib/auth-context";
-import { ArrowLeft, LogOut, User, Loader2 } from "lucide-react";
+import { getBillingMe } from "@/lib/billing";
+import { ArrowLeft, LogOut, User, Loader2, Sparkles } from "lucide-react";
+
+/** 套餐编码 → 展示名（与 plans.code 对应，未知档位统一显示 Pro） */
+const PLAN_LABEL: Record<string, string> = {
+  PRO_MONTH: "Pro 月卡",
+  PRO_QUARTER: "Pro 季卡",
+  PRO_YEAR: "Pro 年卡",
+  SPRINT_6M: "冲刺卡",
+};
 
 export default function DashboardPage() {
   const auth = useAuth();
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const [planCode, setPlanCode] = useState<string | null>(null);
 
   useEffect(() => {
     if (!auth.loading && !auth.token) {
       router.replace("/login");
     }
   }, [auth.loading, auth.token, router]);
+
+  // 档位徽标：用户查「我的账户」时最自然的落点，缺了它就只能靠侧栏入口
+  useEffect(() => {
+    if (auth.loading || !auth.token) return;
+    let cancelled = false;
+    getBillingMe()
+      .then((me) => {
+        if (!cancelled) setPlanCode(me.planCode);
+      })
+      .catch(() => {
+        // 拿不到档位不影响个人中心主功能，静默降级
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.loading, auth.token]);
 
   if (auth.loading || !auth.token) {
     return (
@@ -78,6 +104,21 @@ export default function DashboardPage() {
               {auth.user?.displayName ?? auth.user?.username ?? "用户"}
             </span>
           </span>
+          {planCode && (
+            <button
+              type="button"
+              onClick={() => router.push("/pricing")}
+              title="查看套餐与额度"
+              className={
+                planCode === "FREE"
+                  ? "flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-400"
+                  : "flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20"
+              }
+            >
+              <Sparkles className="h-3 w-3" />
+              {planCode === "FREE" ? "升级 Pro" : (PLAN_LABEL[planCode] ?? "Pro")}
+            </button>
+          )}
           <Button
             variant="ghost"
             size="icon"

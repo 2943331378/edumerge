@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { getTrackLabel } from "@/components/ExamModeToggle";
 import {
@@ -106,6 +107,7 @@ export function LectureGenerateModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [quota, setQuota] = useState<LectureQuota | null>(null);
   const [quotaMe, setQuotaMe] = useState<QuotaMe | null>(null);
+  const router = useRouter();
   const [previewLectureId, setPreviewLectureId] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -204,6 +206,12 @@ export function LectureGenerateModal({
   const lectureLocked = quotaMe
     ? !quotaMe.unlimited && !quotaMe.features.includes("lecture")
     : false;
+
+  /**
+   * 需要升级/换额度时，按钮不能只是置灰——文案写着「升级 Pro 解锁」却点不动，
+   * 是把用户引到一个走不出去的死胡同。锁定态一律改成可点击并跳定价页。
+   */
+  const needUpgrade = lectureLocked || quota?.remaining === 0;
 
   const toggleRangeSection = useCallback((id: string) => {
     setSelectedSectionIds((prev) => {
@@ -646,6 +654,10 @@ export function LectureGenerateModal({
                 <p className="text-center text-[11px] text-muted-foreground">
                   管理员账号 · 不限额
                 </p>
+              ) : quota && quota.remaining === 0 ? (
+                <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-700 dark:text-amber-400">
+                  今日额度已用完 · 明天 0 点重置，升级 Pro 可获得 200/天
+                </p>
               ) : quota && (
                 <p className="text-center text-[11px] text-muted-foreground">
                   今日剩余 {quota.remaining} 额度 · 本次消耗约 40
@@ -653,11 +665,15 @@ export function LectureGenerateModal({
               )}
               <Button
                 className="w-full max-md:h-11"
-                onClick={handleDraft}
-                disabled={lectureLocked || quota?.remaining === 0}
+                variant={needUpgrade ? "outline" : "default"}
+                onClick={needUpgrade ? () => router.push("/pricing") : handleDraft}
               >
                 <Sparkles className="mr-1.5 h-4 w-4" />
-                {lectureLocked ? "升级 Pro 解锁讲解" : "生成讲解路线"}
+                {lectureLocked
+                  ? "升级 Pro 解锁讲解"
+                  : quota?.remaining === 0
+                    ? "查看套餐与额度"
+                    : "生成讲解路线"}
               </Button>
               </div>
             </div>
