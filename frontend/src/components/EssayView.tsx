@@ -16,6 +16,7 @@ import { StateBlock } from "@/components/ui/state-block";
 import { Card, CardContent } from "@/components/ui/card";
 import { GenerationProgress } from "@/components/GenerationProgress";
 import type { GenerationPhase } from "@/components/GenerationProgress";
+import { MathText } from "@/components/MathText";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { EssayRecord, EssayFeedback } from "@/lib/api";
@@ -474,10 +475,10 @@ export function EssayView({
                             )}
                           </span>
                           <div className="min-w-0">
-                            <p className="text-foreground/85">{pc.point}</p>
+                            <p className="text-foreground/85"><MathText text={pc.point} /></p>
                             {pc.note && (
                               <p className="mt-0.5 text-xs text-muted-foreground">
-                                {pc.note}
+                                <MathText text={pc.note} />
                               </p>
                             )}
                           </div>
@@ -507,7 +508,7 @@ export function EssayView({
                             </div>
                             <div className="px-4 py-2.5">
                               <p className="text-sm text-foreground/80">
-                                {pc.comment}
+                                <MathText text={pc.comment} />
                               </p>
                             </div>
                           </div>
@@ -531,7 +532,7 @@ export function EssayView({
                             key={i}
                             className="text-xs text-foreground/75 leading-relaxed pl-3 border-l-2 border-teal-200 dark:border-teal-800"
                           >
-                            {s}
+                            <MathText text={s} />
                           </li>
                         ))}
                       </ul>
@@ -551,7 +552,7 @@ export function EssayView({
                             key={i}
                             className="text-xs text-foreground/75 leading-relaxed pl-3 border-l-2 border-destructive/20"
                           >
-                            {w}
+                            <MathText text={w} />
                           </li>
                         ))}
                       </ul>
@@ -571,7 +572,7 @@ export function EssayView({
                             key={i}
                             className="text-xs text-foreground/75 leading-relaxed pl-3 border-l-2 border-amber-200 dark:border-amber-800"
                           >
-                            {s}
+                            <MathText text={s} />
                           </li>
                         ))}
                       </ul>
