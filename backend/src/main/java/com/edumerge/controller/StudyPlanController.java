@@ -48,12 +48,10 @@ public class StudyPlanController {
         // 默认值
         if (req.getDailyMinutes() == null) req.setDailyMinutes(60);
         if (req.getDays() == null) req.setDays(7);
-        try {
-            StudyPlanResponse plan = studyPlanService.generate(req);
-            return Result.success("学习计划已生成", plan);
-        } catch (IllegalArgumentException e) {
-            return Result.fail(e.getMessage());
-        }
+        // 异常（含前置失败的 PreconditionFailedException）统一交给 GlobalExceptionHandler，
+        // 它会退还本次预扣——控制器里绝不能再 catch 后转 Result.fail（会绕过退费链路）
+        StudyPlanResponse plan = studyPlanService.generate(req);
+        return Result.success("学习计划已生成", plan);
     }
 
     /**
