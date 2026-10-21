@@ -3,6 +3,7 @@ package com.edumerge.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.edumerge.ai.AiOutlineGenerator;
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.dto.OutlineResponse;
 import com.edumerge.entity.*;
 import com.edumerge.mapper.*;
@@ -533,9 +534,9 @@ public class DocumentService {
      */
     public OutlineResponse regenerateOutline(Long docId) {
         Document doc = getById(docId);
-        if (doc == null) throw new IllegalArgumentException("文档不存在");
-        if (!"COMPLETED".equals(doc.getStatus())) throw new IllegalArgumentException("文档尚未处理完成");
-        if (doc.getChunkCount() == null || doc.getChunkCount() == 0) throw new IllegalArgumentException("文档无切块数据");
+        if (doc == null) throw new PreconditionFailedException("文档不存在");
+        if (!"COMPLETED".equals(doc.getStatus())) throw new PreconditionFailedException("文档尚未处理完成");
+        if (doc.getChunkCount() == null || doc.getChunkCount() == 0) throw new PreconditionFailedException("文档无切块数据");
 
         // 先删除旧大纲（独立事务），否则 generateAndSave 检测到已存在会跳过
         outlineService.deleteByDocId(docId);

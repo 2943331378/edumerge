@@ -2,6 +2,7 @@ package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.ai.AiQuizGenerator;
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.entity.CardDeck;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.Quiz;
@@ -226,7 +227,7 @@ public class QuizService {
         }
 
         if (docIdStr == null || docUuid == null) {
-            throw new IllegalArgumentException("docId/sessionId 和 docUuid 不能为空");
+            throw new PreconditionFailedException("docId/sessionId 和 docUuid 不能为空");
         }
 
         Long docId = Long.parseLong(docIdStr);
@@ -255,7 +256,7 @@ public class QuizService {
                 .filter(d -> d.getDocumentId() != null && !d.getDocumentId().isBlank())
                 .toList();
         if (docs.isEmpty()) {
-            throw new IllegalStateException("该学科下暂无可用文档（需至少一份处理完成的文档）");
+            throw new PreconditionFailedException("该学科下暂无可用文档（需至少一份处理完成的文档）");
         }
 
         String deckTitle = subject.getName() + " 综合测验 "
@@ -363,7 +364,7 @@ public class QuizService {
         Long userId = SecurityUtils.getCurrentUserId();
         Document doc = documentService.getById(docId);
         if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {
-            throw new IllegalArgumentException("文档尚未处理完成，无法生成变式题");
+            throw new PreconditionFailedException("文档尚未处理完成，无法生成变式题");
         }
 
         // 错题本（已限定 QUIZ 类型）按错误次数排序；答题记录里的 quizId 客户端可伪造，故再限定 docId 归属
@@ -386,35 +387,35 @@ public class QuizService {
             List<Quiz> pool = errorQuizzes.values().stream()
                     .filter(q -> !mastered.contains(q.getId())).toList();
             if (pool.isEmpty()) {
-                throw new IllegalArgumentException("本文档暂无未掌握的错题，无需生成变式题");
+                throw new PreconditionFailedException("本文档暂无未掌握的错题，无需生成变式题");
             }
             String section = pool.get(0).getSectionId();
             seeds = pool.stream()
                     .filter(q -> Objects.equals(q.getSectionId(), section))
                     .limit(VARIATION_MAX_SEEDS).toList();
         } else {
-            if (requestedIds.isEmpty()) throw new IllegalArgumentException("请至少选择 1 道错题");
+            if (requestedIds.isEmpty()) throw new PreconditionFailedException("请至少选择 1 道错题");
             Set<Long> distinct = new LinkedHashSet<>();
             for (Long id : requestedIds) {
-                if (id == null || id <= 0) throw new IllegalArgumentException("错题 ID 非法");
+                if (id == null || id <= 0) throw new PreconditionFailedException("错题 ID 非法");
                 distinct.add(id);
             }
             if (distinct.size() > VARIATION_MAX_SEEDS) {
-                throw new IllegalArgumentException("单次最多选择 " + VARIATION_MAX_SEEDS + " 道错题");
+                throw new PreconditionFailedException("单次最多选择 " + VARIATION_MAX_SEEDS + " 道错题");
             }
             List<Quiz> chosen = new ArrayList<>();
             for (Long id : distinct) {
                 Quiz q = errorQuizzes.get(id);
-                if (q == null) throw new IllegalArgumentException("所选题目不在本文档错题本中: " + id);
+                if (q == null) throw new PreconditionFailedException("所选题目不在本文档错题本中: " + id);
                 if (!mastered.contains(id)) chosen.add(q);
             }
-            if (chosen.isEmpty()) throw new IllegalArgumentException("所选错题均已掌握，无需生成变式题");
+            if (chosen.isEmpty()) throw new PreconditionFailedException("所选错题均已掌握，无需生成变式题");
             seeds = chosen;
         }
 
         // 同章节约束：一次变式只落到一个章节卡组（null 视为一个独立分组）
         if (seeds.stream().map(Quiz::getSectionId).distinct().count() > 1) {
-            throw new IllegalArgumentException("一次变式请选择同一章节的错题");
+            throw new PreconditionFailedException("一次变式请选择同一章节的错题");
         }
 
         String sectionId = seeds.get(0).getSectionId();

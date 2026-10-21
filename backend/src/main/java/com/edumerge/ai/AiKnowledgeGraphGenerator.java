@@ -51,6 +51,10 @@ public class AiKnowledgeGraphGenerator extends AiGeneratorBase {
     @Autowired
     private ConceptRelationshipMapper relationMapper;
 
+    /** 仅在"没有资料"时用于退还预扣（空结果不产生任何 token，不应收费） */
+    @Autowired(required = false)
+    private com.edumerge.quota.QuotaService quotaService;
+
     // DTOs for LLM JSON parsing
     @Data @AllArgsConstructor @NoArgsConstructor
     public static class ConceptDto {
@@ -108,6 +112,10 @@ public class AiKnowledgeGraphGenerator extends AiGeneratorBase {
             docs = docs.stream().filter(d -> allow.contains(d.getId())).toList();
         }
         if (docs.isEmpty()) {
+            // 空结果同样没有 token 消耗：既然什么都没生成，就不能收这一笔
+            if (quotaService != null) {
+                quotaService.refundCurrentRequest();
+            }
             return KnowledgeGraphResult.empty("暂无已完成处理的文档，请先上传并等待处理完成");
         }
 

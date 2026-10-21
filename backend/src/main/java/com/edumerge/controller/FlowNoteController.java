@@ -1,5 +1,6 @@
 package com.edumerge.controller;
 
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.common.result.Result;
 import com.edumerge.dto.*;
 import com.edumerge.entity.FlowNote;
@@ -37,13 +38,14 @@ public class FlowNoteController {
     /** AI 从对话中提取 FlowNote 条目 */
     @PostMapping("/extract")
     public Result<List<FlowNoteResponse>> extract(@RequestBody FlowNoteExtractRequest req) {
+        // 这两处都在模型调用之前：抛前置失败，让全局处理器把预扣的额度退回去
         if (req.getDocId() == null) {
-            return Result.fail("docId 不能为空");
+            throw new PreconditionFailedException("docId 不能为空");
         }
 
         var doc = documentService.getById(req.getDocId());
         if (doc == null) {
-            return Result.fail("文档不存在");
+            throw new PreconditionFailedException("文档不存在");
         }
 
         int maxExchanges = req.getMaxExchanges() != null ? req.getMaxExchanges() : 10;

@@ -1,6 +1,7 @@
 package com.edumerge.service;
 
 import com.edumerge.ai.AiQuizGenerator;
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.entity.CardDeck;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.MasteredQuiz;
@@ -202,7 +203,7 @@ class QuizVariationServiceTest {
         notReady.setDocumentId(null);
         when(documentService.getById(DOC)).thenReturn(notReady);
 
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, List.of(1L)));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, List.of(1L)));
         verifyNoInteractions(ai);
     }
 
@@ -213,7 +214,7 @@ class QuizVariationServiceTest {
         addQuiz(1L, DOC, "s1", "SINGLE", "原题");
         setWrongAnswers(); // 错题本为空
 
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, null));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, null));
         verifyNoInteractions(ai);
     }
 
@@ -239,8 +240,8 @@ class QuizVariationServiceTest {
         setWrongAnswers(1L);
         mastered(1L);
 
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, null));
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, List.of(1L)));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, null));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, List.of(1L)));
         verifyNoInteractions(ai);
     }
 
@@ -251,8 +252,8 @@ class QuizVariationServiceTest {
         // 答题记录被伪造：把他文档的 quizId 写进了本文档的答题明细
         setWrongAnswers(1L, 9L);
 
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, List.of(9L)));
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, List.of(1L, 9L)));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, List.of(9L)));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, List.of(1L, 9L)));
         verifyNoInteractions(ai);
     }
 
@@ -262,8 +263,8 @@ class QuizVariationServiceTest {
         addQuiz(3L, DOC, "s1", "SINGLE", "答对过的题");
         setWrongAnswers(1L);
 
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, List.of(3L)));
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, List.of(404L)));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, List.of(3L)));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, List.of(404L)));
         verifyNoInteractions(ai);
     }
 
@@ -272,11 +273,11 @@ class QuizVariationServiceTest {
         addQuiz(1L, DOC, "s1", "SINGLE", "原题");
         setWrongAnswers(1L);
 
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, List.of()));
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, Arrays.asList(1L, null)));
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, List.of(0L)));
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, List.of(-3L)));
-        assertThrows(IllegalArgumentException.class, () ->
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, List.of()));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, Arrays.asList(1L, null)));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, List.of(0L)));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, List.of(-3L)));
+        assertThrows(PreconditionFailedException.class, () ->
                 service.generateVariations(DOC, List.of(1L, 2L, 3L, 4L, 5L, 6L)));
         verifyNoInteractions(ai);
     }
@@ -287,7 +288,7 @@ class QuizVariationServiceTest {
         addQuiz(2L, DOC, "s2", "SINGLE", "第二章题");
         setWrongAnswers(1L, 2L);
 
-        assertThrows(IllegalArgumentException.class, () -> service.generateVariations(DOC, List.of(1L, 2L)));
+        assertThrows(PreconditionFailedException.class, () -> service.generateVariations(DOC, List.of(1L, 2L)));
         verifyNoInteractions(ai);
     }
 

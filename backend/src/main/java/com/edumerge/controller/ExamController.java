@@ -1,5 +1,6 @@
 package com.edumerge.controller;
 
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.common.result.Result;
 import com.edumerge.dto.ChapterGenerateRequest;
 import com.edumerge.dto.SectionCoverageResponse;
@@ -67,7 +68,9 @@ public class ExamController {
         documentService.verifyOwnership(docId);
         DocumentOutline outline = outlineService.getByDocId(docId);
         if (outline == null || outline.getOutlineJson() == null) {
-            return Result.error("文档尚无大纲，请先生成大纲");
+            // 该端点不调用模型却被计费（正则按 /exam/documents 前缀命中），
+            // 前置失败必须退费——否则"章节点一下就被扣一次"是最容易被用户发现的扣费 bug
+            throw new PreconditionFailedException("文档尚无大纲，请先生成大纲");
         }
         Long userId = SecurityUtils.getCurrentUserId();
         int count = sectionCoverageService.initFromOutline(docId, userId, outline.getOutlineJson());
@@ -82,17 +85,18 @@ public class ExamController {
         documentService.verifyOwnership(docId);
 
         // 输入校验
+        // 下面这些校验都在调用模型之前：抛前置失败，由全局处理器退还 EXAM_GEN 预扣
         if (sectionId == null || sectionId.isBlank()) {
-            return Result.error("sectionId 不能为空");
+            throw new PreconditionFailedException("sectionId 不能为空");
         }
         if (req.getTargetQuizCount() != null && (req.getTargetQuizCount() < 1 || req.getTargetQuizCount() > 50)) {
-            return Result.error("targetQuizCount 超出范围 [1, 50]");
+            throw new PreconditionFailedException("targetQuizCount 超出范围 [1, 50]");
         }
         if (req.getTargetCardCount() != null && (req.getTargetCardCount() < 1 || req.getTargetCardCount() > 60)) {
-            return Result.error("targetCardCount 超出范围 [1, 60]");
+            throw new PreconditionFailedException("targetCardCount 超出范围 [1, 60]");
         }
         if (req.getExamTrack() != null && ExamTrack.from(req.getExamTrack()) == null) {
-            return Result.error("不支持的考试赛道: " + req.getExamTrack());
+            throw new PreconditionFailedException("不支持的考试赛道: " + req.getExamTrack());
         }
 
         Long userId = SecurityUtils.getCurrentUserId();

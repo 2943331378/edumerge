@@ -3,6 +3,7 @@ package com.edumerge.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.edumerge.ai.AiSlideGenerator;
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.Slide;
 import com.edumerge.entity.SlidePage;
@@ -230,7 +231,7 @@ public class SlideService {
                                    Consumer<SlidePageEvent> onPage) {
         Document doc = documentService.getById(docId);
         if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {
-            throw new IllegalArgumentException("文档不存在或未完成向量化");
+            throw new PreconditionFailedException("文档不存在或未完成向量化");
         }
         String docUuid = doc.getDocumentId();
 
@@ -291,7 +292,7 @@ public class SlideService {
         }
         Document doc = documentService.getById(slide.getDocId());
         if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {
-            throw new IllegalArgumentException("文档不存在或未完成向量化");
+            throw new PreconditionFailedException("文档不存在或未完成向量化");
         }
 
         // 从存储的生成参数取(前端无需回传)

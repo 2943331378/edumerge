@@ -216,6 +216,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
                     try {
                         com.edumerge.quota.QuotaResult result =
                                 quotaService.consume(userId, aiEndpoint.kind());
+                        // 记录本次扣费，供「前置条件不满足」时退还（如用户还没有任何资料）
+                        com.edumerge.quota.QuotaChargeContext.markCharged(request, aiEndpoint.kind());
                         if (!result.isUnlimited() && result.credits() > 0) {
                             log.debug("[配额] userId={} kind={} 消耗 {}，今日 {}/{}",
                                     userId, aiEndpoint.kind(), result.credits(),

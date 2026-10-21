@@ -2,6 +2,7 @@ package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.dto.CreateExamSessionRequest;
 import com.edumerge.dto.ExamSessionResponse;
 import com.edumerge.dto.SubmitExamRequest;
@@ -71,7 +72,7 @@ public class ExamSimulatorService {
         // 1. 收集题目池
         List<Quiz> pool = collectPool(userId, req.getDocIds());
         if (pool.isEmpty()) {
-            throw new IllegalArgumentException("没有可用的题目，请先生成测验题");
+            throw new PreconditionFailedException("没有可用的题目，请先生成测验题");
         }
 
         // 2. 组卷

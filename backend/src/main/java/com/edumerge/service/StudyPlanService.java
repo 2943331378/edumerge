@@ -2,6 +2,7 @@ package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.ai.AiStudyPlannerGenerator;
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.dto.StudyPlanGenerateRequest;
 import com.edumerge.dto.StudyPlanItemResponse;
 import com.edumerge.dto.StudyPlanResponse;
@@ -83,7 +84,7 @@ public class StudyPlanService {
         // 1. 取用户文档
         List<Document> documents = documentService.listByUserId(userId);
         if (documents.isEmpty()) {
-            throw new IllegalArgumentException("请先上传并解析文档，才能生成学习计划");
+            throw new PreconditionFailedException("请先上传并解析文档，才能生成学习计划");
         }
 
         // 1a. 按 docIds 过滤
@@ -91,7 +92,7 @@ public class StudyPlanService {
             Set<Long> allowedIds = new HashSet<>(req.getDocIds());
             documents = documents.stream().filter(d -> allowedIds.contains(d.getId())).toList();
             if (documents.isEmpty()) {
-                throw new IllegalArgumentException("指定的文档均不属于当前用户或不存在");
+                throw new PreconditionFailedException("指定的文档均不属于当前用户或不存在");
             }
         }
 

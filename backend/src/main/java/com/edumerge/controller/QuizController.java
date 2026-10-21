@@ -1,5 +1,6 @@
 package com.edumerge.controller;
 
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.common.result.Result;
 import com.edumerge.dto.*;
 import com.edumerge.entity.CardDeck;
@@ -42,7 +43,7 @@ public class QuizController {
     @PostMapping("/generate")
     public Result<List<QuizResponse>> generate(@RequestBody GenerateRequest body) {
         if (Boolean.TRUE.equals(body.getVariateFromErrors()) && body.getSubjectId() != null) {
-            throw new IllegalArgumentException("错题变式仅支持文档模式");
+            throw new PreconditionFailedException("错题变式仅支持文档模式");
         }
         // 学科级生成（跨文档扇出）
         if (body.getSubjectId() != null) {
@@ -50,7 +51,7 @@ public class QuizController {
             return Result.success("学科综合测验生成成功", DtoMapper.toQuizResponseList(subjectQuizzes));
         }
         if (body.getDocId() == null || body.getDocId().isBlank()) {
-            throw new IllegalArgumentException("docId 不能为空");
+            throw new PreconditionFailedException("docId 不能为空");
         }
         // 错题变式（B4）：服务端自行解析文档与错题，忽略客户端 docUuid/sessionId/sectionContext/chunk 范围
         if (Boolean.TRUE.equals(body.getVariateFromErrors())) {

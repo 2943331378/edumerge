@@ -19,6 +19,7 @@ import {
   getStudyPlan,
   updateStudyPlanItem,
   deleteStudyPlan,
+  listDocuments,
   type StudyPlanResponse,
   type StudyPlanItem,
 } from "@/lib/api";
@@ -36,6 +37,7 @@ import {
   RefreshCw,
   Loader2,
   Sparkles,
+  Upload,
 } from "lucide-react";
 
 // ─── 生成阶段 ──────────────────────────────────────────────────────
@@ -93,7 +95,7 @@ function isToday(createdAt: string, dayIndex: number): boolean {
 
 // ─── 组件 ──────────────────────────────────────────────────────────
 
-export function StudyPlanPanel() {
+export function StudyPlanPanel({ onUpload }: { onUpload?: () => void }) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   // 数据状态
@@ -102,6 +104,10 @@ export function StudyPlanPanel() {
   const [generating, setGenerating] = useState(false);
   const [generateStatus, setGenerateStatus] = useState<"running" | "error">("running");
   const [generateError, setGenerateError] = useState("");
+
+  // 可用文档数（null = 未知/加载失败，不拦截生成；0 = 后端必然拒绝，前端直接防呆）
+  // 与后端前置校验同口径：GET /documents 默认返回「已解析且未归档」的文档
+  const [docCount, setDocCount] = useState<number | null>(null);
 
   // 生成参数
   const [dailyMinutes, setDailyMinutes] = useState(60);
@@ -151,6 +157,22 @@ export function StudyPlanPanel() {
   useEffect(() => {
     fetchPlan();
   }, [fetchPlan]);
+
+  // ─── 拉取可用文档数（生成按钮防呆） ──────────────────────────────
+
+  useEffect(() => {
+    let cancelled = false;
+    listDocuments()
+      .then((docs) => {
+        if (!cancelled && mountedRef.current) setDocCount(docs.length);
+      })
+      .catch(() => {
+        // 拉取失败保持 null（未知），不拦截生成按钮，由后端兜底
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // ─── 切换某天的展开/折叠 ──────────────────────────────────────────
 
@@ -387,14 +409,33 @@ export function StudyPlanPanel() {
             </label>
           </div>
 
-          {/* 生成按钮 */}
-          <Button
-            className="rounded-xl h-10 px-5 text-sm gap-1.5 w-full sm:w-auto"
-            onClick={handleGenerate}
-          >
-            <Sparkles className="h-4 w-4" />
-            生成学习计划
-          </Button>
+          {/* 生成按钮 / 无文档防呆 */}
+          {docCount === 0 ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-border/60 bg-muted/30 px-4 py-3">
+              <p className="text-xs text-muted-foreground">
+                请先上传并解析文档，才能生成学习计划
+              </p>
+              {onUpload && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="rounded-lg h-7 px-3 text-xs shrink-0"
+                  onClick={onUpload}
+                >
+                  <Upload className="h-3 w-3 mr-1" />
+                  去上传
+                </Button>
+              )}
+            </div>
+          ) : (
+            <Button
+              className="rounded-xl h-10 px-5 text-sm gap-1.5 w-full sm:w-auto"
+              onClick={handleGenerate}
+            >
+              <Sparkles className="h-4 w-4" />
+              生成学习计划
+            </Button>
+          )}
         </CardContent>
       </Card>
     );

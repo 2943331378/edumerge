@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
@@ -55,12 +56,38 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * 处理配额 / 能力墙拒绝 (QuotaExceededException)
+     * 配额服务：仅用于「前置条件不满足」时退还本次预扣。
      *
-     * <p>与普通业务异常的区别：错误体要带结构化 detail（reason / used / limit / resetAt / upgradeUrl），
-     * 前端据此渲染付费墙而不是"操作失败"提示。HTTP 状态固定 402，绝不用 429——
-     * 429 会被前端、网关、监控统一当技术故障重试。
+     * <p>字段注入而非构造器注入：本类会被单测直接 {@code new} 出来（见 GlobalExceptionHandlerTest），
+     * 强制构造器参数会打断那些只验证文案边界的用例。生产容器中该 bean 必定存在。
      */
+    @Autowired(required = false)
+    /* package-private：同包测试要注入 mock 验证退费链路 */ com.edumerge.quota.QuotaService quotaService;
+
+    /**
+     * 处理前置条件不满足（PreconditionFailedException）。
+     *
+     * <p>模型一次都没调用，就没有成本，预扣的额度必须退回去——否则用户看到
+     * "请先上传文档"的同时额度却少了，会认为系统在骗额度。
+     *
+     * <p>退费额度取本次实际扣减（{@code min(used, cost)}），且取一次即清除标记，
+     * 异常链路上抛不会重复退。
+     */
+    @ExceptionHandler(PreconditionFailedException.class)
+    public ResponseEntity<Result<?>> handlePreconditionFailed(PreconditionFailedException e) {
+        refundChargedQuota();
+        log.info("前置条件不满足（已退还预扣）: {}", e.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(Result.fail(e.getCode(), e.getMessage()));
+    }
+
+    private void refundChargedQuota() {
+        if (quotaService != null) {
+            quotaService.refundCurrentRequest();
+        }
+    }
+
     /**
      * 处理计量设施不可用 (QuotaUnavailableException)。
      *
@@ -76,6 +103,13 @@ public class GlobalExceptionHandler {
                 .body(Result.fail(e.getCode(), e.getMessage(), e.getDetail()));
     }
 
+    /**
+     * 处理配额 / 能力墙拒绝 (QuotaExceededException)
+     *
+     * <p>与普通业务异常的区别：错误体要带结构化 detail（reason / used / limit / resetAt / upgradeUrl），
+     * 前端据此渲染付费墙而不是"操作失败"提示。HTTP 状态固定 402，绝不用 429——
+     * 429 会被前端、网关、监控统一当技术故障重试。
+     */
     @ExceptionHandler(com.edumerge.quota.QuotaExceededException.class)
     public ResponseEntity<Result<?>> handleQuotaExceeded(com.edumerge.quota.QuotaExceededException e) {
         log.info("配额拒绝: code={}, reason={}, message={}",
@@ -147,6 +181,8 @@ public class GlobalExceptionHandler {
                 .map(FieldError::getDefaultMessage)
                 .collect(Collectors.joining("; "));
 
+        // 参数校验同样发生在模型调用之前（AI 端点的 @Valid），扣掉的额度要退回去
+        refundChargedQuota();
         log.warn("参数验证异常: {}", errorMessage);
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
@@ -173,6 +209,8 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Result<?>> handleHttpMessageNotReadableException(HttpMessageNotReadableException e) {
+        // 请求体都没解析出来，自然没有模型调用，预扣要退
+        refundChargedQuota();
         log.warn("请求体不可读: {}", e.getMessage());
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)

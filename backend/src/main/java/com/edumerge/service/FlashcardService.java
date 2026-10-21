@@ -2,6 +2,7 @@ package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.ai.AiFlashcardGenerator;
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.Flashcard;
 import com.edumerge.entity.FlashcardReviewLog;
@@ -185,7 +186,7 @@ public class FlashcardService {
         }
 
         if (docIdStr == null || docUuid == null) {
-            throw new IllegalArgumentException("docId/sessionId 和 docUuid 不能为空");
+            throw new PreconditionFailedException("docId/sessionId 和 docUuid 不能为空");
         }
 
         Long docId = Long.parseLong(docIdStr);
@@ -215,7 +216,7 @@ public class FlashcardService {
                 .filter(d -> d.getDocumentId() != null && !d.getDocumentId().isBlank())
                 .toList();
         if (docs.isEmpty()) {
-            throw new IllegalStateException("该学科下暂无可用文档（需至少一份处理完成的文档）");
+            throw new PreconditionFailedException("该学科下暂无可用文档（需至少一份处理完成的文档）");
         }
 
         String deckTitle = subject.getName() + " 综合闪卡 "

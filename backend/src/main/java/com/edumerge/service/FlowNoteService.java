@@ -21,13 +21,17 @@ public class FlowNoteService {
     private final FlowNoteMapper flowNoteMapper;
     private final ChatHistoryMapper chatHistoryMapper;
     private final AiFlowNoteGenerator aiFlowNoteGenerator;
+    /** 仅在"没有可提取内容"时用于退还预扣（空结果不产生任何 token，不应收费） */
+    private final com.edumerge.quota.QuotaService quotaService;
 
     public FlowNoteService(FlowNoteMapper flowNoteMapper,
                            ChatHistoryMapper chatHistoryMapper,
-                           AiFlowNoteGenerator aiFlowNoteGenerator) {
+                           AiFlowNoteGenerator aiFlowNoteGenerator,
+                           com.edumerge.quota.QuotaService quotaService) {
         this.flowNoteMapper = flowNoteMapper;
         this.chatHistoryMapper = chatHistoryMapper;
         this.aiFlowNoteGenerator = aiFlowNoteGenerator;
+        this.quotaService = quotaService;
     }
 
     /** 按文档 + 用户查询所有条目 */
@@ -132,7 +136,9 @@ public class FlowNoteService {
                         .last("LIMIT " + maxExchanges));
 
         if (history.isEmpty()) {
-            log.info("FlowNote 提取: 无对话记录, docId={}", docId);
+            // 没有可提取内容 = 没有调用模型，预扣的额度要退回去
+            quotaService.refundCurrentRequest();
+            log.info("FlowNote 提取: 无对话记录，已退还预扣额度, docId={}", docId);
             return List.of();
         }
 

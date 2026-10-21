@@ -316,7 +316,7 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
 
       {/* === 学习计划 === */}
       <section>
-        <StudyPlanPanel />
+        <StudyPlanPanel onUpload={() => onAction?.("upload")} />
       </section>
 
       {/* === 目标设置面板 === */}

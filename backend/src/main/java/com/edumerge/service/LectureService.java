@@ -3,6 +3,7 @@ package com.edumerge.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.edumerge.ai.LectureGenerator;
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.dto.LectureSceneUpdateRequest;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.Lecture;
@@ -113,7 +114,7 @@ public class LectureService {
         documentService.verifyOwnership(docId);
         Document doc = documentService.getById(docId);
         if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {
-            throw new IllegalArgumentException("文档不存在或未完成向量化");
+            throw new PreconditionFailedException("文档不存在或未完成向量化");
         }
 
         String finalTitle = title != null && !title.isBlank()
@@ -187,12 +188,12 @@ public class LectureService {
         }
         List<LectureGenerator.OutlineItem> outline = parseOutline(lecture.getOutlineJson());
         if (outline.isEmpty()) {
-            throw new IllegalStateException("讲解路线为空，请重新生成");
+            throw new PreconditionFailedException("讲解路线为空，请重新生成");
         }
 
         Document doc = documentService.getById(lecture.getDocId());
         if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {
-            throw new IllegalArgumentException("文档不存在或未完成向量化");
+            throw new PreconditionFailedException("文档不存在或未完成向量化");
         }
 
         updateStatus(lectureId, STATUS_GENERATING);
@@ -279,7 +280,7 @@ public class LectureService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "场景不存在"));
         Document doc = documentService.getById(lecture.getDocId());
         if (doc == null || doc.getDocumentId() == null || doc.getDocumentId().isBlank()) {
-            throw new IllegalArgumentException("文档不存在或未完成向量化");
+            throw new PreconditionFailedException("文档不存在或未完成向量化");
         }
 
         LectureGenerator.SceneResult result = lectureGenerator.generateScene(

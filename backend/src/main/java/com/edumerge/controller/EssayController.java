@@ -3,6 +3,7 @@ package com.edumerge.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.ai.AiEssayGraderGenerator;
 import com.edumerge.ai.EssayFeedback;
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.common.result.Result;
 import com.edumerge.dto.EssayGradeRequest;
 import com.edumerge.dto.EssayGradeResponse;
@@ -78,7 +79,9 @@ public class EssayController {
         Map<String, String> result = essayGraderGenerator.generateQuestion(
                 docId, docUuid, body.getSectionContext(), startChunk, endChunk);
         if (result == null) {
-            return Result.fail("未检索到文档内容，请确认文档已完成解析");
+            // 检索阶段就空了 = 模型一次没调用，抛前置失败让全局处理器退还预扣额度
+            throw new PreconditionFailedException(
+                    "未检索到文档内容，请确认文档已完成解析");
         }
 
         EssayQuestionResponse resp = new EssayQuestionResponse();
@@ -120,7 +123,9 @@ public class EssayController {
                 docId, userId, docUuid, req.getQuestion(), req.getAnswer(),
                 req.getSectionContext(), req.getStartChunk(), req.getEndChunk());
         if (submission == null) {
-            return Result.fail("未检索到文档内容，请确认文档已完成解析");
+            // 检索阶段就空了 = 模型一次没调用，抛前置失败让全局处理器退还预扣额度
+            throw new PreconditionFailedException(
+                    "未检索到文档内容，请确认文档已完成解析");
         }
 
         return Result.success("批改完成", toGradeResponse(submission));

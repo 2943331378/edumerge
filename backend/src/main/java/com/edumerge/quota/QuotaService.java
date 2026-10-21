@@ -151,6 +151,30 @@ public class QuotaService {
     }
 
     /**
+     * 退还<b>本次请求</b>已预扣的额度（一次请求最多退一次）。
+     *
+     * <p>面向两类场景：
+     * <ul>
+     *   <li>服务抛出 {@code PreconditionFailedException}（前置条件不满足，模型一次没调用）；</li>
+     *   <li>服务返回空结果（如知识图谱/流程笔记在"没有资料"时返回空集合）——
+     *       这类响应看似成功，但同样没有 token 消耗，不该收费。</li>
+     * </ul>
+     */
+    public void refundCurrentRequest() {
+        QuotaKind kind = QuotaChargeContext.takeChargedKind();
+        if (kind == null) {
+            return;
+        }
+        Long userId;
+        try {
+            userId = com.edumerge.security.SecurityUtils.getCurrentUserId();
+        } catch (RuntimeException e) {
+            return;
+        }
+        refund(userId, kind, weightOf(kind), LocalDate.now());
+    }
+
+    /**
      * 退还一次预扣（仅用于「已扣费但请求未真正执行」的补偿）。
      *
      * <p>典型场景：AI 资料生成已按 DOC_GEN 扣了 15 credits，但落库时撞到文档容量墙

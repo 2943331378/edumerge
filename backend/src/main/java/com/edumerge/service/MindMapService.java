@@ -2,6 +2,7 @@ package com.edumerge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.edumerge.ai.AiMindMapGenerator;
+import com.edumerge.common.exception.PreconditionFailedException;
 import com.edumerge.entity.CardDeck;
 import com.edumerge.entity.Document;
 import com.edumerge.entity.MindMap;
@@ -162,10 +163,10 @@ public class MindMapService {
     public Map<String, Object> generate(Long docId, String sectionContext, Integer startChunk, Integer endChunk,
                                          String studyMode, String examTrack) {
         Document doc = documentService.getById(docId);
-        if (doc == null) throw new IllegalArgumentException("文档不存在: " + docId);
+        if (doc == null) throw new PreconditionFailedException("文档不存在: " + docId);
         String docUuid = doc.getDocumentId();
         if (docUuid == null || docUuid.isBlank()) {
-            throw new IllegalArgumentException("文档尚未完成向量化, 无法生成思维导图");
+            throw new PreconditionFailedException("文档尚未完成向量化, 无法生成思维导图");
         }
 
         log.info("开始生成思维导图: docId={}, sectionContext={}", docId,

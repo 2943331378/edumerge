@@ -1,10 +1,21 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useShell } from "@/components/shell/shell-context";
+import { useAuth } from "@/lib/auth-context";
+import { useConfirmDialog } from "@/hooks/useConfirmDialog";
+import { getBillingMe, type BillingMe } from "@/lib/billing";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   BookOpen,
   GraduationCap,
@@ -14,6 +25,7 @@ import {
   PanelLeft,
   Sparkles,
   UserRound,
+  LogOut,
 } from "lucide-react";
 
 /**
@@ -140,10 +152,58 @@ export function NavRailSection({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-/** 侧栏底部（个人入口 + 主题切换 + 品牌字） */
+/** 套餐编码 → 展示名（与 plans.code 对应，未知编码统一显示 Pro） */
+const PLAN_LABEL: Record<string, string> = {
+  FREE: "免费版",
+  PRO_MONTH: "Pro 月卡",
+  PRO_QUARTER: "Pro 季卡",
+  PRO_YEAR: "Pro 年卡",
+  SPRINT_6M: "冲刺卡",
+};
+
+/** 到期时间格式化：无到期日视为长期有效 */
+function fmtExpire(iso?: string | null): string {
+  if (!iso) return "长期有效";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "长期有效";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} 到期`;
+}
+
+/** 侧栏底部（账户菜单 + 主题切换 + 品牌字） */
 export function ShellFooter() {
   const { collapsed } = useShell();
   const router = useRouter();
+  const auth = useAuth();
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const [open, setOpen] = useState(false);
+  const [me, setMe] = useState<BillingMe | null>(null);
+
+  // 每次打开都拉最新额度（额度随使用实时变化，缓存反而误导）
+  useEffect(() => {
+    if (!open || !auth.token) return;
+    let cancelled = false;
+    getBillingMe()
+      .then((data) => {
+        if (!cancelled) setMe(data);
+      })
+      .catch(() => {
+        // 拿不到账户信息不影响菜单基础功能，静默降级
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, auth.token]);
+
+  const planLabel = me ? (PLAN_LABEL[me.planCode] ?? "Pro") : null;
+  const unlimited = me?.unlimited || (me?.quota?.limit ?? 0) < 0;
+  const quotaText = !me
+    ? null
+    : unlimited
+      ? "不限"
+      : me.quota
+        ? `剩余 ${me.quota.remaining} / ${me.quota.limit}`
+        : null;
+  const displayName = auth.user?.displayName ?? auth.user?.username ?? "用户";
 
   return (
     <div
@@ -158,19 +218,77 @@ export function ShellFooter() {
         </span>
       )}
       <div className={cn("flex items-center gap-1", collapsed && "flex-col")}>
-        <button
-          type="button"
-          onClick={() => router.push("/dashboard")}
-          className={cn(
-            "flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-all",
-            collapsed ? "h-9 w-9" : "h-8 w-8",
-          )}
-          title="个人中心"
-        >
-          <UserRound className="h-4 w-4" />
-        </button>
+        <DropdownMenu open={open} onOpenChange={setOpen}>
+          <DropdownMenuTrigger
+            className={cn(
+              "flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-all outline-none",
+              collapsed ? "h-9 w-9" : "h-8 w-8",
+            )}
+            title="账户"
+          >
+            <UserRound className="h-4 w-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align={collapsed ? "center" : "end"} sideOffset={8} className="w-60 p-0">
+            {/* 用户与档位 */}
+            <div className="px-3 py-2.5 space-y-1.5">
+              <p className="text-sm font-medium text-foreground truncate">{displayName}</p>
+              {planLabel && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium",
+                    me?.planCode === "FREE"
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                      : "border-primary/30 bg-primary/10 text-primary",
+                  )}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  {planLabel}
+                </span>
+              )}
+            </div>
+            {/* 额度与有效期 */}
+            {(quotaText || me?.expireAt) && (
+              <>
+                <DropdownMenuSeparator className="my-0" />
+                <div className="px-3 py-2 space-y-1 text-xs text-muted-foreground">
+                  {quotaText && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span>今日额度</span>
+                      <span className="text-foreground/80 font-medium tabular-nums">{quotaText}</span>
+                    </div>
+                  )}
+                  {me?.expireAt && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span>有效期</span>
+                      <span className="text-foreground/80">{fmtExpire(me.expireAt)}</span>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+            <DropdownMenuSeparator className="my-0" />
+            <DropdownMenuItem onClick={() => router.push("/pricing")} className="px-3 py-2 text-sm">
+              套餐与升级
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="px-3 py-2 text-sm text-destructive focus:text-destructive"
+              onClick={async () => {
+                const ok = await confirm({
+                  title: "退出登录？",
+                  description: "学习进度已自动保存，重新登录后可继续。",
+                  confirmLabel: "退出",
+                });
+                if (ok) auth.logout();
+              }}
+            >
+              <LogOut className="h-3.5 w-3.5 mr-1.5" />
+              退出登录
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <ThemeToggle />
       </div>
+      {confirmDialog}
     </div>
   );
 }
