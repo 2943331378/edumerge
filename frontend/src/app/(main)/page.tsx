@@ -220,6 +220,8 @@ export default function HomePage() {
   }, []);
 
   const handleUploadComplete = useCallback((info: UploadCompleteInfo) => {
+    // 首次上传完成 = 引导的最佳时机（用户已有真实文档上下文，审计 F2-004）
+    if (!isOnboardingDone(auth.user?.id)) setTourOpen(true);
     // 自动切到新上传文档：否则选定停留旧文档，后续批量操作（全选→生成）会误作用旧文档（审计 F2-008）。
     // 但旧文档有生成任务进行中时不抢占（延续 useUploadState 的「不打断当前任务」原则），改为 toast 提示。
     void loadSessions().then((list) => {
@@ -242,7 +244,7 @@ export default function HomePage() {
       setFolderSuggestion(null);
       folderSuggestionTimer.current = null;
     }, 10000);
-  }, [folders, loadSessions, setActiveSession, activeSession, sessionCache]);
+  }, [folders, loadSessions, setActiveSession, activeSession, sessionCache, auth.user?.id]);
 
   const handleSuggestionMove = useCallback(async (folderId: number | null) => {
     if (!folderSuggestion) return;
@@ -372,14 +374,9 @@ export default function HomePage() {
     };
   }, []);
 
-  // Onboarding tour — show on first login with 2s delay (per-user, skippable)
+  // Onboarding tour — 不自动弹出（审计 F2-004：强制遮罩消耗善意）；
+  // 触发点=首次上传完成（用户已有真实上下文）或快捷键面板「查看新手引导」手动入口
   const [tourOpen, setTourOpen] = useState(false);
-  useEffect(() => {
-    if (!auth.loading && auth.token && !isOnboardingDone(auth.user?.id)) {
-      const timer = setTimeout(() => setTourOpen(true), 2000);
-      return () => clearTimeout(timer);
-    }
-  }, [auth.loading, auth.token, auth.user?.id]);
 
   // Derive current session's state from cache
   const activeCache = activeSession ? sessionCache.get(activeSession.id) : undefined;
@@ -829,7 +826,11 @@ export default function HomePage() {
       <OnboardingTour open={tourOpen} onClose={() => setTourOpen(false)} userId={auth.user?.id} />
 
       {/* Keyboard shortcuts help overlay */}
-      <ShortcutsHelp open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <ShortcutsHelp
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        onOpenTour={() => { setShortcutsOpen(false); setTourOpen(true); }}
+      />
       <ModelSettingsDialog open={modelSettingsOpen} onOpenChange={setModelSettingsOpen} />
 
       {folderSuggestion && folders.length > 0 && (

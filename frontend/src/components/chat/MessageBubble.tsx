@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useCallback, useRef, memo } from "react";
-import type { Components } from "react-markdown";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MathMarkdown } from "@/components/MathMarkdown";

@@ -826,6 +826,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
                   phases={QUIZ_PHASES}
                   title="正在生成测试题"
                   status="running"
+                  etaHint="预计 1-3 分钟；期间可自由切换步骤，生成在后台继续"
                   onCancel={isGenerating ? cancelGeneration : undefined}
                 />
               </div>
@@ -855,6 +856,7 @@ export function QuizView({ docId, docUuid, sessionId, subjectId = null, docNameM
               phases={QUIZ_PHASES}
               title="正在生成测试题"
               status="running"
+                  etaHint="预计 1-3 分钟；期间可自由切换步骤，生成在后台继续"
               onCancel={cancelGeneration}
             />
           ) : (

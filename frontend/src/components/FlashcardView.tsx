@@ -595,6 +595,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
                   phases={FLASHCARD_PHASES}
                   title="正在生成学习卡片"
                   status="running"
+                  etaHint="预计 1-3 分钟；期间可自由切换步骤，生成在后台继续"
                   onCancel={isGenerating ? cancelGeneration : undefined}
                 />
               </div>
@@ -624,6 +625,7 @@ export function FlashcardView({ docId, docUuid, sessionId, subjectId = null, doc
               phases={FLASHCARD_PHASES}
               title="正在生成学习卡片"
               status="running"
+                  etaHint="预计 1-3 分钟；期间可自由切换步骤，生成在后台继续"
               onCancel={cancelGeneration}
             />
           ) : (

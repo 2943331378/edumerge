@@ -250,6 +250,7 @@ export async function installMockApi(page: Page): Promise<MockApiState> {
       return json(OUTLINE);
     }
     if (path === "/folders" && method === "GET") return json([]);
+    if (path === "/slides/feature" && method === "GET") return json({ enabled: false });
     if (path === "/exam/documents/1/study-profile" && method === "GET") {
       return json({
         docId: 1,

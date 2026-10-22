@@ -8,9 +8,11 @@ import { Overlay } from "@/components/ui/overlay";
 interface ShortcutsHelpProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 新手引导手动入口（审计 F2-004：引导不再自动弹出，改为用户主动打开） */
+  onOpenTour?: () => void;
 }
 
-export function ShortcutsHelp({ open, onOpenChange }: ShortcutsHelpProps) {
+export function ShortcutsHelp({ open, onOpenChange, onOpenTour }: ShortcutsHelpProps) {
   return (
     <Overlay
       open={open}
@@ -57,7 +59,16 @@ export function ShortcutsHelp({ open, onOpenChange }: ShortcutsHelpProps) {
       </div>
 
       {/* Footer */}
-      <div className="px-5 py-3 border-t border-border/50 text-center">
+      <div className="px-5 py-3 border-t border-border/50 text-center space-y-2">
+        {onOpenTour && (
+          <button
+            type="button"
+            onClick={onOpenTour}
+            className="text-xs font-medium text-primary hover:underline underline-offset-4"
+          >
+            查看新手引导
+          </button>
+        )}
         <p className="text-[11px] text-muted-foreground/40">
           按 <kbd className="px-1 py-0.5 rounded bg-muted text-[11px] font-mono">?</kbd> 或{" "}
           <kbd className="px-1 py-0.5 rounded bg-muted text-[11px] font-mono">Esc</kbd> 关闭

@@ -211,8 +211,12 @@ export default function SubjectDetailPage() {
               key={t.key}
               variant={tab === t.key ? "default" : "ghost"}
               size="sm"
-              className="shrink-0 rounded-xl gap-1.5"
-              onClick={() => setTab(t.key)}
+              className="shrink-0 rounded-xl gap-1.5 max-md:h-11"
+              onClick={(e) => {
+                setTab(t.key);
+                // 移动横滚容器内把激活 Tab 滚入视野（审计 F2-018）
+                e.currentTarget.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+              }}
             >
               {t.icon}
               <span className="hidden sm:inline">{t.label}</span>

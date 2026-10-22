@@ -27,6 +27,8 @@ export interface GenerationProgressProps {
   errorMessage?: string;
   /** 失败时的重试回调 — 三态规范：错误态必须给下一步动作 */
   onRetry?: () => void;
+  /** 预计耗时提示（F2-021）：叙事下方一行，如「预计 1-3 分钟，期间可自由切换步骤」 */
+  etaHint?: string;
   /** 自定义子内容（如显示已生成数量） */
   children?: React.ReactNode;
 }
@@ -47,6 +49,7 @@ export function GenerationProgress({
   successMessage,
   errorMessage,
   onRetry,
+  etaHint,
   children,
 }: GenerationProgressProps) {
   const [phaseIndex, setPhaseIndex] = useState(0);
@@ -100,6 +103,9 @@ export function GenerationProgress({
       {/* 标题 */}
       <div className="text-center space-y-1">
         <h3 className="text-base font-semibold text-foreground">{title}</h3>
+        {status === "running" && etaHint && (
+          <p className="text-[11px] text-muted-foreground/60">{etaHint}</p>
+        )}
         {status === "running" && currentPhase && (
           <p className="text-sm text-muted-foreground animate-in fade-in duration-300">
             {currentPhase.label}
