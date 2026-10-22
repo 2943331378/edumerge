@@ -17,8 +17,10 @@ import {
 import {
   ArrowLeft,
   Check,
+  Copy,
   Gift,
   Loader2,
+  MessageCircle,
   Sparkles,
   Ticket,
   X,
@@ -82,6 +84,9 @@ function monthlyLabel(plan: BillingPlan): string | null {
   return `≈ ¥${Math.round(plan.priceCent / 100 / months)}/月`;
 }
 
+/** 管理员 QQ：内测期激活码人工发放 */
+const ADMIN_QQ = "2943331378";
+
 export default function PricingPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
@@ -89,6 +94,7 @@ export default function PricingPage() {
   const [me, setMe] = useState<BillingMe | null>(null);
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [qqCopied, setQqCopied] = useState(false);
 
   const [code, setCode] = useState("");
   const [redeeming, setRedeeming] = useState(false);
@@ -138,6 +144,18 @@ export default function PricingPage() {
       toast.error(e instanceof Error ? e.message : "兑换失败，请稍后重试");
     } finally {
       setRedeeming(false);
+    }
+  };
+
+  /** 管理员 QQ：内测期激活码人工发放，点号码即复制，避免手机端手抄 */
+  const handleCopyQQ = async () => {
+    try {
+      await navigator.clipboard.writeText(ADMIN_QQ);
+      setQqCopied(true);
+      toast.success("QQ 号已复制");
+      window.setTimeout(() => setQqCopied(false), 1600);
+    } catch {
+      toast.info(`管理员 QQ：${ADMIN_QQ}`);
     }
   };
 
@@ -352,9 +370,28 @@ export default function PricingPage() {
             </div>
           )}
 
+          <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/50 pt-3">
+            <MessageCircle className="h-3.5 w-3.5 shrink-0 text-primary" />
+            <span className="text-[12px] text-muted-foreground">激活码购买请联系管理员 QQ</span>
+            <button
+              type="button"
+              onClick={() => void handleCopyQQ()}
+              aria-label={`复制管理员 QQ ${ADMIN_QQ}`}
+              title="点击复制 QQ 号"
+              className="inline-flex items-center gap-1.5 rounded-md px-1.5 font-mono text-[13px] font-semibold text-foreground transition-colors hover:bg-primary/10 hover:text-primary max-md:min-h-[44px]"
+            >
+              {ADMIN_QQ}
+              {qqCopied ? (
+                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Copy className="h-3 w-3 opacity-50" />
+              )}
+            </button>
+          </div>
+
           <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
             <Gift className="mt-0.5 h-3 w-3 shrink-0" />
-            需要激活码？请联系管理员（内测期人工发放）。已生成的内容在权益到期后仍可继续复习，不会被删除。
+            内测期激活码人工发放；已生成的内容在权益到期后仍可继续复习，不会被删除。
           </p>
         </div>
 
