@@ -157,7 +157,7 @@
 - **F2-001 B 重接 slides**：新增 `workspace/WorkspaceSlideModals.tsx`（dynamic 三件套，镜像 WorkspaceLectureModals）；`page.tsx` 增 slideGenerateOpen/slideViewId/slideListOpen/slidesEnabled 状态 + `/slides/feature` 开关 effect + handleOutlineGenerate slides 分支（携带章节上下文/切块范围）；`DocumentOutlineView` 的 OutlineGenerateType 扩 `slides`、底部浮动工具栏与章节快速菜单加「演示」入口（MonitorPlay 图标、teal hover）、OutlineNode 递归透传 slidesEnabled；`WorkspaceDocumentView` 头部加「我的演示文稿」列表按钮；`lib/slideGenerate.ts` 增 `getSlidesFeature()`。**商业安全已核验**：RateLimitFilter 对 `/slides/stream` 与 retry 挂 SLIDE_GEN(30) 权重，PlanSnapshot `hasFeature("slides")` 闸门 → FREE 触发 40201 全局付费墙。入口显隐仍受后端 `app.slides.enabled`（默认 false）控制——**上线需运维置 `APP_SLIDES_ENABLED=true`**
 - **F2-005 规范豁免**：DESIGN.md v2.1 增「Body (dense) 14px」层级与豁免规则（长篇阅读文本判据：连续阅读 >30s；Micro 下限 11px 全应用、禁 10px）+ changelog；代码侧 25 文件 `text-[10px]`→`text-[11px]` 清零
 - **F2-002 移动 tour**：FlowDiagram/PathIllustration 移动端换行、连接线 `hidden md:block`、标签 nowrap；步骤圆点 `hidden sm:flex`（44px 圆点挤爆 375 底栏的根因；箭头+跳过足够导航）
-- **F2-007**：admin Topbar 绿点改真实 `/health/ping` 探针（60s 轮询；三态文案 后端正常/后端连接失败/检测中；色用 `bg-accent-positive` token）；顺带清 F015 遗留：sidebar hex 底色→`bg-background`；system 页 Redis 端口 26739→6379
+- **F2-007**：admin Topbar 绿点改真实 `/health/ping` 探针（60s 轮询；三态文案 后端正常/后端连接失败/检测中；色用 `bg-accent-positive` token）；顺带清 F015 遗留：sidebar hex 底色→`bg-background`；system 页 Redis 标注「宿主端口 26739」（生产 compose 实证，属预期配置非笔误）
 - **F2-008**：上传完成自动切新文档；**保留** useUploadState「不打断当前任务」原则——旧文档有生成任务进行中时不抢占，改 toast 提示；`useSessionState.loadSessions` 改返回新列表、`useUploadState` 入参类型放宽为 `Promise<unknown>`
 - **F2-016**：`AiRagService` 空检索回退扩写为三条行动引导（换问法 / 确认文档处理完成 / 切换文档）
 - **F2-017**：ChatRoom 空态改「先选定一份学习材料」+ 覆盖「有文档未选中」与「无文档」双事实的副文案

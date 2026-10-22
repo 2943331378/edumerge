@@ -41,6 +41,8 @@ services:
       - JWT_SECRET=${JWT_SECRET:?请在 .env 中设置 JWT_SECRET（JWT 签名密钥，缺失拒绝启动）}
       # 用户自选模型开关：默认 false（与 SLIDES_ENABLED 同款双保险），需 .env 显式开启
       - AI_USER_SELECTION_ENABLED=${AI_USER_SELECTION_ENABLED:-false}
+      # 演示文稿生成开关：默认 false（灰度），前端入口按 /slides/feature 自动显隐；需 .env 显式开启
+      - APP_SLIDES_ENABLED=${APP_SLIDES_ENABLED:-false}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       - APP_UPLOAD_DIR=/data/uploads
       - MAIL_HOST=smtpdm.aliyun.com

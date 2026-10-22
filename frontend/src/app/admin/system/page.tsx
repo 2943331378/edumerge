@@ -69,7 +69,7 @@ export default function AdminSystemPage() {
     { name: "Spring Boot 后端", version: "3.2.4 · 端口 8085", status: "running", detail: "运行中", icon: <Server className="h-4 w-4" /> },
     { name: "Milvus 向量库", version: "v2.6.0", status: "running", detail: `${stats?.documents ?? "-"} 文档已向量化`, icon: <Database className="h-4 w-4" /> },
     { name: "MySQL 数据库", version: "宿主机 3306", status: "running", detail: "正常", icon: <HardDrive className="h-4 w-4" /> },
-    { name: "Redis 缓存", version: "7.4.0", status: "running", detail: "端口 6379", icon: <Cpu className="h-4 w-4" /> },
+    { name: "Redis 缓存", version: "7.4.0", status: "running", detail: "宿主端口 26739", icon: <Cpu className="h-4 w-4" /> },
     { name: "RabbitMQ", version: "3.13.6", status: "running", detail: "端口 5672", icon: <Server className="h-4 w-4" /> },
     { name: "Next.js 前端", version: "16.2.4", status: "running", detail: "端口 3000", icon: <Server className="h-4 w-4" /> },
   ];
