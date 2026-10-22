@@ -160,13 +160,15 @@ Dark mode: `--primary` 提亮为 `oklch(0.70 0.16 45)` 保证对比度。
 
 | Element | Radius | Tailwind |
 |---------|--------|----------|
-| List items / buttons | 8px | `rounded-lg` |
-| Upload area / cards | 12px | `rounded-xl` |
-| Logo container / large cards | 16px | `rounded-2xl` |
-| Full circles | 9999px | `rounded-full` |
+| 小控件 / 徽章 | 6px | `rounded-[6px]` / `rounded-sm` |
+| 按钮 / 列表项 | 8–10px | `rounded-md` / `rounded-lg` |
+| 卡片 / 上传区 | 14px | `rounded-xl` |
+| 大容器 / 弹层 | 18px | `rounded-2xl` |
+| 全圆 | 9999px | `rounded-full` |
 
+> 圆角基准 `--radius: 0.625rem`，阶梯 sm/md/lg/xl/2xl = 6/8/10/14/18px（v2.2 更正：与代码实际值对齐）。
 > 管理端 (`/admin`) 使用略小的圆角系统 (6/10/14px)，以传达更严肃的数据工具气质。
-> 同一 shadcn 组件在两套界面中可能有不同圆角 — 这是有意为之，通过父级 CSS scope 隔离。
+> 隔离方式为管理端组件内联任意值类（`rounded-[6px]` 等），**不存在父级 CSS scope 机制**（v2.2 更正）。
 
 ## Shadows
 
@@ -325,6 +327,7 @@ Disabled:  opacity-30 cursor-not-allowed
 | Date | Change | Rationale |
 |------|--------|-----------|
 | 2026-10-22 | Body 16px 增加信息密集区豁免（14px）；Micro 下限 11px 全应用 | 裁决：表格/列表/元数据非长篇阅读场景；10px 低于可读性下限 |
+| 2026-10-22 | 圆角表与代码实际阶梯对齐（6/8/10/14/18）；更正「父级 scope 隔离」为内联任意值类；`--muted` 代码值对齐文档（0.96 0.008 72） | 审计 F2-022：消除文档-代码三向漂移 |
 | 2026-07-27 | Body 14px → 16px | WCAG 最佳实践，学习场景阅读舒适度 |
 | 2026-07-27 | 新增 H4 定义 (14px) | 卡片内子标题使用场景 |
 | 2026-07-27 | 区分 H1 (app) 与 Landing hero | 原 20px H1 不适用于 landing |

@@ -1,5 +1,7 @@
 "use client";
 
+import { Select } from "@/components/ui/select";
+
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -240,13 +242,13 @@ export function FlowNoteView({ docId, docStatus, embedded, onContextChange, onGe
       {showAddForm && (
         <div className="px-4 py-3 border-b border-border/30 bg-muted/10 space-y-2">
           <div className="flex items-center gap-2">
-            <select
+            <Select
               value={newCategory}
               onChange={(e) => setNewCategory(e.target.value)}
-              className="rounded-lg border border-border/50 bg-background px-2 py-1 text-[11px]"
+              className="h-7 w-auto bg-background px-2 py-1 text-[11px] md:text-[11px]"
             >
               {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-            </select>
+            </Select>
             <input
               type="text"
               value={newTitle}

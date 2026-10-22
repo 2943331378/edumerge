@@ -1,5 +1,7 @@
 "use client";
 
+import { Select } from "@/components/ui/select";
+
 /**
  * 学习计划面板 — AI 生成 N 日学习计划, 按天分组展示, 任务可勾选完成
  *
@@ -381,31 +383,31 @@ export function StudyPlanPanel({ onUpload }: { onUpload?: () => void }) {
           <div className="flex items-center gap-3 flex-wrap">
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
               每日时长
-              <select
+              <Select
                 value={dailyMinutes}
                 onChange={(e) => setDailyMinutes(Number(e.target.value))}
-                className="rounded-lg border border-border/60 bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary/50"
+                className="h-8 w-auto bg-background px-2.5 text-xs md:text-xs"
               >
                 {MINUTE_OPTIONS.map((m) => (
                   <option key={m} value={m}>
                     {m} 分钟
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
               天数
-              <select
+              <Select
                 value={days}
                 onChange={(e) => setDays(Number(e.target.value))}
-                className="rounded-lg border border-border/60 bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary/50"
+                className="h-8 w-auto bg-background px-2.5 text-xs md:text-xs"
               >
                 {DAY_OPTIONS.map((d) => (
                   <option key={d} value={d}>
                     {d} 天
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
 

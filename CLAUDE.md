@@ -30,7 +30,7 @@ npm run build     # 生产构建
 核心组件：
 - `page.tsx` — 主页面，含 6 步学习路径、按会话缓存状态、移动端适配、全局键盘快捷键
 - `app-sidebar.tsx` — 侧边栏，含文档列表、搜索过滤、上传区域、移动端叠加层
-- `chat/ChatDrawer.tsx` — 上下文感知 AI 对话抽屉（移动端底部半屏、桌面端右侧滑入）
+- `workspace/TutorPanels.tsx` + `chat/TutorWorkspace.tsx` — 上下文感知 AI 对话（docked ≥1280px 可拖宽侧栏 / overlay 移动端底部抽屉 双形态；独立全屏路由 `/tutor`；**ChatDrawer 已废弃不存在**）
 - `chat/ChatRoom.tsx` — 对话核心（文档级会话隔离、动态建议问题、双击重命名、反馈回路）
 - `chat/MessageBubble.tsx` — 消息气泡（Markdown渲染、来源追溯、保存为笔记、有帮助标记）
 - `StatsDashboard.tsx` — 学习者个人中心看板（今日待办+进度环、今日学习概况、周度报告+趋势对比、学习节奏热力图+周/月目标、累计成就、成就徽章、薄弱知识点、文档掌握度、文档学习进度、今日时间线、目标预设、情境化行动卡）
@@ -44,6 +44,18 @@ npm run build     # 生产构建
 - `MindMapViewer.tsx` — markmap 思维导图渲染器（手动触发生成，暗黑模式 PNG 导出）
 - `learning-path.tsx` — 6 步进度导航（响应式，所有步骤可自由点击跳转）
 - `app/dashboard/page.tsx` — 个人中心全屏页面（移动端使用，含返回导航和操作回调）
+- `app/hub/page.tsx` — 资料广场（浏览+预览+加入学科 / AI 生成讲义轮询+取消+配额 / 我的分享与撤回）
+- `app/subjects/page.tsx` + `app/subjects/[subjectId]/page.tsx` — 学科空间列表与详情（9 Tab：文档/测验/闪卡/图谱/概念/笔记/模考/对话/统计，Tab 保活）
+- `app/source/page.tsx` — 引用溯源阅读器深链（`?documentId=&chunk=`）
+- `app/pricing/page.tsx` — 定价页（FREE/PRO 能力由后端 entitlements_json 驱动）+ 应用内「套餐与额度」入口 + 兑换码
+- `app/landing|login|register|forgot-password|demo/page.tsx` — 公开页（落地/登录/两步注册/三步找回/免登录演示）
+- `workspace/WorkspaceDocumentView.tsx` — 步骤1（上传/大纲/处理进度/失败四态）+ `DocumentOutlineView.tsx`（章节勾选→跨步生成工具栏：笔记/导图/卡片/测验/讲解/演示）
+- `workspace/WorkspaceLectureModals.tsx` + `lecture/*` — 讲解文稿三件套（生成向导/播放器/列表）
+- `workspace/WorkspaceSlideModals.tsx` + `slide/*` — 演示文稿三件套（2026-10-22 重接；受后端 `app.slides.enabled` 灰度控制）
+- `ui/overlay.tsx` — 弹层原语（焦点陷阱/Esc/滚动锁/焦点还原；**新弹层一律用它，禁手写 fixed inset-0**）
+- `ui/state-block.tsx` — 三态容器（empty/error + retry + traceId 复制槽 + children CTA 槽）
+- `ui/spinner.tsx` / `ui/select.tsx` — 共享加载件 / 下拉原语（F2-011/F2-015 收敛产物）
+- `lib/categoryColors.ts` — 文件夹/学科/文件类型色板单一真相源
 - `hooks/useGlobalKeyboard.ts` — 全局键盘快捷键 Hook（1-6 步骤跳转、Ctrl+/ 对话、Ctrl+Shift+D 暗黑）
 
 管理端组件（`app/admin/` 路由，需 ADMIN 角色）：
@@ -62,7 +74,7 @@ npm run build     # 生产构建
 
 ### 关键设计模式
 
-- **上下文感知对话**：`ChatDrawer` 根据 `currentStep` 显示对应活动标题（"关于「学习笔记」的对话"）；`contextHint` 从 Step 组件上报，注入 `buildSystemMessage()` 的 `{STEP_CONTEXT}` 占位符，让 AI 知道用户在看什么。
+- **上下文感知对话**：`TutorPanels`/`TutorWorkspace` 根据 `currentStep` 显示对应活动标题（"关于「学习笔记」的对话"，STEP_ACTIVITY_MAP）；`contextHint` 从 Step 组件上报，注入 `buildSystemMessage()` 的 `{STEP_CONTEXT}` 占位符，让 AI 知道用户在看什么。
 - **动态建议问题**：`ChatRoom.tsx` 的 `getContextualQuestions()` 从 `contextHint` 提取引号内主题，生成个性化追问（如从"贝叶斯定理"生成"能举个实际应用的例子吗？"）。
 - **文档级会话隔离**：`conversations` 表 `doc_id` 关联文档；`ChatRoom` 的 `useEffect([docId])` 监听文档切换自动加载对应会话列表。
 - **生成去重**：`AiFlashcardGenerator.generate()` / `AiQuizGenerator.generate()` 接受 `existingQuestions` 参数，注入 Prompt 的 `{EXISTING_HINT}` 占位符，防止重复生成已有内容。
@@ -72,7 +84,7 @@ npm run build     # 生产构建
 - **FlowNote 自动提取**：`AiRagService.saveExchange()` 每 5 轮对话自动触发 `FlowNoteService.extractFromChat()`。
 - **测验错题回顾**：`QuizView` 完成答题后筛选 `wrongQuizzes`，进入回顾模式逐题重做。
 - **闪卡预览审核**：`FlashcardView` 生成后先进入 preview 网格视图，用户可逐条编辑/删除后再开始学习。
-- **移动端适配**：ChatDrawer 移动端底部半屏面板（`max-md:h-[60vh] rounded-t-2xl`），侧边栏叠加层。个人中心看板响应式：桌面端（≥768px）右侧滑入 340px 面板，移动端跳转 `/dashboard` 全屏页面。`openDashboard` 通过 `window.innerWidth` 判断，resize 监听自动关闭面板，CSS `hidden md:block` 双保险。
+- **移动端适配**：TutorWorkspace overlay 形态移动端底部抽屉，侧边栏叠加层 + AppShell 底部 TabBar（学习/学科/广场/看板）。个人中心看板响应式：桌面端（≥768px）右侧滑入 340px 面板，移动端跳转 `/dashboard` 全屏页面。`openDashboard` 通过 `window.innerWidth` 判断，resize 监听自动关闭面板，CSS `hidden md:block` 双保险。
 - **JWT 认证**：`SecurityUtils.getCurrentUserId()` 从 SecurityContext 提取当前用户 ID。
 - **SM-2 间隔重复**：`FlashcardService.review()` 实现完整 SM-2 算法（EF' = max(1.3, EF + (0.1 - (5-q)*(0.08 + (5-q)*0.02)))）。前端翻转后显示 4 个自评按钮（忘了/模糊/记住/秒答），快捷键 1-4。`flashcard_review_logs` 表记录每次自评。到期复习通过 `GET /flashcards/due` 查询 `nextReviewAt <= now` 的 ACTIVE 卡片。
 - **全局键盘快捷键**：`useGlobalKeyboard` hook 注册全局快捷键（1-6 步骤跳转、Ctrl+/ 对话、Ctrl+Shift+D 暗黑模式）。FlashcardView 内部的卡片键盘（Space 翻转、←→ 切换、1-4 自评）通过 `numberKeysHandledUpTo` 参数避免冲突：step 4 时仅禁用数字键 1-4，5-6 仍可跳转。`goStep`/`goNext`/`goPrev`/`toggleChat` 均用 `useCallback` 包裹避免事件监听器频繁重建。`LearningPath` 所有步骤均可自由点击跳转（无 `disabled` 限制）。

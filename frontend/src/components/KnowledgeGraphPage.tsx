@@ -1,5 +1,7 @@
 "use client";
 
+import { Select } from "@/components/ui/select";
+
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -315,16 +317,16 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat, onSe
         </div>
 
         {/* Doc filter */}
-        <select
+        <Select
           value={filterDocId ?? ""}
           onChange={(e) => setFilterDocId(e.target.value ? Number(e.target.value) : null)}
-          className="h-7 rounded-lg border border-border/50 bg-background px-2 text-[11px] text-muted-foreground"
+          className="h-7 w-auto bg-background px-2 text-[11px] md:text-[11px] text-muted-foreground"
         >
           <option value="">全部文档</option>
           {docOptions.map((d) => (
             <option key={d.docId} value={d.docId}>{d.fileName ?? d.title}</option>
           ))}
-        </select>
+        </Select>
 
         {/* Mobile concept list toggle */}
         {graphData && fgData.nodes.length > 0 && (

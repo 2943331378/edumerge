@@ -1,5 +1,7 @@
 "use client";
 
+import { Select } from "@/components/ui/select";
+
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -242,15 +244,15 @@ export default function AdminBillingPage() {
         <h2 className="text-[13px] font-semibold">批量生成</h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="套餐">
-            <select
+            <Select
               value={form.planCode}
               onChange={(e) => setForm({ ...form, planCode: e.target.value })}
-              className="w-full rounded-md border border-border/50 bg-muted/30 px-2 py-2 text-[13px] outline-none focus:border-primary/50"
+              className="bg-muted/30 px-2 py-2 text-[13px] md:text-[13px]"
             >
               <option value="PRO_QUARTER">Pro（季卡档位）</option>
               <option value="PRO_MONTH">Pro（月卡档位）</option>
               <option value="PRO_YEAR">Pro（年卡档位）</option>
-            </select>
+            </Select>
           </Field>
           <Field label="赠送天数" hint="与档位解耦，60 天即 60 天">
             <Input

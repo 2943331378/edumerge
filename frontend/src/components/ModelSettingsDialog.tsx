@@ -1,5 +1,7 @@
 "use client";
 
+import { Select } from "@/components/ui/select";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Loader2, X } from "lucide-react";
@@ -244,7 +246,7 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
                               {task.requiredCapability === "TOOLS" && "（需要工具调用能力）"}
                             </p>
                           </div>
-                          <select
+                                                    <Select
                             value={value}
                             onChange={(e) => {
                               const next = e.target.value;
@@ -258,7 +260,7 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
                                 return copy;
                               });
                             }}
-                            className="h-8 min-w-[140px] rounded-lg border border-border bg-background px-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/30"
+                            className="h-8 w-auto min-w-[140px] bg-background px-2 text-[12px] md:text-[12px]"
                           >
                             <option value="">跟随默认</option>
                             {candidates.map((m) => (
@@ -266,7 +268,7 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
                                 {m.displayName}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </div>
                       );
                     })}
