@@ -165,6 +165,21 @@
 ### 待执行
 批次 1 剩余：F2-009 弹层迁移、F2-012 其余手写空态收敛（KG 已完成）→ 批次 2 → 批次 3。
 
+### 批次 2+3 完成（2026-10-22，commit 9751464 / 036bf09）
+- **F2-015**：新增 `ui/select.tsx`（原生 select + ui/input 同级交互态保证），6 处裸 select 全部迁移
+- **F2-022**：CLAUDE.md（ChatDrawer→TutorPanels/TutorWorkspace、补 12 类新组件/页面）、USER_GUIDE.md（导师/讲解演示/模考作文/学科广场/套餐额度 5 章）、DESIGN.md（圆角表对齐实际 6/8/10/14/18、scope 隔离更正、--muted 代码值对齐文档意图）
+- **F2-020**：本地 dev 库乱码标题按切片内容重建（根因旧控制台伪影；生产写入已 UTF-8 护栏）
+- **F2-004**：引导改为「首次上传完成」触发 + 快捷键面板手动入口（不再登录即全屏遮罩）
+- **F2-018**：学科 Tab 补激活项 scrollIntoView + 移动 44px 触控
+- **F2-021**：GenerationProgress 增 `etaHint` 槽，测验/闪卡展示预计耗时+后台继续提示
+- **F2-023**：新增移动 e2e（390×844）：引导卡视口内+无图标遮挡回归、TabBar 四入口+无遮罩回归；Playwright 8/8 全过
+- **F2-019（/tutor 全屏空间利用）**：LOW，本轮**文档化延后**（改动涉及全屏布局重排，收益低，建议随下次导师工作台迭代处理）
+- **验证总账**：tsc clean；eslint --max-warnings=0；vitest 31 文件 188 测试；Playwright 8/8（含新增移动 2 用例）；mvn compile 通过
+
+### 交付状态
+- 分支 `fix/uiux-audit-batch-0-1`：`e6eb131`（批次 0+1）→ `9751464`（批次 2）→ `036bf09`（批次 3）
+- 上线前待办：① 合并/推送决策（推送 main 触发 CI/CD 部署）；② 生产启用演示文稿需运维置 `APP_SLIDES_ENABLED=true`；③ 建议合并后补一轮 375/1440 明暗截图抽查（视觉回归）
+
 ### 批次 1 进度（2026-10-22，tsc + vitest 188 测试全过）
 - **F2-006**：`splitApiError`（lib/api.ts）+ StateBlock 增 `traceId` 复制槽与 `children` CTA 槽；admin 仪表盘错误改 StateBlock；`/admin/system` 主数据全空时可见错误态+重试（不再静默吞）；后端「错误编号」安全边界经核验为刻意设计（GlobalExceptionHandler 注释+测试断言），保留不动
 - **F2-010**：MathMarkdown 增 `highlight` 选项（插件序 sanitize→highlight→katex）；MessageBubble 两处独立 ReactMarkdown 配置全部替换为 MathMarkdown sanitize+highlight（引用渲染 components 保留）；门禁测试升级为「直接 ReactMarkdown 仅允许存在于 MathMarkdown 内」+ MathMarkdown 必含 sanitize/highlight
