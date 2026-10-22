@@ -290,14 +290,14 @@ export default function LandingPage() {
               </div>
 
               {/* ◆ 菱形节点 — 呼应 BrandMark 的品牌符号 */}
-              <span className="text-[10px] text-primary/30 mx-0.5">◆</span>
+              <span className="text-[11px] text-primary/30 mx-0.5">◆</span>
 
               <div className="relative flex items-center">
                 <div className="h-[2px] w-12 sm:w-16 lg:w-24 rounded-full bg-gradient-to-r from-primary/40 via-primary/50 to-primary/60" />
                 <div className="absolute top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-amber-500/40 shadow-[0_0_4px] shadow-amber-500/20 animate-pipeline-particle-delayed" />
               </div>
 
-              <span className="text-[10px] text-primary/30 mx-0.5">◆</span>
+              <span className="text-[11px] text-primary/30 mx-0.5">◆</span>
 
               <div className="flex items-center">
                 <div className="h-[2px] w-8 sm:w-10 rounded-full bg-gradient-to-r from-primary/50 to-primary/70" />
@@ -318,7 +318,7 @@ export default function LandingPage() {
                   style={{ animationDelay: `${a.delay}ms` }}
                 >
                   <a.icon className={cn("h-4 w-4", a.color)} />
-                  <span className="text-[10px] font-medium text-muted-foreground/70 leading-tight text-center">
+                  <span className="text-[11px] font-medium text-muted-foreground/70 leading-tight text-center">
                     {a.label}
                   </span>
                 </div>
@@ -339,11 +339,11 @@ export default function LandingPage() {
 
             {/* 垂直箭头 + ◆ */}
             <div className="flex flex-col items-center gap-0.5">
-              <span className="text-[10px] text-primary/25">◆</span>
+              <span className="text-[11px] text-primary/25">◆</span>
               <div className="w-px h-6 bg-gradient-to-b from-primary/30 to-primary/50" />
-              <span className="text-[10px] text-primary/25">◆</span>
+              <span className="text-[11px] text-primary/25">◆</span>
               <div className="w-px h-6 bg-gradient-to-b from-primary/40 to-primary/60" />
-              <span className="text-[10px] text-primary/25">◆</span>
+              <span className="text-[11px] text-primary/25">◆</span>
               <div className="w-px h-4 bg-gradient-to-b from-primary/50 to-primary/70" />
               <ChevronRight className="h-4 w-4 text-primary/50 rotate-90" />
             </div>
@@ -359,7 +359,7 @@ export default function LandingPage() {
                   )}
                 >
                   <a.icon className={cn("h-4 w-4", a.color)} />
-                  <span className="text-[10px] font-medium text-muted-foreground/70 leading-tight text-center">
+                  <span className="text-[11px] font-medium text-muted-foreground/70 leading-tight text-center">
                     {a.label}
                   </span>
                 </div>

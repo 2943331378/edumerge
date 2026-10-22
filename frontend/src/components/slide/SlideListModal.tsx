@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { X, FileText, Loader2, Play, AlertTriangle, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { request } from "@/lib/api";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { useRenameDialog } from "@/hooks/useRenameDialog";
-import { useModalAccessibility } from "@/hooks/useModalAccessibility";
+import { Overlay } from "@/components/ui/overlay";
 
 interface SlideListItem {
   id: number;
@@ -30,8 +30,6 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
   const { askRename, dialog: renameDialog } = useRenameDialog();
   const [items, setItems] = useState<SlideListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const modalRef = useRef<HTMLDivElement>(null);
-  useModalAccessibility(modalRef, onClose);
 
   const load = useCallback(() => {
     setError(null);
@@ -79,7 +77,7 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
   const statusDot = (s: string) => {
     const base = "h-1.5 w-1.5 shrink-0 rounded-full ";
     switch (s) {
-      case "COMPLETE": return base + "bg-lime-500";
+      case "COMPLETE": return base + "bg-emerald-500";
       case "PARTIAL": return base + "bg-amber-500";
       case "FAILED": return base + "bg-destructive";
       default: return base + "bg-primary animate-pulse";
@@ -89,11 +87,12 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
     s === "COMPLETE" ? "已完成" : s === "PARTIAL" ? "部分失败" : s === "FAILED" ? "失败" : "生成中";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true">
-      <div
-        ref={modalRef}
-        tabIndex={-1}
-        className="w-full max-w-md rounded-2xl border border-border/40 bg-card p-5 shadow-lg outline-none animate-card-enter"
+    <>
+      <Overlay
+        open
+        onClose={onClose}
+        label="我的演示文稿"
+        contentClassName="w-full max-w-md rounded-2xl border border-border/40 bg-card p-5 shadow-lg"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -162,9 +161,9 @@ export function SlideListModal({ docId, onClose, onOpen }: SlideListModalProps) 
             </div>
           ))}
         </div>
-      </div>
+      </Overlay>
       {confirmDialog}
       {renameDialog}
-    </div>
+    </>
   );
 }

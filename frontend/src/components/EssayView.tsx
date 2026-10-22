@@ -90,7 +90,7 @@ function scoreBadgeColor(score: number): string {
 /** 评分大数字色阶 */
 function scoreTextColor(score: number): string {
   if (score >= 85) return "text-teal-600 dark:text-teal-400";
-  if (score >= 70) return "text-lime-600 dark:text-lime-400";
+  if (score >= 70) return "text-emerald-600 dark:text-emerald-400";
   if (score >= 60) return "text-amber-600 dark:text-amber-400";
   return "text-destructive";
 }

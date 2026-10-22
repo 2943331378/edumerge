@@ -35,7 +35,7 @@ const SOURCE_BADGE: Record<string, { label: string; cls: string }> = {
 
 const VISIBILITY_BADGE: Record<string, { label: string; cls: string; icon: React.ReactNode }> = {
   PUBLIC_PENDING: { label: "审核中", cls: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300", icon: <Clock className="h-3 w-3" /> },
-  PUBLIC: { label: "已上架", cls: "bg-lime-100 text-lime-700 dark:bg-lime-950/40 dark:text-lime-300", icon: <CheckCircle2 className="h-3 w-3" /> },
+  PUBLIC: { label: "已上架", cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300", icon: <CheckCircle2 className="h-3 w-3" /> },
   REJECTED: { label: "未通过", cls: "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300", icon: <ShieldAlert className="h-3 w-3" /> },
 };
 
@@ -415,7 +415,7 @@ function CategoryChip({ active, label, onClick }: { active: boolean; label: stri
 }
 
 function Badge({ cls, children }: { cls: string; children: React.ReactNode }) {
-  return <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${cls}`}>{children}</span>;
+  return <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium shrink-0 ${cls}`}>{children}</span>;
 }
 
 // ═══════ AI 生成 Tab ═══════

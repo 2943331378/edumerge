@@ -21,6 +21,8 @@ import { FolderSuggestionToast } from "@/components/workspace/FolderSuggestionTo
 import { WorkspaceStepFooter } from "@/components/workspace/WorkspaceStepFooter";
 import { TutorPanels } from "@/components/workspace/TutorPanels";
 import { WorkspaceLectureModals } from "@/components/workspace/WorkspaceLectureModals";
+import { WorkspaceSlideModals, type SlideGenParams } from "@/components/workspace/WorkspaceSlideModals";
+import { getSlidesFeature } from "@/lib/slideGenerate";
 import { ReadyNoteBanner } from "@/components/workspace/ReadyNoteBanner";
 import { SessionsErrorBanner } from "@/components/workspace/SessionsErrorBanner";
 import { useAuth } from "@/lib/auth-context";
@@ -97,6 +99,11 @@ export default function HomePage() {
   const [lecturePanelOpen, setLecturePanelOpen] = useState(false);
   const [lectureViewId, setLectureViewId] = useState<number | null>(null);
   const [lectureListOpen, setLectureListOpen] = useState(false);
+  const [slideListOpen, setSlideListOpen] = useState(false);
+  const [slidesEnabled, setSlidesEnabled] = useState(false);
+  const [slideGenerateOpen, setSlideGenerateOpen] = useState(false);
+  const [slideViewId, setSlideViewId] = useState<number | null>(null);
+  const [slideGenParams, setSlideGenParams] = useState<SlideGenParams | undefined>(undefined);
   const [docSearch, setDocSearch] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -107,6 +114,13 @@ export default function HomePage() {
   } | null>(null);
   const folderSuggestionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // ===== 演示文稿功能开关（后端 app.slides.enabled） =====
+  useEffect(() => {
+    getSlidesFeature()
+      .then((f) => setSlidesEnabled(f.enabled))
+      .catch(() => setSlidesEnabled(false));
+  }, []);
 
   // ===== Exam mode state =====
   const [docModeMap, setDocModeMap] = useState<Map<number, { studyMode: string; examTrack: string | null }>>(new Map());
@@ -206,6 +220,19 @@ export default function HomePage() {
   }, []);
 
   const handleUploadComplete = useCallback((info: UploadCompleteInfo) => {
+    // 自动切到新上传文档：否则选定停留旧文档，后续批量操作（全选→生成）会误作用旧文档（审计 F2-008）。
+    // 但旧文档有生成任务进行中时不抢占（延续 useUploadState 的「不打断当前任务」原则），改为 toast 提示。
+    void loadSessions().then((list) => {
+      const s = list.find((x) => x.id === info.sessionId);
+      if (!s) return;
+      const c = activeSession ? sessionCache.get(activeSession.id) : undefined;
+      const busy = !!(c?.noteGenerating || c?.mindMapGenerating || c?.flashcardGenerating || c?.quizGenerating);
+      if (busy) {
+        toast.info(`「${s.fileName ?? s.title}」已上传，处理中 — 当前生成完成后可在侧栏切换`);
+        return;
+      }
+      setActiveSession(s);
+    });
     // Only show suggestion if there are existing folders
     if (folders.length === 0) return;
     // Clear any existing timer
@@ -215,7 +242,7 @@ export default function HomePage() {
       setFolderSuggestion(null);
       folderSuggestionTimer.current = null;
     }, 10000);
-  }, [folders]);
+  }, [folders, loadSessions, setActiveSession, activeSession, sessionCache]);
 
   const handleSuggestionMove = useCallback(async (folderId: number | null) => {
     if (!folderSuggestion) return;
@@ -398,12 +425,17 @@ export default function HomePage() {
   // ts: 触发时间戳，View 侧用"新鲜度校验"兜底历史残留 trigger（见各 View 的 generateTrigger effect）
   const outlineCounterRef = useRef(0);
   const handleOutlineGenerate = useCallback((
-    type: "note" | "mindmap" | "flashcard" | "quiz" | "lecture",
+    type: "note" | "mindmap" | "flashcard" | "quiz" | "lecture" | "slides",
     sectionContext: string,
     startChunk?: number,
     endChunk?: number,
     sectionIds?: string[],
   ) => {
+    if (type === "slides") {
+      setSlideGenParams({ sectionContext, startChunk, endChunk });
+      setSlideGenerateOpen(true);
+      return;
+    }
     outlineCounterRef.current++;
     const trigger = { type, counter: outlineCounterRef.current, ts: Date.now() };
     updateSessionCache({
@@ -549,6 +581,8 @@ export default function HomePage() {
             onDeleteSession={handleDeleteDocument}
             onRetrySession={handleRetryDocument}
             onOpenLectureList={() => setLectureListOpen(true)}
+            onOpenSlideList={() => setSlideListOpen(true)}
+            slidesEnabled={slidesEnabled}
             onContextChange={setChatContext}
             onOutlineGenerate={handleOutlineGenerate}
           />
@@ -702,6 +736,18 @@ export default function HomePage() {
               setLectureListOpen(false);
               setLectureViewId(lectureId);
             }}
+          />
+          <WorkspaceSlideModals
+            docId={activeSession?.docId ?? null}
+            docTitle={activeSession?.title ?? ""}
+            generateOpen={slideGenerateOpen}
+            genParams={slideGenParams}
+            listOpen={slideListOpen}
+            viewId={slideViewId}
+            onCloseGenerate={() => setSlideGenerateOpen(false)}
+            onCloseList={() => setSlideListOpen(false)}
+            onCloseView={() => setSlideViewId(null)}
+            onOpenView={(slideId) => setSlideViewId(slideId)}
           />
           </ErrorBoundary>
           {/* Floating Ask AI button — visible in steps 2-6 */}

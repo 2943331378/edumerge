@@ -321,19 +321,17 @@ export function ErrorBookView({ docId, onBack, onContextChange, onGenerateVariat
 
   if (items.length === 0) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center gap-4 text-muted-foreground">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/60">
-          <BookX className="h-7 w-7 text-muted-foreground/40" />
-        </div>
-        <div className="text-center space-y-1.5">
-          <p className="text-sm font-medium">暂无错题</p>
-          <p className="text-xs text-muted-foreground/50">完成测验后，错题会自动汇总到这里</p>
-        </div>
+      <StateBlock
+        variant="empty"
+        icon={BookX}
+        title="暂无错题"
+        description="完成测验后，错题会自动汇总到这里"
+      >
         <Button variant="outline" size="sm" className="rounded-xl h-8" onClick={onBack}>
           <ArrowLeft className="h-3.5 w-3.5 mr-1" />
           返回
         </Button>
-      </div>
+      </StateBlock>
     );
   }
 

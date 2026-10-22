@@ -177,7 +177,7 @@ export function DrillPart({ type, items }: { type: "quiz" | "flashcard"; items: 
             <div className="px-3 py-2 text-xs font-medium border-b border-border/50 flex items-start gap-1.5">
               <span className="text-muted-foreground/40 shrink-0">{idx + 1}.</span>
               <span className="flex-1"><MathText text={quiz.question} /></span>
-              <span className="text-[10px] text-muted-foreground/40 shrink-0 uppercase">{quizType}</span>
+              <span className="text-[11px] text-muted-foreground/40 shrink-0 uppercase">{quizType}</span>
             </div>
             <div className="p-2">
               {/* Fill-in / Short Answer: text input */}

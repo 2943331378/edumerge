@@ -586,7 +586,7 @@ export function LecturePlayer({ lectureId, initialTitle, onClose }: LecturePlaye
                     <span
                       aria-hidden="true"
                       className={`mx-1 h-0.5 w-4 shrink-0 rounded-full transition-colors duration-200 md:w-6 ${
-                        isPast ? "bg-lime-500/70" : "bg-border"
+                        isPast ? "bg-emerald-500/70" : "bg-border"
                       }`}
                     />
                   )}

@@ -71,7 +71,7 @@ Dark mode: `--primary` 提亮为 `oklch(0.70 0.16 45)` 保证对比度。
 | Context | Color | Note |
 |---------|-------|------|
 | Current/active step | `--primary` (赤陶) | 仅一个激活态 |
-| Completed step | `lime-500` (青柠) | 统一的完成语义 |
+| Completed step | `emerald-500` | 统一的完成语义（v2.2 裁决：对齐大众心智） |
 | Idle step | `muted-foreground/30-50` | 暖灰待定态 |
 | 读懂 phase accent | `--primary` (赤陶) | |
 | 记住 phase accent | `--accent-amber` (琥珀) | |
@@ -81,13 +81,13 @@ Dark mode: `--primary` 提亮为 `oklch(0.70 0.16 45)` 保证对比度。
 
 | Status | Color | Animation | Rationale |
 |--------|-------|-----------|-----------|
-| Success / Done | `lime-500` | None | 温暖黄绿，与赤陶暖调协调；区别于 emerald 的冷绿，保持品牌一致 |
+| Success / Done | `emerald-500` | None | v2.2 裁决：对齐「绿=成功」大众心智模型；暖调协调靠低饱和背景（/10）实现 |
 | Warning | `amber-500` | None | |
 | Error | `--destructive` | None | |
 | Info / Processing | `blue-400` | `animate-pulse` | 冷色与暖色系形成对比，loading 态容易被注意到 |
 
-> **关于 lime-500 作为完成色:** 设计上刻意选用暖调黄绿而非常规冷绿，使完成状态与品牌暖色系协调。
-> 如果习惯常规绿色作为"成功"的用户反馈强烈，可考虑回退到 `oklch(0.62 0.18 145)`（暖绿）。
+> **关于成功色 (v2.2, 2026-10-22 裁决):** 成功/完成/答对语义统一为 `emerald` 系（取代 v1/v2 的 lime-500）。
+> **lime 降级为「高亮/标记」保留色**（如文本 mark、重点标注），不再承载成功语义；管理端语义色仍走 `--accent-positive` 等 token。
 
 ### File Type Colors
 
@@ -126,12 +126,19 @@ Dark mode: `--primary` 提亮为 `oklch(0.70 0.16 45)` 保证对比度。
 | H3 (card title) | `text-base` (16px) | `font-semibold` | 卡片标题 |
 | H4 (sub-card title) | `text-sm` (14px) | `font-semibold` | 卡片内子标题、特征区块标题 |
 | Body | `text-base` (16px) | `font-normal/medium` | 正文、列表项、段落 |
+| Body (dense) | `text-sm` (14px) | `font-normal/medium` | 信息密集区：数据表格行、侧栏列表项、卡片元数据、表单控件（豁免规则见下） |
 | Caption | `text-xs` (12px) | `font-normal` | 辅助信息、时间戳 |
 | Micro | `text-[11px]` | `font-normal` | 标签、徽章、搜索框 |
 
 > **变更说明 (v2):** Body 从 14px → 16px，新增 H4 和 Landing hero 层级。
 > 16px 正文对齐 WCAG 最佳实践和行业标准（Notion/Medium/Apple Notes），
 > 学习工具场景下用户长时间阅读，14px 导致阅读疲劳。
+
+> **豁免规则 (v2.1, 2026-10-22 裁决):** Body 16px 适用于**长篇阅读文本**——笔记正文、AI 回答、
+> 题干与选项、文章段落（判据：用户是否会连续阅读超过 30 秒）。
+> **信息密集区**豁免，允许 `text-sm` (14px)：数据表格行、侧栏文档/会话列表、卡片元数据行、
+> 徽章、工具栏按钮文案、管理端全部界面（管理端另遵 DESIGN-ADMIN 密度规范）。
+> **Micro 下限全应用 11px：禁止 `text-[10px]`**（学习端与管理端同权）。
 
 **Minimum contrast ratios:**
 - Body text (16px): ≥ 4.5:1 (WCAG AA)
@@ -317,6 +324,7 @@ Disabled:  opacity-30 cursor-not-allowed
 
 | Date | Change | Rationale |
 |------|--------|-----------|
+| 2026-10-22 | Body 16px 增加信息密集区豁免（14px）；Micro 下限 11px 全应用 | 裁决：表格/列表/元数据非长篇阅读场景；10px 低于可读性下限 |
 | 2026-07-27 | Body 14px → 16px | WCAG 最佳实践，学习场景阅读舒适度 |
 | 2026-07-27 | 新增 H4 定义 (14px) | 卡片内子标题使用场景 |
 | 2026-07-27 | 区分 H1 (app) 与 Landing hero | 原 20px H1 不适用于 landing |
@@ -326,4 +334,4 @@ Disabled:  opacity-30 cursor-not-allowed
 | 2026-07-27 | prefers-reduced-motion 状态更新 | 已实现，移除"待实现"标记 |
 | 2026-07-27 | 新增 Onboarding 设计原则 | 引导应为可选，非强制 |
 | 2026-07-27 | system-ui 使用说明 | 添加 CJK 性能理由，非"放弃排版" |
-| 2026-07-27 | lime-500 完成色添加 rationale | 解释暖绿选择的品牌理由 |
+| 2026-10-22 | 成功色 lime-500 → emerald-500 全应用统一；lime 降级为高亮保留色 | 裁决（S03/F2-013）：绿=成功的大众心智优先于暖调实验 |

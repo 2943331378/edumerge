@@ -87,7 +87,8 @@ export function useSessionState(onSessionChange?: () => void, enabled = true) {
   }, [sessions, pollTimedOut]);
 
   const loadSessions = useCallback(async () => {
-    await refetch();
+    const r = await refetch();
+    return r.data ?? [];
   }, [refetch]);
 
   /**

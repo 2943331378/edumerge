@@ -78,20 +78,20 @@ function ratingText(percent: number): string {
 }
 
 function ringColor(percent: number): string {
-  if (percent >= 85) return "stroke-lime-500";
+  if (percent >= 85) return "stroke-emerald-500";
   if (percent >= 70) return "stroke-primary";
   if (percent >= 60) return "stroke-amber-500";
   return "stroke-destructive";
 }
 
 function barColor(rate: number): string {
-  if (rate >= 80) return "bg-lime-500";
+  if (rate >= 80) return "bg-emerald-500";
   if (rate >= 60) return "bg-amber-500";
   return "bg-destructive";
 }
 
 function barTextColor(rate: number): string {
-  if (rate >= 80) return "text-lime-700 dark:text-lime-400";
+  if (rate >= 80) return "text-emerald-700 dark:text-emerald-400";
   if (rate >= 60) return "text-amber-700 dark:text-amber-400";
   return "text-destructive";
 }
@@ -715,7 +715,7 @@ export function ExamSimulatorView({ docId, subjectDocIds = null, onClose }: Prop
                               disabled={viewingHistoryId !== null}
                             >
                               <p className="text-xs text-foreground/80 truncate">{h.title}</p>
-                              <p className="text-[10px] text-muted-foreground/50 mt-0.5">
+                              <p className="text-[11px] text-muted-foreground/50 mt-0.5">
                                 {formatDate(h.createdAt)}
                                 {submitted && ` · 正确 ${(h.answers ?? []).filter((a) => a.correct).length}/${h.totalQuestions}`}
                               </p>
@@ -769,7 +769,7 @@ export function ExamSimulatorView({ docId, subjectDocIds = null, onClose }: Prop
               onClick={() => goTo(i)}
               className={cn(
                 "flex h-8 w-full items-center justify-center rounded-lg text-xs font-medium transition-all",
-                answered && !isMarked && "bg-lime-100 dark:bg-lime-900/30 text-lime-700 dark:text-lime-300",
+                answered && !isMarked && "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300",
                 isMarked && !answered && "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300",
                 isMarked && answered && "bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-400/50",
                 !answered && !isMarked && "bg-muted text-muted-foreground/60",
@@ -963,7 +963,7 @@ export function ExamSimulatorView({ docId, subjectDocIds = null, onClose }: Prop
             </div>
             <div className="p-4 border-t space-y-2">
               <div className="flex gap-1.5 text-[11px] text-muted-foreground flex-wrap">
-                <span className="inline-flex items-center gap-0.5"><span className="w-2.5 h-2.5 rounded-sm bg-lime-100 dark:bg-lime-900/30" /> 已答</span>
+                <span className="inline-flex items-center gap-0.5"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-100 dark:bg-emerald-900/30" /> 已答</span>
                 <span className="inline-flex items-center gap-0.5"><span className="w-2.5 h-2.5 rounded-sm bg-amber-100 dark:bg-amber-900/30" /> 标记</span>
                 <span className="inline-flex items-center gap-0.5"><span className="w-2.5 h-2.5 rounded-sm bg-muted" /> 未答</span>
               </div>
@@ -993,7 +993,7 @@ export function ExamSimulatorView({ docId, subjectDocIds = null, onClose }: Prop
             <div className="px-4 pb-3 pt-1">
               {renderAnswerSheetNumbers()}
               <div className="flex gap-1.5 text-[11px] text-muted-foreground mt-3 flex-wrap">
-                <span className="inline-flex items-center gap-0.5"><span className="w-2.5 h-2.5 rounded-sm bg-lime-100 dark:bg-lime-900/30" /> 已答</span>
+                <span className="inline-flex items-center gap-0.5"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-100 dark:bg-emerald-900/30" /> 已答</span>
                 <span className="inline-flex items-center gap-0.5"><span className="w-2.5 h-2.5 rounded-sm bg-amber-100 dark:bg-amber-900/30" /> 标记</span>
                 <span className="inline-flex items-center gap-0.5"><span className="w-2.5 h-2.5 rounded-sm bg-muted" /> 未答</span>
               </div>
@@ -1098,7 +1098,7 @@ export function ExamSimulatorView({ docId, subjectDocIds = null, onClose }: Prop
                 </div>
               </div>
               <span className={cn("text-lg font-semibold", {
-                "text-lime-600 dark:text-lime-400": scorePercent >= 85,
+                "text-emerald-600 dark:text-emerald-400": scorePercent >= 85,
                 "text-primary": scorePercent >= 70 && scorePercent < 85,
                 "text-amber-600 dark:text-amber-400": scorePercent >= 60 && scorePercent < 70,
                 "text-destructive": scorePercent < 60,
@@ -1231,7 +1231,7 @@ function WeakQuizCard({ item, defaultOpen }: { item: { quizId: number; question:
           </div>
           <div className="flex items-start gap-2 text-xs">
             <span className="text-muted-foreground shrink-0">正确答案:</span>
-            <span className="text-lime-600 dark:text-lime-400 font-medium"><MathText text={item.correctAnswer} /></span>
+            <span className="text-emerald-600 dark:text-emerald-400 font-medium"><MathText text={item.correctAnswer} /></span>
           </div>
           {item.explanation && (
             <div className="flex items-start gap-2 text-xs">

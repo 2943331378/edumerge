@@ -10,6 +10,7 @@ import {
   type LectureStats,
 } from "@/lib/lecture";
 import { StatusBadge } from "@/components/admin/StatusBadge";
+import { StateBlock } from "@/components/ui/state-block";
 import { Server, Database, Cpu, HardDrive, Brain, FileText, BarChart3 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -32,6 +33,7 @@ export default function AdminSystemPage() {
   const [aiUsage, setAiUsage] = useState<AiUsageItem[]>([]);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -42,6 +44,11 @@ export default function AdminSystemPage() {
       getStorageInfo().catch(() => null),
     ])
       .then(([s, l, q, a, st]) => {
+        // 审计 F2-006：监控页不得静默吞错 — 主数据全空视为加载失败，给出可见错误态
+        if (!s && !l && !st) {
+          setLoadError("监控数据加载失败");
+          return;
+        }
         if (s) {
           const m = s.dataAssetMetrics;
           setStats({ documents: m.totalDocuments, chars: m.totalCharsProcessed, decks: m.totalDecks,
@@ -62,7 +69,7 @@ export default function AdminSystemPage() {
     { name: "Spring Boot 后端", version: "3.2.4 · 端口 8085", status: "running", detail: "运行中", icon: <Server className="h-4 w-4" /> },
     { name: "Milvus 向量库", version: "v2.6.0", status: "running", detail: `${stats?.documents ?? "-"} 文档已向量化`, icon: <Database className="h-4 w-4" /> },
     { name: "MySQL 数据库", version: "宿主机 3306", status: "running", detail: "正常", icon: <HardDrive className="h-4 w-4" /> },
-    { name: "Redis 缓存", version: "7.4.0", status: "running", detail: "端口 26739", icon: <Cpu className="h-4 w-4" /> },
+    { name: "Redis 缓存", version: "7.4.0", status: "running", detail: "端口 6379", icon: <Cpu className="h-4 w-4" /> },
     { name: "RabbitMQ", version: "3.13.6", status: "running", detail: "端口 5672", icon: <Server className="h-4 w-4" /> },
     { name: "Next.js 前端", version: "16.2.4", status: "running", detail: "端口 3000", icon: <Server className="h-4 w-4" /> },
   ];
@@ -84,6 +91,17 @@ export default function AdminSystemPage() {
 
   if (loading) {
     return <div className="h-[200px] animate-pulse rounded-[10px] bg-muted" />;
+  }
+
+  if (loadError) {
+    return (
+      <StateBlock
+        variant="error"
+        title={loadError}
+        description="请稍后重试；若持续失败请携错误编号联系运维"
+        onRetry={() => window.location.reload()}
+      />
+    );
   }
 
   return (

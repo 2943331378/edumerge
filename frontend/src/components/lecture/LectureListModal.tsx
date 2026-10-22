@@ -95,7 +95,7 @@ export function LectureListModal({ docId, onClose, onOpen }: LectureListModalPro
   const statusDot = (status: LectureSummary["status"]) => {
     const base = "h-1.5 w-1.5 shrink-0 rounded-full ";
     switch (status) {
-      case "COMPLETE": return base + "bg-lime-500";
+      case "COMPLETE": return base + "bg-emerald-500";
       case "PARTIAL": return base + "bg-amber-500";
       case "FAILED": return base + "bg-destructive";
       case "DRAFTED": return base + "bg-muted-foreground/40";

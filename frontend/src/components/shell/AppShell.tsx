@@ -41,7 +41,7 @@ function MobileTabBar() {
                 aria-hidden="true"
               />
               <item.icon className="h-5 w-5" />
-              <span className="text-[10px] leading-none">{item.label}</span>
+              <span className="text-[11px] leading-none">{item.label}</span>
             </button>
           );
         })}

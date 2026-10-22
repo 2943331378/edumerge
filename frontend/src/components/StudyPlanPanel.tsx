@@ -586,7 +586,7 @@ export function StudyPlanPanel({ onUpload }: { onUpload?: () => void }) {
                               aria-label={isDone ? "标记未完成" : "标记完成"}
                             >
                               {isDone ? (
-                                <CheckCircle2 className="h-5 w-5 text-lime-500" />
+                                <CheckCircle2 className="h-5 w-5 text-emerald-500" />
                               ) : (
                                 <Circle className="h-5 w-5 text-muted-foreground/30 hover:text-primary/60 transition-colors" />
                               )}
@@ -638,7 +638,7 @@ export function StudyPlanPanel({ onUpload }: { onUpload?: () => void }) {
               className={cn(
                 "h-full rounded-full transition-all duration-500",
                 doneItems === totalItems
-                  ? "bg-lime-500"
+                  ? "bg-emerald-500"
                   : doneItems / totalItems >= 0.5
                     ? "bg-primary"
                     : "bg-amber-500",

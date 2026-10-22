@@ -61,7 +61,7 @@ export function ProcessingStatusCard({ fileName, status, chunkCount }: {
           <div className="relative z-10">
             <div className="h-14 w-14 rounded-xl bg-muted dark:bg-muted flex items-center justify-center shadow-sm">
               {status === "COMPLETED" ? (
-                <CheckCircle2 className="h-6 w-6 text-lime-600 dark:text-lime-400" />
+                <CheckCircle2 className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
               ) : (
                 <FileText className="h-6 w-6 text-blue-400 animate-pulse" />
               )}
@@ -81,12 +81,12 @@ export function ProcessingStatusCard({ fileName, status, chunkCount }: {
                 <div className="flex flex-col items-center">
                   <div className={cn(
                     "w-2 h-2 rounded-full transition-all duration-500 shrink-0",
-                    isDone ? "bg-lime-500 dark:bg-lime-400" : isActive ? "bg-blue-400 dark:bg-blue-400 shadow-sm shadow-blue-400/30" : "bg-muted-foreground/15",
+                    isDone ? "bg-emerald-500 dark:bg-emerald-400" : isActive ? "bg-blue-400 dark:bg-blue-400 shadow-sm shadow-blue-400/30" : "bg-muted-foreground/15",
                   )} />
                   {!isLast && (
                     <div className={cn(
                       "w-px h-6 transition-colors duration-500",
-                      isDone ? "bg-lime-300 dark:bg-lime-700" : "bg-muted-foreground/10",
+                      isDone ? "bg-emerald-300 dark:bg-emerald-700" : "bg-muted-foreground/10",
                     )} />
                   )}
                 </div>
@@ -94,19 +94,19 @@ export function ProcessingStatusCard({ fileName, status, chunkCount }: {
                 <div className="pb-4 -mt-0.5">
                   <p className={cn(
                     "text-xs font-medium transition-colors duration-300",
-                    isActive ? "text-blue-600 dark:text-blue-300" : isDone ? "text-lime-700 dark:text-lime-400" : "text-muted-foreground/40",
+                    isActive ? "text-blue-600 dark:text-blue-300" : isDone ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground/40",
                   )}>
                     {stage.label}
                     <span className={cn(
                       "ml-1.5 font-normal",
-                      isActive ? "text-blue-500/60 dark:text-blue-400/50" : isDone ? "text-lime-600/50 dark:text-lime-400/40" : "text-muted-foreground/25",
+                      isActive ? "text-blue-500/60 dark:text-blue-400/50" : isDone ? "text-emerald-600/50 dark:text-emerald-400/40" : "text-muted-foreground/25",
                     )}>
                       {stage.desc}
                     </span>
                   </p>
                   {/* 阶段提示 */}
                   {isActive && (
-                    <p className="text-[10px] text-amber-600/40 dark:text-amber-400/30 mt-0.5">
+                    <p className="text-[11px] text-amber-600/40 dark:text-amber-400/30 mt-0.5">
                       {stage.key === "UPLOADING" ? "正在接收文件..." : stage.key === "PROCESSING" ? "提取文本 & 向量化中..." : "所有处理已完成"}
                     </p>
                   )}

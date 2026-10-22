@@ -20,14 +20,14 @@ import {
   regenerateDocumentOutline,
 } from "@/lib/api";
 import {
-  BookOpen, FileText, Presentation, Wrench,
+  BookOpen, FileText, Presentation, Wrench, MonitorPlay,
   Check, Minus, Pencil,
   RotateCw, Sparkles, Layers, GitFork, HelpCircle, NotebookText,
   RefreshCw, Download, MoreHorizontal,
   ChevronDown, Target, AlertTriangle,
 } from "lucide-react";
 
-type OutlineGenerateType = "note" | "mindmap" | "flashcard" | "quiz" | "lecture";
+type OutlineGenerateType = "note" | "mindmap" | "flashcard" | "quiz" | "lecture" | "slides";
 export type OutlineGenerateHandler = (
   type: OutlineGenerateType,
   sectionContext: string,
@@ -58,6 +58,8 @@ interface Props {
   docId: number | null;
   docStatus: string | null;
   embedded?: boolean;
+  /** 演示文稿功能开关（后端 /slides/feature）— false 时隐藏「演示」生成入口 */
+  slidesEnabled?: boolean;
   onContextChange?: (hint: string) => void;
   onGenerate?: OutlineGenerateHandler;
 }
@@ -284,6 +286,7 @@ export function DocumentOutlineView({
   docId,
   docStatus,
   embedded,
+  slidesEnabled,
   onContextChange,
   onGenerate,
 }: Props) {
@@ -788,6 +791,7 @@ export function DocumentOutlineView({
                 key={section.id}
                 node={section}
                 depth={0}
+                slidesEnabled={slidesEnabled}
                 selected={selected}
                 expanded={expanded}
                 editingId={editingId}
@@ -839,6 +843,7 @@ export function DocumentOutlineView({
                       { type: "flashcard" as const, icon: Layers, label: "卡片", color: "hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-950/30 dark:hover:text-violet-400" },
                       { type: "quiz" as const, icon: HelpCircle, label: "测验", color: "hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30 dark:hover:text-rose-400" },
                       { type: "lecture" as const, icon: Presentation, label: "讲解", color: "hover:bg-orange-50 hover:text-orange-700 dark:hover:bg-orange-950/30 dark:hover:text-orange-400" },
+                      ...(slidesEnabled ? [{ type: "slides" as const, icon: MonitorPlay, label: "演示", color: "hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-teal-950/30 dark:hover:text-teal-400" }] : []),
                     ].map((item) => (
                       <button
                         key={item.type}
@@ -870,6 +875,7 @@ export function DocumentOutlineView({
 interface NodeProps {
   node: OutlineSection;
   depth: number;
+  slidesEnabled?: boolean;
   selected: Set<string>;
   expanded: Set<string>;
   editingId: string | null;
@@ -890,6 +896,7 @@ interface NodeProps {
 function OutlineNode({
   node,
   depth,
+  slidesEnabled,
   selected,
   expanded,
   editingId,
@@ -1015,7 +1022,7 @@ function OutlineNode({
         {node.weight && node.weight !== "low" && (
           <span
             className={cn(
-              "shrink-0 inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-wide border",
+              "shrink-0 inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold tracking-wide border",
               node.weight === "high"
                 ? "text-red-700 dark:text-red-400 bg-red-50/80 dark:bg-red-900/20 border-red-200/50 dark:border-red-800/30"
                 : "text-amber-700 dark:text-amber-400 bg-amber-50/80 dark:bg-amber-900/20 border-amber-200/50 dark:border-amber-800/30",
@@ -1029,7 +1036,7 @@ function OutlineNode({
         {node.difficulty && node.difficulty !== "easy" && (
           <span
             className={cn(
-              "shrink-0 inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium tracking-wide border",
+              "shrink-0 inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium tracking-wide border",
               node.difficulty === "hard"
                 ? "text-purple-700 dark:text-purple-400 bg-purple-50/80 dark:bg-purple-900/20 border-purple-200/50 dark:border-purple-800/30"
                 : "text-sky-700 dark:text-sky-400 bg-sky-50/80 dark:bg-sky-900/20 border-sky-200/50 dark:border-sky-800/30",
@@ -1123,6 +1130,7 @@ function OutlineNode({
                   { type: "flashcard" as const, icon: Layers, label: "生成此章闪卡", color: "text-violet-600 dark:text-violet-400" },
                   { type: "quiz" as const, icon: HelpCircle, label: "生成此章测验", color: "text-rose-600 dark:text-rose-400" },
                   { type: "lecture" as const, icon: Presentation, label: "生成此章讲解", color: "text-orange-600 dark:text-orange-400" },
+                  ...(slidesEnabled ? [{ type: "slides" as const, icon: MonitorPlay, label: "生成此章演示", color: "text-teal-600 dark:text-teal-400" }] : []),
                 ].map((item) => (
                   <button
                     key={item.type}
@@ -1193,6 +1201,7 @@ function OutlineNode({
                 key={child.id}
                 node={child}
                 depth={depth + 1}
+                slidesEnabled={slidesEnabled}
                 selected={selected}
                 expanded={expanded}
                 editingId={editingId}

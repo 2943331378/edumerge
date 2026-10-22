@@ -23,9 +23,9 @@ export function StatCard({ label, value, change, icon }: StatCardProps) {
         <div
           className={`mt-1.5 flex items-center gap-1 text-xs ${
             change.direction === "up"
-              ? "text-emerald-500"
+              ? "text-accent-positive"
               : change.direction === "down"
-                ? "text-red-500"
+                ? "text-accent-negative"
                 : "text-muted-foreground"
           }`}
         >

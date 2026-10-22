@@ -3,7 +3,12 @@
  * 复用 lib/sse.parseSSEStream; 事件: outline → page 逐页 → done / error。
  */
 import { parseSSEStream } from "./sse";
-import { fetchWithTokenRefresh, getAuthHeaders } from "./api";
+import { fetchWithTokenRefresh, getAuthHeaders, request } from "./api";
+
+/** 演示文稿功能开关（后端 app.slides.enabled）— 前端据此显隐生成入口 */
+export function getSlidesFeature(): Promise<{ enabled: boolean }> {
+  return request<{ enabled: boolean }>("/slides/feature");
+}
 
 export interface SlideGenerateParams {
   docId: number;

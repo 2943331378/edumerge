@@ -166,7 +166,7 @@ export function NotificationBell() {
                 onRetry={loadNotifications}
               />
             ) : items.length === 0 ? (
-              <p className="text-xs text-muted-foreground text-center py-8">暂无通知</p>
+              <StateBlock compact variant="empty" title="暂无通知" />
             ) : (
               items.map((n) => (
                 <button
@@ -187,7 +187,7 @@ export function NotificationBell() {
                       {n.content && (
                         <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed line-clamp-2">{n.content}</p>
                       )}
-                      <p className="text-[10px] text-muted-foreground/60 mt-1">
+                      <p className="text-[11px] text-muted-foreground/60 mt-1">
                         {n.createdAt ? new Date(n.createdAt).toLocaleString("zh-CN") : ""}
                       </p>
                     </div>

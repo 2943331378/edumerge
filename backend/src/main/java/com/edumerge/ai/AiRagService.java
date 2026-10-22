@@ -316,7 +316,10 @@ public class AiRagService {
         ChatMemory memory = chatMemoryProvider.apply(sessionId != null ? sessionId : "");
 
         if (matches.isEmpty()) {
-            String fallback = "在该材料中未找到相关内容。";
+            String fallback = "在该材料中未找到相关内容。\n\n可以试试：\n"
+                    + "1. 换个角度或更具体的关键词提问；\n"
+                    + "2. 确认文档已处理完成（侧栏状态为「已完成」）；\n"
+                    + "3. 若内容在另一份讲义中，切换到对应文档后再问。";
             handler.onPartialResponse(fallback);
             handler.onCompleteResponse(null);
             saveExchange(sessionId, historyDocumentId, docId, userMessage, fallback, activityType, 0, null,

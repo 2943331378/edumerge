@@ -407,7 +407,7 @@ function PriceCard({
       }`}
     >
       {recommended && (
-        <span className="absolute -top-2.5 left-4 rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium text-primary-foreground">
+        <span className="absolute -top-2.5 left-4 rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground">
           最受备考生欢迎
         </span>
       )}

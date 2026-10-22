@@ -30,7 +30,7 @@ const flowSteps = [
 /** 6 步流程图 — 欢迎页的核心视觉 */
 function FlowDiagram() {
   return (
-    <div className="flex items-center gap-1 md:gap-2">
+    <div className="flex flex-wrap items-center justify-center gap-1 md:flex-nowrap md:gap-2">
       {flowSteps.map((s, i) => (
         <div key={s.label} className="flex items-center">
           <div
@@ -41,14 +41,14 @@ function FlowDiagram() {
               "flex items-center justify-center transition-all duration-300",
               "group-hover:scale-[1.03]",
             )}>
-              <s.icon className={cn("h-8 w-8 md:h-9 md:w-9", s.c)} />
+              <s.icon className={cn("h-7 w-7 md:h-9 md:w-9", s.c)} />
             </div>
-            <span className="text-[11px] md:text-xs font-medium text-muted-foreground/60">
+            <span className="whitespace-nowrap text-[11px] md:text-xs font-medium text-muted-foreground/60">
               {s.label}
             </span>
           </div>
           {i < 5 && (
-            <div className="w-6 md:w-8 h-px bg-gradient-to-r from-border/60 to-border/30 mb-5" />
+            <div className="hidden md:block w-8 h-px bg-gradient-to-r from-border/60 to-border/30 mb-5" />
           )}
         </div>
       ))}
@@ -101,25 +101,25 @@ function UploadIllustration() {
 /** 学习路径插图 — 步骤标签 */
 function PathIllustration() {
   return (
-    <div className="flex items-center gap-0">
+    <div className="flex flex-wrap items-center justify-center gap-0 md:flex-nowrap">
       {flowSteps.map((s, i) => (
         <div key={s.label} className="flex items-center">
           <div className={cn(
-            "flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl",
+            "flex flex-col items-center gap-1 px-1.5 md:px-2 py-1.5 rounded-xl",
             i === 0 && "bg-primary/5 ring-1 ring-primary/10",
           )}>
             <div className={cn(
-              "flex h-10 w-10 md:h-11 md:w-11 items-center justify-center rounded-xl",
+              "flex h-9 w-9 md:h-11 md:w-11 items-center justify-center rounded-xl",
               i === 0 ? "bg-primary/10" : s.bg, "ring-1 ring-current/10",
             )}>
-              <s.icon className={cn("h-5 w-5 md:h-5.5 md:w-5.5", s.c)} />
+              <s.icon className={cn("h-4.5 w-4.5 md:h-5.5 md:w-5.5", s.c)} />
             </div>
-            <span className="text-[11px] md:text-xs font-medium text-muted-foreground/70">
+            <span className="whitespace-nowrap text-[11px] md:text-xs font-medium text-muted-foreground/70">
               {s.label}
             </span>
           </div>
           {i < 5 && (
-            <div className="w-5 md:w-8 h-px bg-border/40 mb-5" />
+            <div className="hidden md:block w-8 h-px bg-border/40 mb-5" />
           )}
         </div>
       ))}
@@ -168,11 +168,11 @@ function ReadyIllustration() {
       <div className="flex items-center gap-0">
         {flowSteps.map((s, i) => (
           <div key={s.label} className="flex items-center">
-            <div className="flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-xl bg-lime-500/10">
-              <s.icon className="h-4 w-4 text-lime-600/70 dark:text-lime-400/70" />
+            <div className="flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-xl bg-emerald-500/10">
+              <s.icon className="h-4 w-4 text-emerald-600/70 dark:text-emerald-400/70" />
             </div>
             {i < 5 && (
-              <div className="w-4 md:w-6 h-px bg-lime-500/30" />
+              <div className="w-4 md:w-6 h-px bg-emerald-500/30" />
             )}
           </div>
         ))}
@@ -382,8 +382,8 @@ export function OnboardingTour({ open, onClose, userId }: Props) {
             上一步
           </button>
 
-          {/* ◆ 步骤指示器 */}
-          <div className="flex items-center gap-2" key={`dots-${animKey}`}>
+          {/* ◆ 步骤指示器 — 移动端隐藏（箭头+跳过已足够，44px 圆点会挤爆底栏） */}
+          <div className="hidden sm:flex items-center gap-2" key={`dots-${animKey}`}>
             {TOUR_STEPS.map((_, i) => (
               <button
                 key={i}

@@ -89,7 +89,7 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
                     className={cn(
                       "h-3 w-3 transition-colors",
                       phase.isComplete
-                        ? "text-lime-500"
+                        ? "text-emerald-500"
                         : isCurrent
                           ? "text-primary"
                           : "text-muted-foreground/35",
@@ -99,7 +99,7 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
                     className={cn(
                       "text-xs font-medium transition-colors",
                       phase.isComplete
-                        ? "text-lime-600 dark:text-lime-400"
+                        ? "text-emerald-600 dark:text-emerald-400"
                         : isCurrent
                           ? "text-primary"
                           : "text-muted-foreground/50",
@@ -115,7 +115,7 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
                         className={cn(
                           "h-2 w-2 rounded-full transition-colors",
                           completedSteps.has(sid)
-                            ? "bg-lime-500"
+                            ? "bg-emerald-500"
                             : generatingSteps?.has(sid)
                               ? "bg-primary animate-tab-glow"
                               : sid === currentStep && isCurrent
@@ -161,7 +161,7 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
                   className={cn(
                     "h-3.5 w-3.5",
                     phase.isComplete
-                      ? "text-lime-500"
+                      ? "text-emerald-500"
                       : isCurrentPhase
                         ? "text-primary/70"
                         : "text-muted-foreground/30",
@@ -171,7 +171,7 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
                   className={cn(
                     "text-[11px] font-semibold tracking-wide uppercase",
                     phase.isComplete
-                      ? "text-lime-600/70 dark:text-lime-400/60"
+                      ? "text-emerald-600/70 dark:text-emerald-400/60"
                       : isCurrentPhase
                         ? "text-foreground/70"
                         : "text-muted-foreground/40",
@@ -180,12 +180,12 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
                   {phase.label}
                 </span>
                 {phase.isComplete && (
-                  <Check className="h-3 w-3 text-lime-500" strokeWidth={2.5} />
+                  <Check className="h-3 w-3 text-emerald-500" strokeWidth={2.5} />
                 )}
               </div>
 
               {/* 阶段描述 */}
-              <span className="text-[10px] text-muted-foreground/35 mb-2">{phase.desc}</span>
+              <span className="text-[11px] text-muted-foreground/35 mb-2">{phase.desc}</span>
 
               {/* 子步骤 */}
               <div className="flex items-center gap-1">
@@ -206,7 +206,7 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
                         "min-w-[40px] min-h-[52px]",
                         "transition-all duration-200 cursor-pointer",
                         isActive && "bg-primary/10",
-                        isCompleted && !isActive && "hover:bg-lime-500/5",
+                        isCompleted && !isActive && "hover:bg-emerald-500/5",
                         !isCompleted && !isActive && "hover:bg-muted/40",
                       )}
                       aria-label={`步骤 ${step.id}：${step.label}${isCompleted ? '（已完成）' : isGenerating ? '（生成中）' : isActive ? '（进行中）' : ''}`}
@@ -216,7 +216,7 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
                       <div
                         className={cn(
                           "flex h-7 w-7 items-center justify-center rounded-lg transition-all duration-300",
-                          isCompleted && "bg-lime-500/10 text-lime-600 dark:text-lime-400",
+                          isCompleted && "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
                           isActive && "bg-primary/10 text-primary shadow-[0_0_10px_-3px] shadow-primary/25",
                           isGenerating && !isCompleted && "text-primary/70 animate-tab-glow",
                           !isCompleted && !isActive && !isGenerating && "text-muted-foreground/30 group-hover:text-muted-foreground/50",
@@ -231,10 +231,10 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
                       {/* 标签 */}
                       <span
                         className={cn(
-                          "text-[10px] font-medium leading-tight whitespace-nowrap transition-colors",
+                          "text-[11px] font-medium leading-tight whitespace-nowrap transition-colors",
                           isActive && "text-foreground",
                           isGenerating && !isActive && "text-primary/70",
-                          isCompleted && "text-lime-700/80 dark:text-lime-500/80",
+                          isCompleted && "text-emerald-700/80 dark:text-emerald-500/80",
                           !isActive && !isCompleted && !isGenerating && "text-muted-foreground/40",
                         )}
                       >
@@ -245,7 +245,7 @@ export function LearningPath({ steps, currentStep, completedSteps, generatingSte
                         className={cn(
                           "h-[2px] rounded-full w-5 transition-all duration-500",
                           isCompleted
-                            ? "bg-lime-500/40"
+                            ? "bg-emerald-500/40"
                             : isActive
                               ? "bg-primary shadow-[0_0_6px] shadow-primary/20"
                               : isGenerating

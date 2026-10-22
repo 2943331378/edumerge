@@ -92,32 +92,14 @@ interface AppSidebarProps {
   loading?: boolean;
 }
 
-/** 预定义文件夹颜色 */
-const FOLDER_COLORS = [
-  "#6366f1", // indigo
-  "#f43f5e", // rose
-  "#10b981", // emerald
-  "#f59e0b", // amber
-  "#3b82f6", // blue
-  "#8b5cf6", // violet
-  "#ec4899", // pink
-  "#14b8a6", // teal
-  "#f97316", // orange
-  "#64748b", // slate
-];
+/** 预定义文件夹颜色 / 文件类型色 — 单一真相源见 lib/categoryColors（审计 F2-014） */
+import { FOLDER_COLORS, FILE_TYPE_COLORS, fileTypeColor } from "@/lib/categoryColors";
 
 /** 长按触发阈值 (ms) */
 const LONG_PRESS_MS = 500;
 
-/** 文件类型对应的颜色 (collapsed icon bar 用) */
-const FILE_TYPE_COLORS: Record<string, string> = {
-  pdf: "#f87171",
-  xlsx: "#34d399",
-  csv: "#34d399",
-  pptx: "#fb923c",
-  ppt: "#fb923c",
-  md: "#38bdf8",
-};
+/** 文件类型对应的颜色 — 已收敛到 lib/categoryColors，此处仅 re-export 兼容旧引用 */
+export { FILE_TYPE_COLORS } from "@/lib/categoryColors";
 
 export function AppSidebar({
   documents,
@@ -510,18 +492,9 @@ export function AppSidebar({
         <FileText
           className={cn(
             "h-3 w-3 shrink-0",
-            isActive
-              ? "text-primary"
-              : doc.fileType === "pdf"
-                ? "text-red-400"
-                : doc.fileType === "xlsx" || doc.fileType === "csv"
-                  ? "text-emerald-400"
-                  : doc.fileType === "pptx" || doc.fileType === "ppt"
-                    ? "text-orange-400"
-                    : doc.fileType === "md"
-                      ? "text-sky-400"
-                      : "text-muted-foreground/60",
+            isActive ? "text-primary" : !fileTypeColor(doc.fileType) && "text-muted-foreground/60",
           )}
+          style={!isActive && fileTypeColor(doc.fileType) ? { color: fileTypeColor(doc.fileType) } : undefined}
         />
         <div className="flex-1 min-w-0">
           {editingId === doc.id ? (
@@ -684,10 +657,10 @@ export function AppSidebar({
           <X className="h-3 w-3" />
         </button>
         {doc.status === "done" ? (
-          <span className="inline-block h-2 w-2 rounded-full shrink-0 bg-lime-500 shadow-[0_0_6px] shadow-lime-500/30 ring-1 ring-white/20" />
+          <span className="inline-block h-2 w-2 rounded-full shrink-0 bg-emerald-500 shadow-[0_0_6px] shadow-emerald-500/30 ring-1 ring-white/20" />
         ) : (
           <span className={cn(
-            "inline-flex items-center gap-1 shrink-0 text-[10px] font-medium",
+            "inline-flex items-center gap-1 shrink-0 text-[11px] font-medium",
             doc.status === "error" ? "text-destructive" : doc.status === "processing" ? "text-blue-400" : "text-amber-400",
           )}>
             <span className={cn(
@@ -975,7 +948,7 @@ export function AppSidebar({
                   className="h-4 w-4 shrink-0"
                   style={{ color: FILE_TYPE_COLORS[doc.fileType ?? ""] }}
                 />
-                <span className="text-[10px] leading-none truncate max-w-[44px]">{label}</span>
+                <span className="text-[11px] leading-none truncate max-w-[44px]">{label}</span>
               </button>
             );
           })}
@@ -1053,7 +1026,7 @@ export function AppSidebar({
               >
                 <FileUp className="h-6 w-6 text-muted-foreground/50" />
                 上传一份讲义，像读书一样开始学习
-                <span className="text-[10px] text-muted-foreground/50 font-normal leading-tight text-center">
+                <span className="text-[11px] text-muted-foreground/50 font-normal leading-tight text-center">
                   PDF / DOCX / PPTX / TXT / 图片 / Markdown / Excel / CSV
                 </span>
               </div>

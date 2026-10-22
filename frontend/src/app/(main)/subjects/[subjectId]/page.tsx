@@ -26,10 +26,7 @@ import {
   GitFork, NotebookPen, Timer, Network,
 } from "lucide-react";
 
-const SUBJECT_COLORS = [
-  "#c2410c", "#0f766e", "#1d4ed8", "#7c3aed", "#be123c",
-  "#a16207", "#15803d", "#0e7490", "#9333ea", "#475569",
-];
+import { SUBJECT_COLORS } from "@/lib/categoryColors";
 
 function LazyTabFallback() {
   return (
@@ -596,7 +593,7 @@ function DocRow({
         {chapters.length > 0 && (
           <span className={cn(
             "text-[11px] tabular-nums shrink-0",
-            doneCount === chapters.length ? "text-lime-600 dark:text-lime-400" : "text-muted-foreground",
+            doneCount === chapters.length ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground",
           )}>
             {doneCount}/{chapters.length}
           </span>
@@ -649,7 +646,7 @@ function DocRow({
                     className="flex items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-muted/60 transition-all"
                   >
                     {on
-                      ? <CircleCheck className="h-3.5 w-3.5 text-lime-600 dark:text-lime-400 shrink-0 mt-0.5" />
+                      ? <CircleCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                       : <Circle className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0 mt-0.5" />}
                     <span className={cn("text-xs leading-relaxed", on ? "text-muted-foreground line-through" : "text-foreground/80")}>
                       {c.title}
@@ -718,7 +715,7 @@ function StatsTab({ subjectId }: { subjectId: number }) {
                   <span className="text-xs text-muted-foreground w-24 truncate">卡组 #{w.deckId}</span>
                   <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all duration-700 ease-out ${w.accuracyRate >= 80 ? "bg-lime-500" : w.accuracyRate >= 60 ? "bg-amber-500" : "bg-red-500"}`}
+                      className={`h-full rounded-full transition-all duration-700 ease-out ${w.accuracyRate >= 80 ? "bg-emerald-500" : w.accuracyRate >= 60 ? "bg-amber-500" : "bg-red-500"}`}
                       style={{ width: `${w.accuracyRate}%` }}
                     />
                   </div>
@@ -880,13 +877,13 @@ function ErrorPractice({ items, onExit }: { items: ErrorBookItem[]; onExit: () =
                 !submitted && isSelected
                   ? "border-primary bg-primary/10 text-foreground"
                   : "border-border/50 hover:border-primary/30 hover:bg-muted/40",
-                submitted && isCorrectOpt && "border-lime-500 bg-lime-500/10",
+                submitted && isCorrectOpt && "border-emerald-500 bg-emerald-500/10",
                 submitted && isSelected && !isCorrectOpt && "border-red-400 bg-red-500/10",
                 submitted && !isSelected && !isCorrectOpt && "opacity-60",
               )}
             >
               {opt}
-              {submitted && isCorrectOpt && <span className="text-lime-600 text-xs ml-2">✓ 正确答案</span>}
+              {submitted && isCorrectOpt && <span className="text-emerald-600 text-xs ml-2">✓ 正确答案</span>}
               {submitted && isSelected && !isCorrectOpt && <span className="text-red-500 text-xs ml-2">✗ 你的选择</span>}
             </button>
           );

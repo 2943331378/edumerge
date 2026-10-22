@@ -151,7 +151,7 @@ export function ChatInput({ value, onChange, onSend, onStop, loading, mode, onMo
         <div className="flex items-end gap-2 relative">
           {showCommands && filteredCommands.length > 0 && (
             <div className="absolute bottom-full left-0 right-0 z-30 mb-1.5 rounded-xl border border-border bg-card shadow-lg overflow-hidden p-1 animate-in fade-in-0 zoom-in-95 duration-150">
-              <div className="px-2 py-1 text-[10px] text-muted-foreground/50 uppercase tracking-wide">命令</div>
+              <div className="px-2 py-1 text-[11px] text-muted-foreground/50 uppercase tracking-wide">命令</div>
               {filteredCommands.map((c, idx) => (
                 <button
                   key={c.cmd}
@@ -167,7 +167,7 @@ export function ChatInput({ value, onChange, onSend, onStop, loading, mode, onMo
                   <span className="text-[11px] text-muted-foreground/70 truncate">{c.desc}</span>
                 </button>
               ))}
-              <div className="px-2 py-1 mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground/40">
+              <div className="px-2 py-1 mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground/40">
                 <kbd className="px-1 py-0.5 rounded border border-border/60">↑↓</kbd><span>选择</span>
                 <kbd className="px-1 py-0.5 rounded border border-border/60">Enter</kbd><span>确认</span>
                 <kbd className="px-1 py-0.5 rounded border border-border/60">Esc</kbd><span>取消</span>

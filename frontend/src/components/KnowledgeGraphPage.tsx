@@ -18,6 +18,7 @@ import {
   X, FileText, MessageSquare, ArrowUpRight,
 } from "lucide-react";
 import { MathMarkdown } from "@/components/MathMarkdown";
+import { StateBlock } from "@/components/ui/state-block";
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 
@@ -374,30 +375,26 @@ export function KnowledgeGraphPage({ sessions, onSelectSession, onOpenChat, onSe
         {/* Graph area */}
         <div className={cn("flex-1 relative", selectedNode && "md:w-[calc(100%-320px)]")}>
           {!graphData ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 text-muted-foreground">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/60">
-                <GitBranch className="h-7 w-7 text-muted-foreground/40" />
-              </div>
-              <div className="text-center space-y-1.5">
-                <p className="text-sm font-medium">{loadError ? "加载失败" : "暂无知识图谱"}</p>
-                <p className="max-w-sm text-xs leading-6 text-muted-foreground/60">
-                  {loadError
-                    ? "知识图谱数据加载失败，请检查网络后重试"
-                    : "AI 将自动分析所有已上传文档，提取跨文档的核心概念并构建知识网络"}
-                </p>
-              </div>
-              {loadError ? (
-                <Button variant="outline" onClick={() => setRetryCount((c) => c + 1)} className="rounded-xl gap-2 h-10">
-                  <RotateCw className="h-4 w-4" />
-                  重新加载
-                </Button>
-              ) : (
+            <StateBlock
+              variant={loadError ? "error" : "empty"}
+              icon={GitBranch}
+              title={loadError ? "加载失败" : "暂无知识图谱"}
+              description={
+                loadError
+                  ? "知识图谱数据加载失败，请检查网络后重试"
+                  : "AI 将自动分析所有已上传文档，提取跨文档的核心概念并构建知识网络"
+              }
+              onRetry={loadError ? () => setRetryCount((c) => c + 1) : undefined}
+              retryLabel="重新加载"
+              className="absolute inset-0"
+            >
+              {!loadError && (
                 <Button onClick={handleGenerate} disabled={generating} className="rounded-xl gap-2 h-10">
                   {generating ? <RotateCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                   一键生成知识图谱
                 </Button>
               )}
-            </div>
+            </StateBlock>
           ) : generating ? (
             <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-sm z-10">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">

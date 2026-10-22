@@ -30,7 +30,7 @@ import {
 import { LectureTemplateStage } from "./LectureTemplateStage";
 import { getSceneFinalStep } from "@/lib/lectureVisual";
 import { LecturePlayer } from "./LecturePlayer";
-import { useModalAccessibility } from "@/hooks/useModalAccessibility";
+import { Overlay } from "@/components/ui/overlay";
 
 interface LectureGenerateModalProps {
   docId: number;
@@ -111,7 +111,6 @@ export function LectureGenerateModal({
   const [previewLectureId, setPreviewLectureId] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
-  const modalRef = useRef<HTMLDivElement>(null);
   const elapsedRef = useRef(Date.now());
   const [elapsedSec, setElapsedSec] = useState(0);
 
@@ -357,8 +356,6 @@ export function LectureGenerateModal({
     onClose();
   }, [onClose]);
 
-  useModalAccessibility(modalRef, cancel);
-
   const retryFailed = useCallback(async () => {
     if (!detail) return;
     setRetrying(true);
@@ -388,12 +385,14 @@ export function LectureGenerateModal({
   }, [detail, onOpen]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-0 backdrop-blur-[2px] md:p-4" role="dialog" aria-modal="true">
-      <div
-        ref={modalRef}
-        tabIndex={-1}
-        className="flex h-full w-full max-w-4xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg outline-none animate-card-enter md:h-[88vh] md:rounded-2xl md:border md:border-border/40"
-      >
+    <>
+    <Overlay
+      open
+      onClose={cancel}
+      closeOnBackdrop={false}
+      label="生成讲解文稿"
+      contentClassName="flex h-full max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg md:rounded-2xl md:border md:border-border/40"
+    >
         <div className="flex shrink-0 items-center justify-between border-b border-border/40 px-4 py-3">
           <div className="flex items-center gap-2">
             <Presentation className="h-4 w-4 text-primary" />
@@ -560,7 +559,7 @@ export function LectureGenerateModal({
                                 className="h-4 w-4 rounded border-border accent-primary focus:ring-primary/20"
                               />
                               <span className="min-w-0 flex-1 truncate text-xs">{section.title}</span>
-                              <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
+                              <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/60">
                                 {section.startChunk}–{section.endChunk}
                               </span>
                             </label>
@@ -709,7 +708,7 @@ export function LectureGenerateModal({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <p className="truncate text-sm font-semibold">{item.title}</p>
-                        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
                           {ROLE_LABEL[item.role] ?? item.role}
                         </span>
                         <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
@@ -748,7 +747,7 @@ export function LectureGenerateModal({
                         <span className="w-6 shrink-0 text-center text-sm font-semibold tabular-nums text-primary">{item.no}</span>
                         <span className="min-w-0 flex-1 truncate text-sm">{item.title}</span>
                         {state === "RUNNING" && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />}
-                        {state === "OK" && <CheckCircle2 className="h-4 w-4 shrink-0 text-lime-600" />}
+                        {state === "OK" && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />}
                         {state === "FAILED" && <XCircle className="h-4 w-4 shrink-0 text-destructive" />}
                         {state === "PENDING" && <span className="h-4 w-4 shrink-0 rounded-full border border-muted-foreground/20" aria-label="等待生成" />}
                       </div>
@@ -781,7 +780,7 @@ export function LectureGenerateModal({
 
           {phase === "done" && detail && (
             <div className="mx-auto flex max-w-lg flex-col items-center gap-4 py-10 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-lime-500/10 text-lime-600 dark:text-lime-500">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-500">
                 <CheckCircle2 className="h-7 w-7" />
               </div>
               <div>
@@ -828,7 +827,7 @@ export function LectureGenerateModal({
             <Button variant="outline" className="max-md:h-11" onClick={() => setPhase("form")}>返回修改</Button>
           )}
         </div>
-      </div>
+    </Overlay>
 
       {previewLectureId && (
         <LectureViewModal
@@ -837,7 +836,7 @@ export function LectureGenerateModal({
           onClose={() => setPreviewLectureId(null)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -850,18 +849,15 @@ export function LectureViewModal({
   title?: string;
   onClose: () => void;
 }) {
-  const modalRef = useRef<HTMLDivElement>(null);
-  useModalAccessibility(modalRef, onClose);
-
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-0 backdrop-blur-[2px] md:p-5" role="dialog" aria-modal="true">
-      <div
-        ref={modalRef}
-        tabIndex={-1}
-        className="relative flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg outline-none animate-card-enter md:h-[92vh] md:rounded-2xl md:border md:border-border/40"
-      >
-        <LecturePlayer lectureId={lectureId} initialTitle={title} onClose={onClose} />
-      </div>
-    </div>
+    <Overlay
+      open
+      onClose={onClose}
+      closeOnBackdrop={false}
+      label={title ?? "讲解文稿"}
+      contentClassName="relative flex h-full max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-none border-0 bg-background shadow-lg md:rounded-2xl md:border md:border-border/40"
+    >
+      <LecturePlayer lectureId={lectureId} initialTitle={title} onClose={onClose} />
+    </Overlay>
   );
 }

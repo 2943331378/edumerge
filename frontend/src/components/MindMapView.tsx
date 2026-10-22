@@ -299,23 +299,22 @@ export function MindMapView({ docId, subjectId = null, docStatus, onContextChang
             onRetry={reloadList}
           />
         ) : mindMaps.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full gap-6 text-muted-foreground">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/60">
-              <GitFork className="h-7 w-7 text-muted-foreground/40" />
-            </div>
-            <div className="text-center space-y-1.5">
-              <p className="text-sm font-medium">{subjectId ? "暂无学科统一图谱" : "暂无思维导图"}</p>
-              <p className="text-xs text-muted-foreground/50 max-w-xs">
-                {subjectId
-                  ? "AI 将跨学科内全部文档提取知识点，归并成一张统一图谱"
-                  : "AI 将自动分析文档结构，生成可交互的思维导图"}
-              </p>
-            </div>
+          <StateBlock
+            variant="empty"
+            icon={GitFork}
+            title={subjectId ? "暂无学科统一图谱" : "暂无思维导图"}
+            description={
+              subjectId
+                ? "AI 将跨学科内全部文档提取知识点，归并成一张统一图谱"
+                : "AI 将自动分析文档结构，生成可交互的思维导图"
+            }
+            className="h-full"
+          >
             <Button onClick={handleGenerate} disabled={!isReady} className="rounded-xl gap-2 h-10">
               <Sparkles className="h-4 w-4" />
               {subjectId ? "生成学科统一图谱" : "一键生成思维导图"}
             </Button>
-          </div>
+          </StateBlock>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-w-5xl mx-auto">
             {mindMaps.map((mm) => (

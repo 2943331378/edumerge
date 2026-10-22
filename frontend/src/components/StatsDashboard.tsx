@@ -172,8 +172,8 @@ const BADGES: BadgeDef[] = [
     name: "错题清零官",
     desc: "错题掌握率 ≥ 80%（至少 5 道）",
     icon: CheckCircle2,
-    color: "text-lime-500",
-    bg: "bg-lime-500/10",
+    color: "text-emerald-500",
+    bg: "bg-emerald-500/10",
     check: (d) => d.weeklySummary?.errorMasteryRate >= 80 && (d.weeklySummary.wrongTotal ?? 0) >= 5,
     progress: (d) => ({ current: d.weeklySummary?.errorMasteryRate ?? 0, target: 80 }),
   },
@@ -478,16 +478,16 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
                     {weeklySummary.onTimeRate ?? 0}%
                   </span>
                 </div>
-                <p className="text-[10px] text-muted-foreground/40 mt-0.5">到期 24h 内完成 · 防止拖延复习</p>
+                <p className="text-[11px] text-muted-foreground/40 mt-0.5">到期 24h 内完成 · 防止拖延复习</p>
               </div>
               <div className="rounded-lg bg-muted/30 px-2.5 py-2">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-muted-foreground/60">错题掌握</span>
-                  <span className={cn("font-semibold tabular-nums", (weeklySummary.errorMasteryRate ?? 0) >= 80 ? "text-lime-600 dark:text-lime-400" : "text-foreground/70")}>
+                  <span className={cn("font-semibold tabular-nums", (weeklySummary.errorMasteryRate ?? 0) >= 80 ? "text-emerald-600 dark:text-emerald-400" : "text-foreground/70")}>
                     {(weeklySummary.errorMasteryRate ?? 0)}%
                   </span>
                 </div>
-                <p className="text-[10px] text-muted-foreground/40 mt-0.5">
+                <p className="text-[11px] text-muted-foreground/40 mt-0.5">
                   已掌握 {(weeklySummary.wrongTotal ?? 0) > 0 ? `${Math.round((weeklySummary.errorMasteryRate ?? 0) * (weeklySummary.wrongTotal ?? 0) / 100)}/${weeklySummary.wrongTotal}` : "—"} 道错题
                 </p>
               </div>
@@ -654,11 +654,11 @@ export function StatsDashboard({ onAction }: StatsDashboardProps) {
                       30 天: {monthly.reduce((s, d) => s + d.reviews, 0)} 张卡片
                     </span>
                     <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-muted-foreground/40 mr-0.5">少</span>
+                      <span className="text-[11px] text-muted-foreground/40 mr-0.5">少</span>
                       {HEAT_COLORS.map((c, i) => (
                         <div key={i} className={cn("w-3 h-3 rounded-[2px]", c)} />
                       ))}
-                      <span className="text-[10px] text-muted-foreground/40 ml-0.5">多</span>
+                      <span className="text-[11px] text-muted-foreground/40 ml-0.5">多</span>
                     </div>
                   </div>
                   {selectedHeatDay && (

@@ -435,7 +435,7 @@ export function SlideView({ slideId, initialTitle, className = "", onClose }: Sl
                       : isFailed
                         ? "border border-dashed border-amber-500/60 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400"
                         : isPast
-                          ? "border-b-2 border-lime-500/70 bg-secondary text-foreground/70 hover:bg-accent"
+                          ? "border-b-2 border-emerald-500/70 bg-secondary text-foreground/70 hover:bg-accent"
                           : "border-b-2 border-transparent bg-muted text-muted-foreground hover:bg-accent"
                   }`}
                 >

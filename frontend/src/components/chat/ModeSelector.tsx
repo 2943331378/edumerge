@@ -59,7 +59,7 @@ export function ModeSelector({ value, onChange }: { value: string; onChange: (m:
                 <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", m.id === value ? "bg-primary" : "bg-transparent")} />
                 <div className="flex-1 min-w-0">
                   <div className="text-xs font-medium text-foreground">{m.label}</div>
-                  <div className="text-[10px] text-muted-foreground/70 mt-0.5">{m.desc}</div>
+                  <div className="text-[11px] text-muted-foreground/70 mt-0.5">{m.desc}</div>
                 </div>
               </button>
             ))}

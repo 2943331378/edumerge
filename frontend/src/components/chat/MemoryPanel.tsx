@@ -285,13 +285,13 @@ export function MemoryPanel({
                   >
                     <div className="flex items-start gap-2.5">
                       <span
-                        className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded-full border ${KIND_COLORS[m.kind] ?? ""}`}
+                        className={`shrink-0 text-[11px] px-1.5 py-0.5 rounded-full border ${KIND_COLORS[m.kind] ?? ""}`}
                       >
                         {KIND_LABELS[m.kind] ?? m.kind}
                       </span>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs text-foreground/80 leading-relaxed">{m.content}</p>
-                        <p className="text-[10px] text-muted-foreground/60 mt-0.5">
+                        <p className="text-[11px] text-muted-foreground/60 mt-0.5">
                           {sourceType ? `来源：${SOURCE_TYPE_LABELS[sourceType]} · ` : ""}
                           {formatMemoryTime(m.createdAt)}
                         </p>

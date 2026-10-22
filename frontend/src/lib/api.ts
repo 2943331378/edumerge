@@ -2167,3 +2167,13 @@ export async function listExamSessions(limit = 10): Promise<ExamSessionResponse[
 export async function deleteExamSession(id: number): Promise<void> {
   return request<void>(`/exam/sessions/${id}`, { method: "DELETE" });
 }
+
+/**
+ * 分离 5xx 通用文案与错误编号（traceId）— 编号不 inline 恐吓式展示，
+ * 由 UI 提供「复制」动作供报障（审计 F2-006；后端安全边界保留编号于消息尾）。
+ */
+export function splitApiError(message: string): { text: string; traceId: string | null } {
+  const m = message.match(/^(.*?)（错误编号：([0-9a-zA-Z-]+)）$/);
+  if (!m) return { text: message, traceId: null };
+  return { text: m[1] || message, traceId: m[2] };
+}

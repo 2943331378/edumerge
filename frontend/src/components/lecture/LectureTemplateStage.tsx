@@ -225,7 +225,7 @@ function renderTemplate(
                   }`}
                 >
                   <p className="text-sm text-destructive dark:text-red-400">{left[i] ?? "常见理解"}</p>
-                  <p className="text-sm text-lime-600 dark:text-lime-500">{right[i] ?? "准确理解"}</p>
+                  <p className="text-sm text-emerald-600 dark:text-emerald-500">{right[i] ?? "准确理解"}</p>
                 </div>
               );
             })}
@@ -266,8 +266,8 @@ function renderTemplate(
               );
             })}
           </div>
-          <div style={fadeStyle(visible(steps.length + 2), 160)} className="rounded-xl border border-lime-500/20 bg-lime-500/5 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold text-lime-600 dark:text-lime-500">
+          <div style={fadeStyle(visible(steps.length + 2), 160)} className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
+            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-600 dark:text-emerald-500">
               <CheckCircle2 className="h-4 w-4" /> 结论
             </div>
             <p className="mt-3 text-sm leading-relaxed">{visual.answer ?? subtitle}</p>
@@ -295,8 +295,8 @@ function renderTemplate(
               ))}
             </ul>
           </div>
-          <div style={fadeStyle(visible(2), 120)} className="rounded-xl border border-lime-500/20 bg-background/50 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold text-lime-600 dark:text-lime-500">
+          <div style={fadeStyle(visible(2), 120)} className="rounded-xl border border-emerald-500/20 bg-background/50 p-4">
+            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-600 dark:text-emerald-500">
               <CheckCircle2 className="h-4 w-4" /> 正确做法
             </div>
             <ul className="mt-3 space-y-2">

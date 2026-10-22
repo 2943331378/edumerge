@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Upload, FileText, Loader2, X, Search, RotateCw } from "lucide-react";
+import { Upload, FileText, Presentation, Loader2, X, Search, RotateCw } from "lucide-react";
 import { DocumentOutlineView, type OutlineGenerateHandler } from "@/components/DocumentOutlineView";
 import { ProcessingStatusCard } from "@/components/workspace/ProcessingStatusCard";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
@@ -23,6 +23,8 @@ interface WorkspaceDocumentViewProps {
   onDeleteSession: (sessionId: number) => void;
   onRetrySession: (sessionId: number) => void;
   onOpenLectureList: () => void;
+  onOpenSlideList: () => void;
+  slidesEnabled?: boolean;
   onContextChange: (hint: string) => void;
   onOutlineGenerate: OutlineGenerateHandler;
 }
@@ -46,6 +48,8 @@ export function WorkspaceDocumentView({
   onDeleteSession,
   onRetrySession,
   onOpenLectureList,
+  onOpenSlideList,
+  slidesEnabled,
   onContextChange,
   onOutlineGenerate,
 }: WorkspaceDocumentViewProps) {
@@ -70,6 +74,17 @@ export function WorkspaceDocumentView({
               <FileText className="h-3.5 w-3.5 opacity-60" />
               我的讲解文稿
             </button>
+            {slidesEnabled && (
+              <button
+                type="button"
+                onClick={() => onOpenSlideList()}
+                className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-xs font-medium text-foreground/60 hover:bg-foreground/5 transition-colors shrink-0"
+                title="查看本讲义已生成的演示文稿"
+              >
+                <Presentation className="h-3.5 w-3.5 opacity-60" />
+                我的演示文稿
+              </button>
+            )}
           </div>
         </div>
         <div className="min-h-0 flex-1">
@@ -77,6 +92,7 @@ export function WorkspaceDocumentView({
             docId={docId}
             docStatus={docStatus}
             embedded
+            slidesEnabled={slidesEnabled}
             onContextChange={onContextChange}
             onGenerate={onOutlineGenerate}
           />
@@ -282,7 +298,7 @@ export function WorkspaceDocumentView({
                 className={cn(
                   "inline-block h-1.5 w-1.5 rounded-full shrink-0",
                   s.docStatus === "COMPLETED"
-                    ? "bg-lime-500"
+                    ? "bg-emerald-500"
                     : s.docStatus === "FAILED"
                       ? "bg-destructive"
                       : s.docStatus === "PROCESSING"

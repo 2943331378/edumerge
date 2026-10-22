@@ -69,7 +69,7 @@ export function MindMapNodePanel({ node, open, onClose }: MindMapNodePanelProps)
             {mode !== "legacy" && (
               <span
                 className={cn(
-                  "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                  "shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium",
                   mode === "understand"
                     ? "bg-teal-500/10 text-teal-600 dark:text-teal-400"
                     : "bg-amber-500/10 text-amber-600 dark:text-amber-400",

@@ -93,7 +93,7 @@ export function QuizVerifyBadge({ quizId, verifyStatus, verifyReason, onStatusCh
       {meta && (
         <span
           className={cn(
-            "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium",
+            "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-medium",
             meta.className,
           )}
           title={verifyReason ? `${meta.label}: ${verifyReason}` : meta.label}
@@ -109,7 +109,7 @@ export function QuizVerifyBadge({ quizId, verifyStatus, verifyReason, onStatusCh
             <Button
               variant="ghost"
               size="sm"
-              className="h-6 rounded-full px-2 text-[10px] text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10"
+              className="h-6 rounded-full px-2 text-[11px] text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10"
               onClick={() => setReportOpen(true)}
             >
               存疑上报
@@ -120,7 +120,7 @@ export function QuizVerifyBadge({ quizId, verifyStatus, verifyReason, onStatusCh
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-6 rounded-full px-2 text-[10px] text-muted-foreground hover:text-emerald-600 hover:bg-emerald-500/10"
+                className="h-6 rounded-full px-2 text-[11px] text-muted-foreground hover:text-emerald-600 hover:bg-emerald-500/10"
                 onClick={() => verify("PASSED", verifyReason, "已核实,题目无误")}
               >
                 已核实
@@ -128,7 +128,7 @@ export function QuizVerifyBadge({ quizId, verifyStatus, verifyReason, onStatusCh
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-6 rounded-full px-2 text-[10px] text-muted-foreground hover:text-red-600 hover:bg-red-500/10"
+                className="h-6 rounded-full px-2 text-[11px] text-muted-foreground hover:text-red-600 hover:bg-red-500/10"
                 onClick={() => verify("FAILED", verifyReason, "已标记有误,建议编辑或删除此题")}
               >
                 确认有误
@@ -139,7 +139,7 @@ export function QuizVerifyBadge({ quizId, verifyStatus, verifyReason, onStatusCh
             <Button
               variant="ghost"
               size="sm"
-              className="h-6 rounded-full px-2 text-[10px] text-muted-foreground hover:text-foreground"
+              className="h-6 rounded-full px-2 text-[11px] text-muted-foreground hover:text-foreground"
               onClick={() => verify("UNVERIFIED", undefined, "已撤销核验标记")}
             >
               撤销

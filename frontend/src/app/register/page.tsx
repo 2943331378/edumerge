@@ -263,7 +263,7 @@ export default function RegisterPage() {
                         </div>
                         {/* 强度条表意：不达 6 位=不满足最低要求 */}
                         <span className={cn(
-                          "text-[10px] font-medium shrink-0 tabular-nums",
+                          "text-[11px] font-medium shrink-0 tabular-nums",
                           password.length >= 12 ? "text-primary" : password.length >= 8 ? "text-amber-600 dark:text-amber-400" : "text-rose-500",
                         )}>
                           {password.length >= 12 ? "强" : password.length >= 8 ? "中" : password.length >= 6 ? "弱" : `还需 ${6 - password.length} 位`}

@@ -17,7 +17,7 @@ import {
   ArrowLeft, Plus, Loader2, BookOpen, Trash2, Pencil, Check, X, GraduationCap,
 } from "lucide-react";
 
-const SUBJECT_COLORS = ["#c2410c", "#0f766e", "#1d4ed8", "#a16207", "#7c3aed", "#be185d"];
+import { SUBJECT_COLORS } from "@/lib/categoryColors";
 
 export default function SubjectsPage() {
   const auth = useAuth();

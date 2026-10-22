@@ -5,6 +5,7 @@ import {
   listAdminUsers,
   listAdminActivity,
   getStats,
+  splitApiError,
   type AdminUser,
   type AdminActivityEvent,
   type StatsResponse,
@@ -12,6 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import { StatCard } from "@/components/admin/StatCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
+import { StateBlock } from "@/components/ui/state-block";
 import { Users, FileText, MessageSquare, Zap } from "lucide-react";
 
 export default function AdminDashboard() {
@@ -54,10 +56,15 @@ export default function AdminDashboard() {
   }
 
   if (error) {
+    const { text, traceId } = splitApiError(error);
     return (
-      <div className="rounded-[10px] border border-destructive/30 bg-destructive/5 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-      </div>
+      <StateBlock
+        variant="error"
+        title={text}
+        description="管理端数据加载失败，请重试；若持续失败请携错误编号联系运维"
+        traceId={traceId}
+        onRetry={() => window.location.reload()}
+      />
     );
   }
 

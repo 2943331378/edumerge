@@ -1,14 +1,10 @@
 "use client";
 
 import { useState, useCallback, useRef, memo } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeHighlight from "rehype-highlight";
-import rehypeKatex from "rehype-katex";
+import type { Components } from "react-markdown";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
-import { preprocessLatex } from "@/lib/latex";
+import { MathMarkdown } from "@/components/MathMarkdown";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { createFlowNote, markChatHelpful } from "@/lib/api";
@@ -216,9 +212,9 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
       <div className="flex justify-end px-6 py-3 animate-in fade-in slide-in-from-bottom-1 duration-200">
         <div className="max-w-[85%] bg-primary/10 rounded-2xl rounded-br-md px-4 py-2.5">
           <div className="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed break-words">
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm, remarkMath]}
-              rehypePlugins={[rehypeHighlight, rehypeKatex]}
+            <MathMarkdown
+              sanitize
+              highlight
               components={{
                 pre: ({ children }) => {
                   const child = children as { props?: { className?: string; children?: unknown } } | undefined;
@@ -235,8 +231,8 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                 ol: ({ children }) => <ol className="list-decimal pl-5 my-1 space-y-0.5">{children}</ol>,
               }}
             >
-              {preprocessLatex(message.content)}
-            </ReactMarkdown>
+              {message.content}
+            </MathMarkdown>
           </div>
         </div>
       </div>
@@ -259,7 +255,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                 {message.activity.status === "running" ? (
                   <Loader2 className="h-3 w-3 animate-spin" />
                 ) : (
-                  <CheckCircle2 className="h-3 w-3 text-lime-500" />
+                  <CheckCircle2 className="h-3 w-3 text-emerald-500" />
                 )}
                 <span>{message.activity.title}</span>
                 {message.activity.detail && <span className="text-muted-foreground/40">· {message.activity.detail}</span>}
@@ -320,9 +316,9 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
             })}
             {/* Markdown content */}
             <div className="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed break-words">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm, remarkMath]}
-                rehypePlugins={[rehypeHighlight, rehypeKatex]}
+              <MathMarkdown
+                sanitize
+                highlight
                 components={{
                   pre: ({ children }) => {
                     const child = children as { props?: { className?: string; children?: unknown } } | undefined;
@@ -367,8 +363,8 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                   ),
                 }}
               >
-                {preprocessLatex(message.content)}
-              </ReactMarkdown>
+                {message.content}
+              </MathMarkdown>
             </div>
 
             {/* 流式呼吸光标 — 有内容且仍在生成时显示，回答"是在生成还是卡住了" */}
@@ -485,7 +481,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                   </button>
                   {confidence && (
                     <span className={cn(
-                      "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium",
+                      "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium",
                       confidence.color
                     )}>
                       <span className={cn(

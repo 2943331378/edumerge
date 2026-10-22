@@ -9,7 +9,7 @@ export interface UploadCompleteInfo {
 }
 
 export function useUploadState(
-  loadSessions: () => Promise<void>,
+  loadSessions: () => Promise<unknown>,
   setActiveSession: (s: SessionRecord | null) => void,
   setCurrentStep: (s: number) => void,
   onUploadComplete?: (info: UploadCompleteInfo) => void,

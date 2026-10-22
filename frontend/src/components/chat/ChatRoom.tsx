@@ -812,10 +812,10 @@ function EmptyState({
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-[oklch(0.45_0.12_45)] text-primary-foreground shadow-sm">
           <span className="font-brand text-lg font-bold leading-none">M</span>
         </div>
-        <h3 className="font-brand-heading text-xl font-semibold text-foreground text-center">{!docId ? "先准备好学习材料" : "今天从哪里讲起？"}</h3>
+        <h3 className="font-brand-heading text-xl font-semibold text-foreground text-center">{!docId ? "先选定一份学习材料" : "今天从哪里讲起？"}</h3>
         <p className="text-xs text-muted-foreground/60 max-w-[260px] leading-relaxed text-center">
           {!docId
-            ? "上传学习资料后，我会帮你学透每一个知识点"
+            ? "导师基于单个文档回答。回到学习页在左侧选择文档（未上传请先上传），再开始提问"
             : "选好章节，试试 /出题 或直接告诉我你想学什么"}
         </p>
       </div>

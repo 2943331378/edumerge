@@ -74,7 +74,7 @@ export function ContextCard({
         {ctx.currentSections.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1">
             {ctx.currentSections.slice(0, 4).map((s) => (
-              <span key={s} className="rounded bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              <span key={s} className="rounded bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground">
                 <BookOpen className="mr-0.5 inline h-2.5 w-2.5" />{s}
               </span>
             ))}

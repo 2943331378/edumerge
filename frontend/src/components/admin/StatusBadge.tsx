@@ -1,7 +1,7 @@
 const variants = {
-  green: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  yellow: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-  red: "bg-red-500/10 text-red-600 dark:text-red-400",
+  green: "bg-accent-positive/10 text-accent-positive",
+  yellow: "bg-accent-warning/10 text-accent-warning",
+  red: "bg-accent-negative/10 text-accent-negative",
   slate: "bg-muted text-muted-foreground",
   brand: "bg-primary/10 text-primary",
 } as const;

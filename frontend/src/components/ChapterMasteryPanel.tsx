@@ -52,7 +52,7 @@ export function flattenChapters(
 export function chapterStatusMeta(status: ChapterStatus): { label: string; className: string } {
   switch (status) {
     case "MASTERED":
-      return { label: "已掌握", className: "bg-lime-500/10 text-lime-700 dark:text-lime-400" };
+      return { label: "已掌握", className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" };
     case "LEARNING":
       return { label: "练习中", className: "bg-primary/10 text-primary" };
     case "NOT_PRACTICED":
@@ -195,7 +195,7 @@ export function ChapterMasteryPanel({ docId }: ChapterMasteryPanelProps) {
                     <div
                       className={cn(
                         "h-full rounded-full transition-all duration-500",
-                        pct >= 80 ? "bg-lime-500" : pct >= 60 ? "bg-amber-500" : "bg-destructive",
+                        pct >= 80 ? "bg-emerald-500" : pct >= 60 ? "bg-amber-500" : "bg-destructive",
                       )}
                       style={{ width: `${pct}%` }}
                     />

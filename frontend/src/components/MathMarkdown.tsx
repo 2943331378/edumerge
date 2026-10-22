@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeKatex from "rehype-katex";
+import rehypeHighlight from "rehype-highlight";
 import type { PluggableList } from "unified";
 import { preprocessLatex } from "@/lib/latex";
 
@@ -26,18 +27,22 @@ interface MathMarkdownProps {
   /** 渲染 AI 生成的富文本时开启 — rehype-sanitize 在 rehype-katex 之前执行，
    *  先清洗原始 HTML 防 XSS，KaTeX 输出（自身已安全转义）不再被清洗 */
   sanitize?: boolean;
+  /** 代码块语法高亮（rehype-highlight）— 聊天/含代码内容开启（审计 F2-010 统一管线） */
+  highlight?: boolean;
   components?: Components;
   className?: string;
 }
 
 /**
- * 带 KaTeX 公式渲染的公共 Markdown 组件 — 聊天气泡之外的所有 AI 内容
- * （学习笔记、学习日志、知识图谱、思维导图预览等）统一走这里。
+ * 带 KaTeX 公式渲染的公共 Markdown 组件 — 全站 AI 内容统一管线（审计 F2-010）。
+ * 插件顺序固定：sanitize → highlight → katex。
  */
-export function MathMarkdown({ children, sanitize = false, components, className }: MathMarkdownProps) {
-  const rehypePlugins: PluggableList = sanitize
-    ? [[rehypeSanitize, mathSanitizeSchema], rehypeKatex]
-    : [rehypeKatex];
+export function MathMarkdown({ children, sanitize = false, highlight = false, components, className }: MathMarkdownProps) {
+  const rehypePlugins: PluggableList = [
+    ...(sanitize ? ([[rehypeSanitize, mathSanitizeSchema]] as PluggableList) : []),
+    ...(highlight ? [rehypeHighlight] : []),
+    rehypeKatex,
+  ];
 
   const md = (
     <ReactMarkdown

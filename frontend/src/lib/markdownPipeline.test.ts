@@ -59,5 +59,14 @@ describe("Markdown 公式渲染管线（静态门禁）", () => {
     expect(wrapper!.code).toContain("remarkMath");
     expect(wrapper!.code).toContain("rehypeKatex");
     expect(wrapper!.code).toContain("preprocessLatex");
+    expect(wrapper!.code).toContain("rehypeHighlight");
+    expect(wrapper!.code).toContain("rehypeSanitize");
+  });
+
+  it("直接 <ReactMarkdown> 仅允许存在于 MathMarkdown 管线内（审计 F2-010 统一管线）", () => {
+    const offenders = files
+      .filter(({ path, code }) => path !== MATH_MARKDOWN && code.includes("<ReactMarkdown"))
+      .map(({ path }) => path);
+    expect(offenders, `绕过 MathMarkdown 管线直接渲染 Markdown：\n${offenders.join("\n")}`).toEqual([]);
   });
 });

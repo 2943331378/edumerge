@@ -220,7 +220,7 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
                   )}
                   按功能单独指定
                   {taskOverridesCount > 0 && !advancedOpen && (
-                    <span className="ml-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-normal text-primary">
+                    <span className="ml-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-normal text-primary">
                       已设置 {taskOverridesCount} 项
                     </span>
                   )}
@@ -239,7 +239,7 @@ export function ModelSettingsDialog({ open, onOpenChange }: ModelSettingsDialogP
                         >
                           <div className="min-w-0 flex-1">
                             <p className="text-[12px]">{task.label}</p>
-                            <p className="mt-0.5 text-[10px] text-muted-foreground">
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
                               当前使用：{modelName(effective) ?? "—"}
                               {task.requiredCapability === "TOOLS" && "（需要工具调用能力）"}
                             </p>
@@ -330,7 +330,7 @@ function ModelRadioCard({
           {tags.map((c) => (
             <span
               key={c}
-              className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+              className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
             >
               {CAPABILITY_LABEL[c]}
             </span>

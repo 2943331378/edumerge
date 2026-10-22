@@ -14,7 +14,7 @@ interface CitationChipProps {
 
 const chipClass = cn(
   "inline-flex items-center justify-center min-w-[16px] h-[16px] px-0.5",
-  "rounded-full text-[10px] font-semibold cursor-pointer select-none",
+  "rounded-full text-[11px] font-semibold cursor-pointer select-none",
   "bg-primary/10 text-primary hover:bg-primary/20 transition-colors",
   "align-super ml-0.5 -mt-1 leading-none",
   "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
@@ -75,13 +75,13 @@ export function CitationChip({ index, sources, onExpandSources }: CitationChipPr
               <span className="font-medium text-foreground">来源 {index}</span>
               {showScore ? (
                 <span className={cn(
-                  "text-[10px]",
+                  "text-[11px]",
                   source.score >= 0.9 ? "text-emerald-500" : source.score >= 0.75 ? "text-amber-500" : "text-muted-foreground"
                 )}>
                   {(source.score * 100).toFixed(0)}% 相关
                 </span>
               ) : (
-                <span className="text-[10px] text-muted-foreground">原文匹配（无相关度）</span>
+                <span className="text-[11px] text-muted-foreground">原文匹配（无相关度）</span>
               )}
             </span>
             <span className="block text-muted-foreground line-clamp-4 leading-relaxed">{source.content}</span>

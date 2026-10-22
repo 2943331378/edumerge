@@ -129,7 +129,7 @@ export function ChartPlaceholder({ type, description }: ChartPlaceholderProps) {
       <div className="mb-3 flex items-center gap-2">
         <Icon className="h-4 w-4 text-foreground/60" />
         <span className="text-xs font-semibold text-foreground/70">{meta.label}</span>
-        <span className="rounded-full bg-muted/40 px-2 py-0.5 text-[10px] text-muted-foreground/50">可视化占位</span>
+        <span className="rounded-full bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground/50">可视化占位</span>
       </div>
       {View && lines.length > 0 ? (
         <View lines={lines} />
