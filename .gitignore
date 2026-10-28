@@ -120,3 +120,6 @@ CODELY.md
 
 # 任意层级 node_modules（根目录 npx 也可能生成）
 node_modules/
+
+# 求职资料（个人简历口径、面试题库、自评与待确认项，勿提交到公开仓库）
+docs/job-search/
