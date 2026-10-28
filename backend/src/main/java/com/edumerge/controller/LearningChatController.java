@@ -119,12 +119,24 @@ public class LearningChatController {
         final Long finalSubjectId = subjectId;
 
         String resolvedDocId = documentId;
+        boolean resolvedFromSession = false;
         if (sessionIdStr != null && !sessionIdStr.isBlank()) {
             try {
+                // resolveDocUuid 内部已校验会话归属（含 403）；只吞格式错误，授权异常必须抛出
                 resolvedDocId = sessionService.resolveDocUuid(Long.parseLong(sessionIdStr));
-            } catch (Exception e) {
-                log.warn("sessionId 解析失败: {}", e.getMessage());
+                resolvedFromSession = true;
+            } catch (NumberFormatException e) {
+                log.warn("sessionId 格式非法: {}", sessionIdStr);
             }
+        }
+        // UUID 直传路径归属校验（与 /chat/v2/stream 同一安全语义）
+        if (!resolvedFromSession && resolvedDocId != null && !resolvedDocId.isBlank()) {
+            documentService.verifyOwnershipByUuid(resolvedDocId);
+        }
+        // 范围检查：无文档 UUID 也无学科范围时同步拒绝，杜绝全库检索回退（缺口 C 同源）
+        if (finalSubjectUuids == null && (resolvedDocId == null || resolvedDocId.isBlank())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "请先选择文档或学科后再开始对话");
         }
         final String finalDocId = resolvedDocId;
         final String finalSessionId = sessionIdStr;

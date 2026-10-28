@@ -50,17 +50,30 @@ public class RagChatController {
         if (req.getDocId() != null && !req.getDocId().isBlank()) {
             try { docId = Long.parseLong(req.getDocId()); } catch (NumberFormatException ignored) {}
         }
+        if (docId != null) {
+            // 直接传入 docId 时，校验文档归属
+            documentService.verifyOwnership(docId);
+        }
 
-        // sessionId 优先: 解析为 documentUuid（resolveDocUuid 内部已有所有权校验）
+        // sessionId 优先: 解析为 documentUuid（resolveDocUuid 内部已有所有权校验）。
+        // 只吞格式错误，授权异常（403）必须抛出——此前 catch(Exception) 会吞掉越权拒绝
+        boolean resolvedFromSession = false;
         if (sessionIdStr != null && !sessionIdStr.isBlank()) {
             try {
                 documentId = sessionService.resolveDocUuid(Long.parseLong(sessionIdStr));
-            } catch (Exception e) {
-                log.warn("sessionId 解析失败: {}", e.getMessage());
+                resolvedFromSession = true;
+            } catch (NumberFormatException e) {
+                log.warn("sessionId 格式非法: {}", sessionIdStr);
             }
-        } else if (docId != null) {
-            // 直接传入 docId 时，校验文档归属
-            documentService.verifyOwnership(docId);
+        }
+        // UUID 直传路径归属校验（与 /chat/v2/stream 同一安全语义）
+        if (!resolvedFromSession && documentId != null && !documentId.isBlank()) {
+            documentService.verifyOwnershipByUuid(documentId);
+        }
+        // 范围检查：无有效定位字段时同步拒绝，杜绝全库检索回退（缺口 C 同源）
+        if (documentId == null || documentId.isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "请先选择文档后再开始对话");
         }
 
         log.info("RAG 对话请求: msgLen={}, documentId='{}'", req.getMessage().length(), documentId);

@@ -188,6 +188,10 @@ public class AiRagService {
     /** 同步 RAG 对话 — 带上下文记忆 + 活动上下文 + 步骤上下文 */
     public AiRagResult chat(String userMessage, String documentId, String sessionId,
                              Long docId, String activityType, String contextHint) {
+        // 范围防御：聊天检索必须限定到具体文档（全局检索无授权入口，见 retrieveMatchesByDocUuids）
+        if (documentId == null || documentId.isBlank()) {
+            throw new com.edumerge.common.exception.BusinessException("请先选择文档或学科后再开始对话");
+        }
         try {
             log.info("开始 RAG 流程: 问题='{}', 文档ID='{}', activityType='{}', contextHint='{}'",
                     userMessage, documentId, activityType, contextHint);
@@ -268,7 +272,11 @@ public class AiRagService {
                                                          StreamingChatResponseHandler handler,
                                                          AtomicReference<List<EmbeddingMatch<TextSegment>>> matchesOut,
                                                          TutorMode mode, String sectionId) {
-        List<String> uuids = (documentId != null && !documentId.isBlank()) ? List.of(documentId) : null;
+        // 范围防御：单文档流式对话必须携带 documentId（学科对话走 chatStreamForSubject 的非空列表）
+        if (documentId == null || documentId.isBlank()) {
+            throw new com.edumerge.common.exception.BusinessException("请先选择文档或学科后再开始对话");
+        }
+        List<String> uuids = List.of(documentId);
         return chatStreamInternal(userMessage, uuids, documentId, sessionId, docId, activityType,
                 contextHint, handler, matchesOut, mode, sectionId);
     }
@@ -389,6 +397,13 @@ public class AiRagService {
 
     /** 学科空间跨文档检索入口（多 document_id IN 过滤，与单文档共用同一管线） */
     public List<EmbeddingMatch<TextSegment>> retrieveMatchesByDocUuids(String userMessage, List<String> docUuids, String sectionId) {
+        // 范围防御：空/无范围一律拒绝，杜绝"缺省范围 → 全库检索"的越权回退。
+        // 历史上 null 会落入 scopeKey="global" 的无过滤全库检索（缓存注释所谓"上游 verifyOwnership 兜底"
+        // 在四字段全空请求时恰好缺席）。系统没有显式授权的全局检索入口；如未来需要（如管理员跨库），
+        // 必须新增显式参数与角色校验，而不是复用"缺省即全局"。
+        if (docUuids == null || docUuids.isEmpty()) {
+            throw new com.edumerge.common.exception.BusinessException("检索必须限定文档或学科范围，已拒绝全库检索");
+        }
         long totalStart = System.currentTimeMillis();
 
         // ── 检索缓存: 同用户 + 同范围 + 同 query → 秒回 ──
@@ -399,7 +414,7 @@ public class AiRagService {
         } catch (Exception e) {
             userKey = "anon"; // 无安全上下文（后台任务）时退化为共享，与历史行为一致
         }
-        String scopeKey = (docUuids != null && !docUuids.isEmpty()) ? String.join(",", docUuids) : "global";
+        String scopeKey = String.join(",", docUuids);
         String cacheKey = "rag:cache:" + userKey + ":" + scopeKey + ":" + hashQuery(userMessage);
         try {
             @SuppressWarnings("unchecked")

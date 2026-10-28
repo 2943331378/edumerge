@@ -130,6 +130,42 @@ public class DocumentService {
         }
     }
 
+    /**
+     * 校验 documentId（UUID 字符串）对应的文档归属当前用户，不存在或不归属则抛 403。
+     * 与 {@link #verifyOwnership(Long)} 同一安全语义，供聊天等以 UUID 定位文档的入口使用；
+     * UUID 不可枚举不是授权手段，缺失该校验等于允许持串访问他人文档。
+     */
+    @Transactional(readOnly = true)
+    public void verifyOwnershipByUuid(String documentId) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        Document doc = documentMapper.selectOne(
+                new LambdaQueryWrapper<Document>().eq(Document::getDocumentId, documentId));
+        if (doc == null || !doc.getUserId().equals(userId)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "无权访问此文档");
+        }
+    }
+
+    /**
+     * 批量取文档标题（documentId UUID → title），供 SSE 引用来源标注；单次 in 查询，无 N+1。
+     * 查不到或标题为空的 UUID 不出现在返回 Map 中，调用方按缺失处理（回退显示来源序号）。
+     */
+    @Transactional(readOnly = true)
+    public java.util.Map<String, String> listTitlesByUuids(java.util.List<String> documentIds) {
+        if (documentIds == null || documentIds.isEmpty()) {
+            return java.util.Collections.emptyMap();
+        }
+        java.util.List<Document> docs = documentMapper.selectList(
+                new LambdaQueryWrapper<Document>().in(Document::getDocumentId, documentIds));
+        java.util.Map<String, String> titles = new java.util.HashMap<>();
+        for (Document doc : docs) {
+            if (doc.getDocumentId() != null && doc.getTitle() != null && !doc.getTitle().isBlank()) {
+                titles.put(doc.getDocumentId(), doc.getTitle());
+            }
+        }
+        return titles;
+    }
+
     @Transactional(readOnly = true)
     public Document getByFilePath(String filePath) {
         return documentMapper.selectOne(

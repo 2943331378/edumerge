@@ -95,12 +95,19 @@ public class TutorChatController {
         final Long finalDocId = docId;
 
         String resolvedDocId = documentId;
+        boolean resolvedFromSession = false;
         if (sessionIdStr != null && !sessionIdStr.isBlank()) {
             try {
+                // resolveDocUuid 内部已校验会话归属（含 403）；只吞格式错误，授权异常必须抛出
                 resolvedDocId = sessionService.resolveDocUuid(Long.parseLong(sessionIdStr));
-            } catch (Exception e) {
-                log.warn("sessionId 解析失败: {}", e.getMessage());
+                resolvedFromSession = true;
+            } catch (NumberFormatException e) {
+                log.warn("sessionId 格式非法: {}", sessionIdStr);
             }
+        }
+        // UUID 直传路径此前无归属校验（UUID 不可枚举不构成授权），与 docId/session/subject 路径对齐
+        if (!resolvedFromSession && resolvedDocId != null && !resolvedDocId.isBlank()) {
+            documentService.verifyOwnershipByUuid(resolvedDocId);
         }
         final String finalDocUuid = resolvedDocId;
 
@@ -136,6 +143,14 @@ public class TutorChatController {
         }
         final List<String> finalSubjectUuids = subjectDocUuids;
         final Long finalSubjectId = subjectId;
+
+        // 范围检查：无文档 UUID 也无学科范围时同步拒绝（400），不得进入检索流程。
+        // 历史上此场景会落入无过滤的全库检索（scopeKey="global"），属跨用户越权读取面。
+        // 注意 blank（空串）与 null 同样无效，必须一并拦截。用 ResponseStatusException
+        // 与下方授权 403 同机制（内建解析器保证状态码；advice 在生产环境补 Result 载荷）。
+        if (finalSubjectUuids == null && (finalDocUuid == null || finalDocUuid.isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先选择文档或学科后再开始对话");
+        }
 
         CompletableFuture.runAsync(() -> {
             SecurityContextHolder.setContext(securityContext);
