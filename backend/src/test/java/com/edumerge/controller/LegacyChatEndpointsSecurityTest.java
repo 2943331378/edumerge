@@ -30,8 +30,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -64,13 +65,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 class LegacyChatEndpointsSecurityTest {
 
+    /**
+     * SSE 异步链路在测试中同步执行：任务在调用线程内直接 run，使
+     * verify/verifyNoInteractions 与控制器派发之间不存在跨线程竞态。
+     * 注意必须是真·同线程执行器——单线程池包一层 run(){r.run();} 的包装
+     * 依旧是真异步（线程照常 start），CI 低核数机器上断言会随机输给时序。
+     */
     @TestConfiguration
     static class DirectExecutorConfig {
         @Bean(name = "asyncExecutor")
         ExecutorService asyncExecutor() {
-            return Executors.newSingleThreadExecutor(r -> new Thread(r) {
-                @Override public void run() { r.run(); }
-            });
+            return new AbstractExecutorService() {
+                @Override public void execute(Runnable command) { command.run(); }
+                @Override public void shutdown() { }
+                @Override public java.util.List<Runnable> shutdownNow() { return java.util.List.of(); }
+                @Override public boolean isShutdown() { return false; }
+                @Override public boolean isTerminated() { return false; }
+                @Override public boolean awaitTermination(long timeout, TimeUnit unit) { return true; }
+            };
         }
     }
 
