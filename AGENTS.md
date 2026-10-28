@@ -6,7 +6,7 @@ EduMerge 主要由两个应用组成：
 
 - `backend/`：Spring Boot 3、Java 17、Maven、MyBatis-Plus、LangChain4j、MySQL、Redis、RabbitMQ、Milvus。
 - `frontend/`：Next.js 16、React 19、TypeScript、Tailwind CSS v4、Vitest。
-- `docs/`：产品与架构文档。
+- `docs/`：产品与架构文档；`docs/research/`：竞品调研与专项审计报告（NotebookLM 对标系列）。
 - `scripts/`：校验与运维脚本。
 - `backend/src/main/resources/db/`：数据库 schema 与迁移 SQL。
 
@@ -155,6 +155,8 @@ password: test123
 - **Spring Security 过滤器顺序**：`MdcTraceFilter` 必须排在安全链（order=-100）之后，否则读不到认证信息。
 - **事务边界**：Milvus 写入/删除、磁盘文件读写、MQ 发送都不得包在数据库事务里。删除路径用 `runAfterCommit`，上传路径用 `TransactionTemplate` 只圈住写库。（历史上 delete 在事务内删向量与文件，回滚即产生“删了但还在、点开空的”僵尸文档。）
 - **检索降级必须可识别**：MySQL 词法兜底走 `RetrievalMeta.markLexicalFallback(...)`，其 `score` 是排序占位值，<b>不得</b>用作相关度展示/阈值判断。新增兜底路径同样要标记。
+- **聊天检索范围必须显式，禁止“缺省即全局”**：`AiRagService.retrieveMatchesByDocUuids` 收到空/无范围 `docUuids` 一律抛业务异常（历史上的 `"global"` scopeKey 分支已删除，不要恢复；未来如需跨库检索必须新增显式参数 + 角色校验）。聊天控制器（Tutor/Learning/Rag）在定位字段（docId/documentId/sessionId/subjectId）全空或全 blank 时同步返回 400，不得进入检索；`AiRagServiceScopeGuardTest`、`TutorChatControllerSecurityTest` 锁定该行为。
+- **sessionId 解析不得吞 403**：`SessionService.resolveDocUuid` 内部已做所有权校验，控制器解析 sessionId 的 catch 只能捕 `NumberFormatException`；宽化为 `Exception` 会把越权 403 吞掉、退化成无范围请求。session 解析成功标记 `resolvedFromSession` 后免二次校验，其余来源的 documentId 必须过 `verifyOwnershipByUuid`。
 - **AI 调用统一走基类**：`chatContent`（文本/Markdown/HTML）与 `chatJson`（要求 JSON 输出）自带熔断 + 指数退避重试（仅 429/5xx/超时/空响应）；禁止在生成器里直接 `model.chat(...)` 绕过重试。输出 JSON 的生成器用 `chatJson`，不要新增“靠 `extractJsonObject` 从自然语言里抠 JSON”的路径。
   - 已知例外（不继承 `AiGeneratorBase`）及为什么保留：`AiRagService` 的流式对话与查询改写/相关性过滤（延迟敏感、已有降级分支）、`SubjectClassifier`（失败即回退 DEFAULT 分类）。若给它们加重试，先抽共享的重试工具，不要各写一份。
   - **例外路径必须手动补成本埋点**：基类那套自动埋点覆盖不到它们。`AiRagService`（同步 `chat` + 流式 `chatStreamInternal`）与 `TutorAgentLoop`（多轮 tool-calling + 流式收尾）已各自调用 `UsageMeter.record`。对话是频次最高的动作，漏掉它会让成本看板只剩生成类支出——账面上"几乎不花钱"，实际账单照旧。
@@ -172,6 +174,7 @@ password: test123
 - **新增依赖基础设施的测试必须打 `@Tag("integration")`**，否则会把默认套件打红（历史上
   `EduMergeApplicationTests` / `AdminLectureQuotaSecurityTest` 就是这样长期红着，等于没跑）。
   能改成 `@WebMvcTest` 切片的一律改切片（参考 `AdminLectureQuotaSecurityTest`）。
+- **`@WebMvcTest` 切片陷阱**：切片的 MockMvc **不会注册 ControllerAdvice**，控制器抛 `BusinessException` 在切片里会变 500。要么在 `@ContextConfiguration(classes=...)` 显式引入 `GlobalExceptionHandler`，要么控制器对 4xx 直接抛 `ResponseStatusException`（内建解析器保证状态码，生产环境 advice 再补 Result 载荷）。Mock 注解用 `@MockBean`（当前 Spring Boot 版本没有 `@MockitoBean`）。安全切片测试参考 `TutorChatControllerSecurityTest`（含把 `asyncExecutor` 换成同步执行的 DirectExecutorConfig）。
 
 - 后端测试使用 JUnit 5 与 Mockito。测试方法名应描述行为，例如 `generateStreaming_persistsAndNotifiesPerBatch`。
 - 前端测试使用 Vitest、Testing Library 与 jsdom，文件命名为 `*.test.ts` 或 `*.test.tsx`。
