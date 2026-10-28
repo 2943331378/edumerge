@@ -26,6 +26,8 @@ export interface SourceRef {
   score: number;
   /** 检索模式；lexical_fallback 时 score 仅为占位值，不得展示为相关度 */
   retrievalMode?: string | null;
+  /** 文档标题（后端批量查询补充；查不到/文档已删时为空，展示回退「来源 N」） */
+  documentTitle?: string | null;
 }
 
 export interface PartData {
@@ -501,7 +503,8 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, doc
                       >
                         <div className="flex items-center gap-2 mb-1">
                           <span className="font-medium text-foreground/80">
-                            来源 {s.index}
+                            {/* 标题缺失回退序号；同名文档靠序号区分 */}
+                            {s.documentTitle ? `${s.documentTitle} · 来源 ${s.index}` : `来源 ${s.index}`}
                           </span>
                           {hasTrustworthyScore(s) ? (
                             <span className={cn(

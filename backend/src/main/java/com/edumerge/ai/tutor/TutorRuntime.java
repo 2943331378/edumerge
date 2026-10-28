@@ -425,7 +425,22 @@ public class TutorRuntime {
         }};
     }
 
+    /** 引用来源序列化：批量补文档标题（一次 in 查询），标题查不到时由前端回退「来源 N」 */
     private List<Map<String, Object>> buildSources(List<EmbeddingMatch<TextSegment>> matches) {
-        return CitationSources.fromMatches(matches);
+        List<String> uuids = new java.util.ArrayList<>();
+        for (EmbeddingMatch<TextSegment> m : matches) {
+            String uuid = m != null && m.embedded() != null
+                    ? m.embedded().metadata().getString("document_id") : null;
+            if (uuid != null && !uuids.contains(uuid)) uuids.add(uuid);
+        }
+        Map<String, String> titles;
+        try {
+            titles = documentService.listTitlesByUuids(uuids);
+        } catch (Exception e) {
+            // 标题是增强信息：查询失败不拖垮 sources 帧，按无标题继续
+            log.warn("引用标题批量查询失败，sources 将不带标题: {}", e.getMessage());
+            titles = Map.of();
+        }
+        return CitationSources.fromMatches(matches, titles);
     }
 }

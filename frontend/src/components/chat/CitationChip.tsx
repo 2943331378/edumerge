@@ -72,7 +72,10 @@ export function CitationChip({ index, sources, onExpandSources }: CitationChipPr
         >
           <span className="block rounded-lg border bg-popover p-2.5 shadow-md text-xs">
             <span className="flex items-center gap-1.5 mb-1">
-              <span className="font-medium text-foreground">来源 {index}</span>
+              <span className="font-medium text-foreground">
+                {/* 标题缺失回退序号；同名文档靠序号区分 */}
+                {source.documentTitle ? `${source.documentTitle} · 来源 ${index}` : `来源 ${index}`}
+              </span>
               {showScore ? (
                 <span className={cn(
                   "text-[11px]",
