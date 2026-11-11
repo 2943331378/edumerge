@@ -10,8 +10,10 @@ services:
     restart: unless-stopped
     network_mode: host
     # 2GB 单机预算：限制应用而不是让 JVM 与 MySQL/Milvus 争抢整机内存。
-    mem_limit: 768m
-    memswap_limit: 1280m
+    # 768m 时 JVM 堆 512m + 非堆/native 约 440m 已占 92%，扫描版 PDF 的 Vision OCR
+    # 一旦并发渲染就触发 memcg OOM（2026-11-11 连续 9 次）。1g 给 OCR 留出余量。
+    mem_limit: 1024m
+    memswap_limit: 1536m
     environment:
       - SLIDES_ENABLED=${SLIDES_ENABLED:-false}
       - SPRING_PROFILES_ACTIVE=prod
@@ -33,6 +35,10 @@ services:
       - SPRING_RABBITMQ_LISTENER_SIMPLE_CONCURRENCY=1
       - SPRING_RABBITMQ_LISTENER_SIMPLE_MAX_CONCURRENCY=1
       - APP_AI_VISION_OCR_CONCURRENCY=2
+      # 视觉模型：账号未开通 qwen-vl-max（404 model_not_found / 403 access denied），
+      # 改用已开通的 qwen3-vl-plus；低成本的 qwen-vl-ocr 可作备选。
+      - VISION_MODEL=${VISION_MODEL:-qwen3-vl-plus}
+      - VISION_BASE_URL=${VISION_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
       - MILVUS_HOST=127.0.0.1
       - MILVUS_DATABASE=${MILVUS_DATABASE:-default}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
