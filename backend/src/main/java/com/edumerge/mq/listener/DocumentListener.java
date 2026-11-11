@@ -1,6 +1,8 @@
 package com.edumerge.mq.listener;
 
+import com.edumerge.common.exception.NonRetryableProcessingException;
 import com.edumerge.config.RabbitMQConfig;
+import com.edumerge.entity.Document;
 import com.edumerge.mq.message.DocumentProcessMessage;
 import com.edumerge.mq.producer.EmbeddingProducer;
 import com.edumerge.service.AutoPrepareService;
@@ -11,11 +13,13 @@ import com.rabbitmq.client.Channel;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.support.AmqpHeaders;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 
 /**
  * 文档向量化消费者 — 监听向量化队列，协调提取、切块、向量化全流程。
@@ -32,27 +36,46 @@ import java.nio.file.Path;
  *   <li>业务失败落库为 FAILED 并投递死信队列；进程级崩溃由
  *       {@code DocumentProcessingRecoveryJob} 定期扫描超期 PROCESSING 兜底。</li>
  * </ol>
+ *
+ * <p><b>投递次数上限</b>：进程带着未 ack 的消息退出时，broker 只会重投（并置 redelivered），
+ * 不会累加 {@code x-death}，所以「崩溃 → 重投 → 再崩溃」可以无限循环。这里用 Redis 计数
+ * 兜住上限（见 {@link #MAX_DELIVERY_ATTEMPTS}）。
  */
 @Slf4j
 @Component
 public class DocumentListener {
+
+    /**
+     * 同一文档消息允许的投递次数上限。
+     *
+     * <p>2026-11-11 事故：视觉模型未开通时 OCR 逐页必然 404，进程又被容器内存限额 OOM 杀掉，
+     * 未 ack 的消息被 broker 重投了 10 轮，每轮都重做 86 页 OCR —— 单次失败被放大成
+     * 14 分钟的重启风暴。超过上限后停止自动重试，落 FAILED + 死信，交给人工/页面重试。
+     */
+    static final int MAX_DELIVERY_ATTEMPTS = 3;
+
+    private static final String ATTEMPT_KEY_PREFIX = "doc:process:attempts:";
+    private static final Duration ATTEMPT_TTL = Duration.ofHours(2);
 
     private final DocumentService documentService;
     private final DocumentExtractionService extractionService;
     private final EmbeddingPipelineService pipelineService;
     private final AutoPrepareService autoPrepareService;
     private final EmbeddingProducer embeddingProducer;
+    private final StringRedisTemplate redisTemplate;
 
     public DocumentListener(DocumentService documentService,
                             DocumentExtractionService extractionService,
                             EmbeddingPipelineService pipelineService,
                             AutoPrepareService autoPrepareService,
-                            EmbeddingProducer embeddingProducer) {
+                            EmbeddingProducer embeddingProducer,
+                            StringRedisTemplate redisTemplate) {
         this.documentService = documentService;
         this.extractionService = extractionService;
         this.pipelineService = pipelineService;
         this.autoPrepareService = autoPrepareService;
         this.embeddingProducer = embeddingProducer;
+        this.redisTemplate = redisTemplate;
     }
 
     @RabbitListener(queues = RabbitMQConfig.EMBEDDING_QUEUE)
@@ -61,15 +84,33 @@ public class DocumentListener {
                                     @Header(AmqpHeaders.DELIVERY_TAG) long deliveryTag) {
         String documentId = message.getDocumentId();
         String filePath = message.getFilePath();
-        log.info("收到向量化任务: documentId={}, filePath={}", documentId, filePath);
+        int attempts = recordDeliveryAttempt(documentId);
+        log.info("收到向量化任务: documentId={}, filePath={}, attempts={}", documentId, filePath, attempts);
 
         try {
+            if (attempts > MAX_DELIVERY_ATTEMPTS) {
+                String reason = "消息已投递 " + attempts + " 次仍未完成（进程中断或反复失败），停止自动重试";
+                log.error("放弃处理: documentId={}, attempts={}", documentId, attempts);
+                updateDocStatus(filePath, "FAILED", null, null, reason);
+                embeddingProducer.sendToDeadLetter(message, reason);
+                clearDeliveryAttempts(documentId);
+                return;
+            }
             process(message);
+            clearDeliveryAttempts(documentId);
+        } catch (NonRetryableProcessingException e) {
+            // 永久性错误（模型未开通/无权限/文件不可解析）：重试不会成功，落明确原因后结束
+            String reason = e.getMessage();
+            log.error("文档处理遇到永久性错误, 不重试: documentId={}, reason={}", documentId, reason);
+            updateDocStatus(filePath, "FAILED", null, null, reason);
+            embeddingProducer.sendToDeadLetter(message, reason);
+            clearDeliveryAttempts(documentId);
         } catch (Exception e) {
             // 走到这里说明 process 内部已尽力把失败写进 documents.status=FAILED，
             // 消息不再重投（避免毒消息无限循环），改为留档到死信队列供人工排查。
             log.error("向量化任务处理失败, 已转入死信队列: documentId={}, error={}", documentId, e.getMessage(), e);
             embeddingProducer.sendToDeadLetter(message, e.getMessage());
+            clearDeliveryAttempts(documentId);
         } finally {
             ack(channel, deliveryTag, documentId);
         }
@@ -88,7 +129,7 @@ public class DocumentListener {
         }
 
         // 幂等检查 2: 文档已完成（消息重投/重复投递）
-        com.edumerge.entity.Document existing = documentService.getByFilePath(filePath);
+        Document existing = documentService.getByFilePath(filePath);
         if (existing != null && "COMPLETED".equals(existing.getStatus())) {
             log.info("文档已完成向量化, 跳过: id={}", existing.getId());
             return;
@@ -98,11 +139,15 @@ public class DocumentListener {
         updateDocStatus(filePath, "PROCESSING", null, null, null);
 
         // 1. 提取文本 + 学科分类
-        com.edumerge.entity.Document docForExtract = documentService.getByFilePath(filePath);
+        Document docForExtract = documentService.getByFilePath(filePath);
         Long dbDocId = docForExtract != null ? docForExtract.getId() : null;
         DocumentTextExtractor.ExtractionResult result;
         try {
             result = extractionService.extract(documentPath, documentId, dbDocId);
+        } catch (NonRetryableProcessingException e) {
+            // 永久性错误不包装成 IllegalStateException，保留类型供上层区分「重试无意义」
+            updateDocStatus(filePath, "FAILED", null, null, e.getMessage());
+            throw e;
         } catch (Exception e) {
             updateDocStatus(filePath, "FAILED", null, null, e.getMessage());
             throw new IllegalStateException("文档解析失败: " + e.getMessage(), e);
@@ -116,7 +161,7 @@ public class DocumentListener {
         }
 
         // 2. 切块 + 向量化 + 存储 + 大纲生成（全部完成后 future 才完成）
-        com.edumerge.entity.Document doc = documentService.getByFilePath(filePath);
+        Document doc = documentService.getByFilePath(filePath);
         if (doc == null) {
             String msg = "文档记录不存在";
             updateDocStatus(filePath, "FAILED", null, null, msg);
@@ -142,7 +187,7 @@ public class DocumentListener {
 
         // 4. 自动预生成学习材料（失败不影响文档状态）
         if (message.getUserId() != null) {
-            com.edumerge.entity.Document completedDoc = documentService.getByFilePath(filePath);
+            Document completedDoc = documentService.getByFilePath(filePath);
             if (completedDoc != null) {
                 try {
                     autoPrepareService.tryAutoPrepare(completedDoc.getId(), message.getUserId());
@@ -151,6 +196,34 @@ public class DocumentListener {
                             completedDoc.getId(), e.getMessage());
                 }
             }
+        }
+    }
+
+    /**
+     * 记录本消息的第几次投递。
+     *
+     * <p>Redis 不可用时返回 1（不阻断处理）——计数只是防放大护栏，不是正确性依赖。
+     */
+    private int recordDeliveryAttempt(String documentId) {
+        try {
+            String key = ATTEMPT_KEY_PREFIX + documentId;
+            Long count = redisTemplate.opsForValue().increment(key);
+            if (count != null && count == 1L) {
+                redisTemplate.expire(key, ATTEMPT_TTL);
+            }
+            return count == null ? 1 : count.intValue();
+        } catch (Exception e) {
+            log.warn("投递计数不可用(不阻断处理): documentId={}, error={}", documentId, e.getMessage());
+            return 1;
+        }
+    }
+
+    /** 处理有结论（成功或已落库失败）后清零，避免影响用户下一次主动重试 */
+    private void clearDeliveryAttempts(String documentId) {
+        try {
+            redisTemplate.delete(ATTEMPT_KEY_PREFIX + documentId);
+        } catch (Exception e) {
+            log.warn("清理投递计数失败: documentId={}, error={}", documentId, e.getMessage());
         }
     }
 
@@ -166,7 +239,7 @@ public class DocumentListener {
 
     private void updateDocStatus(String filePath, String status, Integer chunkCount, Integer vectorCount, String statusMessage) {
         try {
-            com.edumerge.entity.Document doc = documentService.getByFilePath(filePath);
+            Document doc = documentService.getByFilePath(filePath);
             if (doc == null) {
                 log.warn("未找到文档记录: filePath={}", filePath);
                 return;

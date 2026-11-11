@@ -1,5 +1,6 @@
 package com.edumerge.mq.listener;
 
+import com.edumerge.common.exception.NonRetryableProcessingException;
 import com.opencsv.CSVReaderBuilder;
 import com.opencsv.exceptions.CsvException;
 import dev.langchain4j.data.message.ImageContent;
@@ -40,6 +41,7 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 文本提取器 — 按文件格式分发提取逻辑，支持 PDF/Word/PPT/TXT/HTML/Excel/CSV/图片
@@ -251,14 +253,25 @@ public class DocumentTextExtractor {
             long startTime = System.currentTimeMillis();
             Semaphore semaphore = new Semaphore(visionOcrConcurrency);
             String[] pageResults = new String[pageCount];
+            // 永久性失败（模型未开通/无权限/鉴权失败）一旦出现就中止剩余页：
+            // 否则一份 86 页扫描件会打出 86 次必然失败的调用，并把内存推到容器限额。
+            AtomicReference<NonRetryableProcessingException> fatal = new AtomicReference<>();
             @SuppressWarnings("unchecked")
             CompletableFuture<Void>[] futures = new CompletableFuture[pageCount];
 
             for (int i = 0; i < pageCount; i++) {
                 final int pageIdx = i;
                 futures[i] = CompletableFuture.runAsync(() -> {
+                    if (fatal.get() != null) {
+                        return;
+                    }
+                    boolean permitHeld = false;
                     try {
                         semaphore.acquire();
+                        permitHeld = true;
+                        if (fatal.get() != null) {
+                            return;
+                        }
                         BufferedImage image = renderer.renderImageWithDPI(pageIdx, 150);
                         try {
                             if (isBlankPage(image)) {
@@ -270,10 +283,17 @@ public class DocumentTextExtractor {
                         } finally {
                             image.flush();
                         }
+                    } catch (NonRetryableProcessingException e) {
+                        fatal.compareAndSet(null, e);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        log.warn("Vision OCR 第{}页被中断", pageIdx + 1);
                     } catch (Exception e) {
                         log.warn("Vision OCR 第{}页失败: {}", pageIdx + 1, e.getMessage());
                     } finally {
-                        semaphore.release();
+                        if (permitHeld) {
+                            semaphore.release();
+                        }
                     }
                     if ((pageIdx + 1) % 10 == 0) {
                         log.info("Vision OCR 进度: {}/{} 页 (已耗时 {}s)", pageIdx + 1, pageCount,
@@ -282,6 +302,12 @@ public class DocumentTextExtractor {
                 }, documentTaskExecutor);
             }
             CompletableFuture.allOf(futures).join();
+
+            NonRetryableProcessingException fatalError = fatal.get();
+            if (fatalError != null) {
+                log.error("Vision OCR 因永久性错误中止, 剩余页不再调用: {}", fatalError.getMessage());
+                throw fatalError;
+            }
             StringBuilder text = new StringBuilder();
             int recognizedPages = 0;
             for (int i = 0; i < pageCount; i++) {
@@ -317,9 +343,24 @@ public class DocumentTextExtractor {
             String text = response.aiMessage().text();
             return text != null ? text.trim() : "";
         } catch (Exception e) {
-            log.error("Vision API 调用失败: {}", e.getMessage());
+            String detail = e.getMessage();
+            if (VisionErrorClassifier.isPermanent(detail)) {
+                // 模型未开通/无权限/鉴权失败：下一页调用必然同样失败，立即中止而不是逐页重试
+                log.error("Vision 模型永久性失败, 中止本次 OCR: {}", detail);
+                throw new NonRetryableProcessingException(
+                        "视觉模型不可用（未开通或无访问权限）: " + summarize(detail), e);
+            }
+            log.error("Vision API 调用失败: {}", detail);
         }
         return "";
+    }
+
+    /** 错误文本可能很长（含整段 JSON），落库前截断，避免撑爆 documents.status_message */
+    private static String summarize(String detail) {
+        if (detail == null) {
+            return "unknown";
+        }
+        return detail.length() <= 180 ? detail : detail.substring(0, 180);
     }
 
     private boolean isBlankPage(BufferedImage image) {
