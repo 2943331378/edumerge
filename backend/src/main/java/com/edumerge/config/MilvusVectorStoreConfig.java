@@ -3,6 +3,7 @@ package com.edumerge.config;
 import com.edumerge.ai.JpaChatMemoryStore;
 import com.edumerge.mapper.ChatHistoryMapper;
 import com.edumerge.store.MilvusEmbeddingStore;
+import dev.langchain4j.http.client.jdk.JdkHttpClient;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -265,14 +266,28 @@ public class MilvusVectorStoreConfig {
     public ChatModel visionChatModel(
             @Value("${app.ai.vision.base-url:https://dashscope.aliyuncs.com/compatible-mode/v1}") String visionBaseUrl,
             @Value("#{systemEnvironment['DASHSCOPE_API_KEY'] ?: '${langchain4j.openai.embedding-api-key:}'}") String visionApiKey,
-            @Value("${app.ai.vision.model:qwen-vl-max}") String visionModel) {
-        log.info("初始化 Vision 模型: {} (baseUrl={})", visionModel, visionBaseUrl);
+            @Value("${app.ai.vision.model:qwen3-vl-plus}") String visionModel,
+            @Value("${app.ai.vision.max-tokens:4096}") int visionMaxTokens,
+            @Value("${app.ai.vision.read-timeout-seconds:120}") int visionReadTimeoutSeconds) {
+        log.info("初始化 Vision 模型: {} (baseUrl={}, maxTokens={}, readTimeout={}s)",
+                visionModel, visionBaseUrl, visionMaxTokens, visionReadTimeoutSeconds);
+        Duration readTimeout = Duration.ofSeconds(visionReadTimeoutSeconds);
         return OpenAiChatModel.builder()
                 .baseUrl(visionBaseUrl)
                 .apiKey(visionApiKey)
                 .modelName(visionModel)
+                // 逐页 OCR 是长输出：不显式设置会退回供应商默认上限，密排页面可能被截断
+                .maxTokens(visionMaxTokens)
                 .temperature(0.1)
-                .timeout(Duration.ofSeconds(120))
+                .timeout(readTimeout)
+                // 只设 timeout 不够：JdkHttpClient 不会据此中断 socket 读，
+                // 挂住的 OCR 调用会永久占住并发许可，整条文档处理卡死、消息长时间不 ack
+                // （2026-11-11 实测卡死 >10 分钟，只能重启）。这里显式给 HTTP 客户端设读超时。
+                .httpClientBuilder(JdkHttpClient.builder()
+                        .connectTimeout(Duration.ofSeconds(10))
+                        .readTimeout(readTimeout))
+                // 超时本身已耗掉一个读超时窗口，重试只保留 1 次（默认 3 次会把单页拖到数分钟）
+                .maxRetries(1)
                 .build();
     }
 

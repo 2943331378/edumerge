@@ -114,6 +114,17 @@
             <version>${langchain4j.version}</version>
         </dependency>
 
+        <!--
+            JDK HttpClient 实现：open-ai 只把它作为 runtime 传递依赖引入，
+            但 Vision 模型需要显式配置读超时（.httpClientBuilder(JdkHttpClient.builder().readTimeout(...))），
+            所以这里声明为 compile 依赖。
+        -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-http-client-jdk</artifactId>
+            <version>${langchain4j.version}</version>
+        </dependency>
+
         <!-- 文档解析依赖 -->
         <!-- PDF 解析 -->
         <dependency>

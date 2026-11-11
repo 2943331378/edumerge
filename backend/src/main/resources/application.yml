@@ -311,7 +311,9 @@ app:
 
     vision:
       base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
-      model: qwen-vl-max
+      # 默认收敛到账号已开通的视觉模型：qwen-vl-max 在现网 key 下是 403 Access denied /
+      # 404 model_not_found，会让扫描版 PDF 的 OCR 逐页必然失败（2026-11-11 事故）。
+      model: ${VISION_MODEL:qwen3-vl-plus}
       max-tokens: 4096
       ocr-concurrency: 10
 
